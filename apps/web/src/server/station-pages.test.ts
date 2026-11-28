@@ -5,7 +5,7 @@ import type { Broadcast } from "@/lib/eibi";
 vi.mock("@/server/db", () => ({ db: {} }));
 vi.mock("@/server/routers/stations", () => ({ getSchedule: vi.fn() }));
 
-const { readSeenStation, recordSeenStations, resolveStationPage } = await import("./station-pages");
+const { loadSeenStations, recordSeenStations, resolveStationPage, seenSource } = await import("./station-pages");
 
 const b = (station: string, over: Partial<Broadcast> = {}): Broadcast => ({
   khz: 9410,
@@ -20,7 +20,7 @@ const b = (station: string, over: Partial<Broadcast> = {}): Broadcast => ({
 
 type Row = { slug: string; name: string; firstSeason: string; firstSeenAt: Date; lastSeason: string; lastSeenAt: Date };
 
-/** An in-memory seenStation table with the calls recordSeenStations and readSeenStation make. */
+/** An in-memory seenStation table with the calls recordSeenStations makes. */
 function fakeDb(rows: Row[] = []) {
   const table = new Map(rows.map((r) => [r.slug, { ...r }]));
   const seenStation = {
@@ -39,7 +39,6 @@ function fakeDb(rows: Row[] = []) {
         return { count };
       },
     ),
-    findUnique: vi.fn(async ({ where }: { where: { slug: string } }) => table.get(where.slug) ?? null),
   };
   return { db: { seenStation } as never, table };
 }
@@ -106,17 +105,54 @@ describe("resolveStationPage", () => {
     }
   });
 
-  // Value: protects=readSeenStation gives up after its timeout rather than holding a page open on a stuck database; fails_when=a hung connection hangs the page; why_new=#129 off-air read; seam=fake timers; no_claim=Neon's own timeouts
+  // Value: protects=loadSeenStations gives up after its timeout rather than holding a page open on a stuck database; fails_when=a hung connection hangs the page; why_new=#129 off-air read; seam=fake timers; no_claim=Neon's own timeouts
   it("gives up on a stuck read", async () => {
     vi.useFakeTimers();
     try {
-      const stuck = { seenStation: { findUnique: () => new Promise(() => {}) } } as never;
-      const read = readSeenStation("x", stuck);
+      const stuck = { seenStation: { findMany: () => new Promise(() => {}) } } as never;
+      const read = loadSeenStations(stuck);
       const caught = read.catch((e: Error) => e.message);
       await vi.advanceTimersByTimeAsync(8_000);
       expect(await caught).toBe("stations.seen: read took over 8000 ms");
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("seenSource", () => {
+  const list = () => new Map([["radio-gone", { name: "Radio Gone", lastSeason: "a26" }]]);
+
+  // Value: protects=#129 owner (ship review D2): unknown slugs are answered from one copy of the seen list loaded at most once an hour, so a bot requesting made-up slugs never reaches the database; the list is reloaded after the hour so newly recorded stations appear; fails_when=each lookup queries the database again, or the copy is never refreshed; why_new=Codex outside voice (DB read per made-up slug); seam=load and clock injected; no_claim=Postgres load
+  it("answers from one load an hour", async () => {
+    let clock = 0;
+    const load = vi.fn(async () => list());
+    const read = seenSource({ load, now: () => clock });
+    expect(await read("radio-gone")).toEqual({ name: "Radio Gone", lastSeason: "a26" });
+    for (let i = 0; i < 50; i++) expect(await read(`made-up-${i}`)).toBeNull();
+    clock += 59 * 60_000;
+    await read("radio-gone");
+    expect(load).toHaveBeenCalledTimes(1);
+    clock += 60_000;
+    await read("radio-gone");
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  // Value: protects=#129 a failed load fails the requests waiting on it (they 404) and is retried after a minute, not on every request, so an outage isn't hammered; then lookups recover; fails_when=a failure is cached for the full hour (off-air pages vanish for an hour), or every request during an outage queries the database; why_new=#129 ship review D2; seam=load and clock injected; no_claim=Postgres load
+  it("retries a failed load after a minute", async () => {
+    let clock = 0;
+    let fail = true;
+    const load = vi.fn(async () => {
+      if (fail) throw new Error("db down");
+      return list();
+    });
+    const read = seenSource({ load, now: () => clock });
+    await expect(read("radio-gone")).rejects.toThrow("db down");
+    await expect(read("radio-gone")).rejects.toThrow("db down");
+    expect(load).toHaveBeenCalledTimes(1);
+    fail = false;
+    clock += 60_000;
+    expect(await read("radio-gone")).toMatchObject({ name: "Radio Gone" });
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });

@@ -34,9 +34,9 @@ const seen = { fail: false };
 vi.mock("@/server/db", () => ({
   db: {
     seenStation: {
-      findUnique: async ({ where }: { where: { slug: string } }) => {
+      findMany: async () => {
         if (seen.fail) throw new Error("db down");
-        return where.slug === "radio-gone" ? { name: "Radio Gone", lastSeason: "a26" } : null;
+        return [{ slug: "radio-gone", name: "Radio Gone", lastSeason: "a26" }];
       },
     },
   },
@@ -90,6 +90,9 @@ describe("/stations/[slug] (#129)", () => {
     seen.fail = true;
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
+      // A fresh server: the seen list an earlier test loaded is held for an hour.
+      vi.resetModules();
+      const { default: StationPage } = await import("./page");
       await expect(StationPage(params("radio-gone"))).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
       render(await StationPage(params("bbc")));
       expect(screen.getByRole("heading", { level: 1, name: "BBC" })).toBeTruthy();

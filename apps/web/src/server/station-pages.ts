@@ -42,15 +42,53 @@ export async function recordSeenStations(
 
 export type SeenStation = { name: string; lastSeason: string };
 
-/** A station seen in an earlier refresh, or null. Throws when the database can't answer. */
-export async function readSeenStation(slug: string, client?: SeenClient): Promise<SeenStation | null> {
+/** The whole seen list by slug (a few thousand rows). Throws when the database can't answer. */
+export async function loadSeenStations(client?: SeenClient): Promise<Map<string, SeenStation>> {
   const db = client ?? (await import("./db")).db;
-  return withTimeout(
-    db.seenStation.findUnique({ where: { slug }, select: { name: true, lastSeason: true } }),
+  const rows = await withTimeout(
+    db.seenStation.findMany({ select: { slug: true, name: true, lastSeason: true } }),
     READ_TIMEOUT_MS,
     "stations.seen",
   );
+  return new Map(rows.map(({ slug, ...seen }) => [slug, seen]));
 }
+
+const SEEN_TTL_MS = 60 * 60_000;
+const SEEN_RETRY_MS = 60_000;
+
+/**
+ * Looks slugs up in a copy of the seen list loaded at most once an hour per
+ * server, so a request for a made-up slug never reaches the database (owner,
+ * #129 ship review). A failed load throws for the requests waiting on it and
+ * is retried after a minute, not on every request.
+ */
+export function seenSource({
+  load,
+  now = () => Date.now(),
+  ttlMs = SEEN_TTL_MS,
+  retryMs = SEEN_RETRY_MS,
+}: {
+  load: () => Promise<Map<string, SeenStation>>;
+  now?: () => number;
+  ttlMs?: number;
+  retryMs?: number;
+}): (slug: string) => Promise<SeenStation | null> {
+  let held: { at: number; failed: boolean; list: Promise<Map<string, SeenStation>> } | null = null;
+  return async (slug) => {
+    const t = now();
+    if (!held || t - held.at >= (held.failed ? retryMs : ttlMs)) {
+      const entry = { at: t, failed: false, list: load() };
+      entry.list.catch(() => {
+        entry.failed = true;
+      });
+      held = entry;
+    }
+    return (await held.list).get(slug) ?? null;
+  };
+}
+
+/** A station seen in an earlier refresh, or null. Throws when the list can't be loaded. */
+export const readSeenStation = seenSource({ load: () => loadSeenStations() });
 
 /** What /stations/<slug> shows. */
 export type StationPage =

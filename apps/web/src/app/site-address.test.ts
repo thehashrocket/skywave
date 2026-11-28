@@ -60,7 +60,7 @@ describe("stations/[slug]/opengraph-image.tsx", () => {
       }),
     }));
     vi.doMock("@/server/db", () => ({
-      db: { seenStation: { findUnique: async () => ({ name: "Radio Gone", lastSeason: "a26" }) } },
+      db: { seenStation: { findMany: async () => [{ slug: "radio-gone", name: "Radio Gone", lastSeason: "a26" }] } },
     }));
     const og = await import("./stations/[slug]/opengraph-image");
     expect(og.size).toEqual({ width: 1200, height: 630 });
