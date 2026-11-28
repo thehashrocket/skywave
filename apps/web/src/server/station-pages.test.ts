@@ -1,0 +1,122 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Broadcast } from "@/lib/eibi";
+
+// The real modules open a Prisma client at import and fetch EiBi; these tests pass their own.
+vi.mock("@/server/db", () => ({ db: {} }));
+vi.mock("@/server/routers/stations", () => ({ getSchedule: vi.fn() }));
+
+const { readSeenStation, recordSeenStations, resolveStationPage } = await import("./station-pages");
+
+const b = (station: string, over: Partial<Broadcast> = {}): Broadcast => ({
+  khz: 9410,
+  start: 0,
+  end: 60,
+  days: "",
+  station,
+  lang: "E",
+  target: "Eu",
+  ...over,
+});
+
+type Row = { slug: string; name: string; firstSeason: string; firstSeenAt: Date; lastSeason: string; lastSeenAt: Date };
+
+/** An in-memory seenStation table with the calls recordSeenStations and readSeenStation make. */
+function fakeDb(rows: Row[] = []) {
+  const table = new Map(rows.map((r) => [r.slug, { ...r }]));
+  const seenStation = {
+    createMany: vi.fn(async ({ data }: { data: Row[]; skipDuplicates: boolean }) => {
+      let count = 0;
+      for (const r of data) if (!table.has(r.slug) && ++count) table.set(r.slug, { ...r });
+      return { count };
+    }),
+    updateMany: vi.fn(
+      async ({ where, data }: { where: { slug: { in: string[] }; lastSeenAt: { lt: Date } }; data: Partial<Row> }) => {
+        let count = 0;
+        for (const slug of where.slug.in) {
+          const r = table.get(slug);
+          if (r && r.lastSeenAt < where.lastSeenAt.lt && ++count) Object.assign(r, data);
+        }
+        return { count };
+      },
+    ),
+    findUnique: vi.fn(async ({ where }: { where: { slug: string } }) => table.get(where.slug) ?? null),
+  };
+  return { db: { seenStation } as never, table };
+}
+
+describe("recordSeenStations", () => {
+  // Value: protects=#129 a refresh adds new stations with the season first seen and moves every listed one's last-seen season on, leaving first-seen and name alone, and skips catalog stations (their pages are at /signals); fails_when=a later refresh rewrites when a station was first seen, or WWV gets an off-air /stations page; why_new=#129 seen-stations table; seam=in-memory db; no_claim=Postgres's createMany/updateMany
+  it("adds new stations and moves known ones on", async () => {
+    const old = new Date("2026-04-01T00:00:00Z");
+    const { db, table } = fakeDb([
+      { slug: "bbc", name: "BBC", firstSeason: "a26", firstSeenAt: old, lastSeason: "a26", lastSeenAt: old },
+    ]);
+    const now = Date.parse("2026-11-10T12:00:00Z");
+    await recordSeenStations(db, { season: "b26", broadcasts: [b("BBC"), b("Radio Y"), b("WWV")] }, now);
+    expect([...table.keys()].sort()).toEqual(["bbc", "radio-y"]);
+    expect(table.get("bbc")).toMatchObject({ firstSeason: "a26", lastSeason: "b26", lastSeenAt: new Date(now) });
+    expect(table.get("radio-y")).toMatchObject({ name: "Radio Y", firstSeason: "b26", lastSeason: "b26" });
+  });
+});
+
+describe("resolveStationPage", () => {
+  const schedule = { season: "b26", bundled: false, targetNames: { Eu: "Europe" }, broadcasts: [b("BBC"), b("WWV")] };
+
+  // Value: protects=#129 a slug this season lists is a live page and reads no database; a catalog station's slug redirects to /signals; fails_when=every page view queries the database, or WWV gets a duplicate /stations page; why_new=#129 resolution; seam=readSeen injected; no_claim=none
+  it("serves this season's stations without the database", async () => {
+    const readSeen = vi.fn(async () => null);
+    expect(await resolveStationPage("bbc", schedule, readSeen)).toMatchObject({ kind: "live", group: { name: "BBC" } });
+    expect(await resolveStationPage("wwv", schedule, readSeen)).toEqual({ kind: "catalog", slug: "wwv" });
+    expect(readSeen).not.toHaveBeenCalled();
+  });
+
+  // Value: protects=#129 a slug stationSlug could never make (capitals, a stray hyphen, dots, too long) is a 404 without a database read, while a hashed non-Latin slug still reaches the seen list; fails_when=scanners' junk URLs each cost a read, or the shape check turns away a real hashed slug; why_new=ship red team (reads per junk URL); seam=readSeen injected; no_claim=crawler volume
+  it("404s a slug no station could have without the database", async () => {
+    const { stationSlug } = await import("@/lib/station-pages");
+    const readSeen = vi.fn(async () => null);
+    for (const junk of ["BBC", "radio--x", "-x", "x-", "wp-login.php", "a".repeat(89)])
+      expect(await resolveStationPage(junk, schedule, readSeen)).toEqual({ kind: "missing" });
+    expect(readSeen).not.toHaveBeenCalled();
+    const hashed = stationSlug("Радио России");
+    await resolveStationPage(hashed, schedule, readSeen);
+    await resolveStationPage(stationSlug("x".repeat(120) + " Тест"), schedule, readSeen);
+    expect(readSeen).toHaveBeenCalledTimes(2);
+  });
+
+  // Value: protects=#129 acceptance: a station off the air this season, once seen, gets a page saying so rather than a 404; a slug never seen is missing (a 404); a database failure is logged and answers missing too (owner: 404, pages render on request so it lasts only while the database is down); fails_when=a seen station 404s, an unknown slug renders a page, or an outage throws a 500 or goes unlogged; why_new=#129 off-air pages; seam=readSeen injected; no_claim=none
+  it("reads the seen list for slugs this season doesn't list", async () => {
+    const seen = async (slug: string) => (slug === "radio-gone" ? { name: "Radio Gone", lastSeason: "a26" } : null);
+    expect(await resolveStationPage("radio-gone", schedule, seen)).toEqual({
+      kind: "offAir",
+      name: "Radio Gone",
+      lastSeason: "a26",
+      season: "b26",
+      bundled: false,
+    });
+    expect(await resolveStationPage("never-seen", schedule, seen)).toEqual({ kind: "missing" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const down = async () => {
+        throw new Error("db down");
+      };
+      expect(await resolveStationPage("radio-gone", schedule, down)).toEqual({ kind: "missing" });
+      expect(warn).toHaveBeenCalledWith("stations.seen: read failed, answering 404:", expect.any(Error));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  // Value: protects=readSeenStation gives up after its timeout rather than holding a page open on a stuck database; fails_when=a hung connection hangs the page; why_new=#129 off-air read; seam=fake timers; no_claim=Neon's own timeouts
+  it("gives up on a stuck read", async () => {
+    vi.useFakeTimers();
+    try {
+      const stuck = { seenStation: { findUnique: () => new Promise(() => {}) } } as never;
+      const read = readSeenStation("x", stuck);
+      const caught = read.catch((e: Error) => e.message);
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(await caught).toBe("stations.seen: read took over 8000 ms");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

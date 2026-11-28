@@ -64,6 +64,12 @@ type Options = {
   bundled?: { season: string; csv: string };
   /** The target names bundled in the snapshot (README sections II and III). */
   targets?: TargetTable;
+  /**
+   * Runs once per live fetch, after the response (station pages' seen list,
+   * #129). Never for the bundled copy, never awaited by a caller; a failure is
+   * logged and the schedule served as usual.
+   */
+  onFresh?: (schedule: ListedSchedule, nowMs: number) => Promise<void>;
 };
 
 /**
@@ -95,8 +101,11 @@ export function scheduleSource({
   defer = after,
   bundled = snapshot,
   targets = snapshot.targets,
+  onFresh,
 }: Options = {}) {
   let cached: Cached | null = null;
+  /** Live fetches onFresh has been given, so each runs it once. */
+  const noted = new WeakSet<Cached>();
   let fallback: Cached | null = null;
   let inflight: Promise<Cached> | null = null;
   let lastFailureAt: number | null = null;
@@ -141,18 +150,40 @@ export function scheduleSource({
 
   const strip = ({ fetchedAt: _, ...schedule }: Cached): ListedSchedule => schedule;
 
+  /** Hands a live fetch to onFresh once; the task never rejects. */
+  function noteFresh(fresh: Cached): Promise<void> {
+    if (!onFresh || noted.has(fresh)) return Promise.resolve();
+    noted.add(fresh);
+    return Promise.resolve()
+      .then(() => onFresh(strip(fresh), now()))
+      .catch((error: unknown) => console.warn("stations.seen: not recorded:", error));
+  }
+
   return async function get(): Promise<ListedSchedule> {
     const t = now();
     if (cached && t - cached.fetchedAt < TTL_MS && cached.season === seasonFor(t)) return strip(cached);
     const backingOff = lastFailureAt !== null && t - lastFailureAt < RETRY_AFTER_MS;
     if (cached) {
       if (!backingOff)
-        defer(startRefresh().catch((error: unknown) => console.warn("stations.schedule: refresh failed:", error)));
+        defer(
+          startRefresh()
+            .then(noteFresh)
+            .catch((error: unknown) => console.warn("stations.schedule: refresh failed:", error)),
+        );
       return strip(cached);
     }
     if (!backingOff) {
       try {
-        return strip(await startRefresh());
+        const fresh = await startRefresh();
+        if (onFresh) {
+          const task = noteFresh(fresh);
+          try {
+            defer(task);
+          } catch {
+            // Not in a request (a build): the task is already running.
+          }
+        }
+        return strip(fresh);
       } catch (error) {
         console.warn("stations.schedule: serving the bundled copy:", error);
       }
@@ -161,8 +192,17 @@ export function scheduleSource({
   };
 }
 
-/** The one cached schedule for this server: `stations.schedule` serves it, and `reports.submit` checks against it. */
-export const getSchedule = scheduleSource();
+/**
+ * The one cached schedule for this server: `stations.schedule` serves it,
+ * `reports.submit` checks against it, and each live fetch's stations are
+ * noted for the station pages (#129).
+ */
+export const getSchedule = scheduleSource({
+  onFresh: async (schedule, nowMs) => {
+    const [{ recordSeenStations }, { db }] = await Promise.all([import("../station-pages"), import("../db")]);
+    await recordSeenStations(db, schedule, nowMs);
+  },
+});
 
 /** What the page gets: the schedule without the server-only listing (#72 eng review, D7). */
 export function forPageSchedule({ listed: _, ...schedule }: ListedSchedule): Schedule {

@@ -1,0 +1,88 @@
+import { cache } from "react";
+import { couldBeStationSlug, groupStations, type StationGroup } from "@/lib/station-pages";
+import type { db as Db } from "./db";
+import { getSchedule, type ListedSchedule } from "./routers/stations";
+import { withTimeout } from "./with-timeout";
+
+/** How long a page waits on the database before giving up (and answering 404). */
+const READ_TIMEOUT_MS = 8_000;
+
+type SeenClient = Pick<typeof Db, "seenStation">;
+
+/**
+ * Notes every station a live refresh lists (#129): new ones with the season
+ * they were first seen in, every one with the season last seen in. Catalog
+ * stations are left out: their pages are at /signals and never go missing.
+ * Two statements, both idempotent, so two servers recording at once is fine.
+ */
+export async function recordSeenStations(
+  db: SeenClient,
+  schedule: Pick<ListedSchedule, "season" | "broadcasts">,
+  nowMs: number,
+): Promise<void> {
+  const groups = [...groupStations(schedule.broadcasts).values()].filter((g) => !g.catalog);
+  if (!groups.length) return;
+  const at = new Date(nowMs);
+  await db.seenStation.createMany({
+    data: groups.map((g) => ({
+      slug: g.slug,
+      name: g.name,
+      firstSeason: schedule.season,
+      firstSeenAt: at,
+      lastSeason: schedule.season,
+      lastSeenAt: at,
+    })),
+    skipDuplicates: true,
+  });
+  await db.seenStation.updateMany({
+    where: { slug: { in: groups.map((g) => g.slug) }, lastSeenAt: { lt: at } },
+    data: { lastSeason: schedule.season, lastSeenAt: at },
+  });
+}
+
+export type SeenStation = { name: string; lastSeason: string };
+
+/** A station seen in an earlier refresh, or null. Throws when the database can't answer. */
+export async function readSeenStation(slug: string, client?: SeenClient): Promise<SeenStation | null> {
+  const db = client ?? (await import("./db")).db;
+  return withTimeout(
+    db.seenStation.findUnique({ where: { slug }, select: { name: true, lastSeason: true } }),
+    READ_TIMEOUT_MS,
+    "stations.seen",
+  );
+}
+
+/** What /stations/<slug> shows. */
+export type StationPage =
+  | { kind: "live"; group: StationGroup; season: string; bundled: boolean; targetNames: Record<string, string> }
+  | { kind: "catalog"; slug: string }
+  | { kind: "offAir"; name: string; lastSeason: string; season: string; bundled: boolean }
+  | { kind: "missing" };
+
+/**
+ * A slug's page: this season's station (or its /signals page), else one seen
+ * before, else nothing. Only a slug the schedule doesn't list reads the
+ * database. A failed read is logged and counts as unseen (a 404): pages render
+ * on request, so it lasts only while the database is down (owner, #129).
+ */
+export async function resolveStationPage(
+  slug: string,
+  schedule: Pick<ListedSchedule, "season" | "broadcasts" | "bundled" | "targetNames">,
+  readSeen: (slug: string) => Promise<SeenStation | null> = readSeenStation,
+): Promise<StationPage> {
+  const group = groupStations(schedule.broadcasts).get(slug);
+  if (group?.catalog) return { kind: "catalog", slug: group.catalog.slug };
+  if (group)
+    return { kind: "live", group, season: schedule.season, bundled: schedule.bundled, targetNames: schedule.targetNames };
+  if (!couldBeStationSlug(slug)) return { kind: "missing" };
+  const seen = await readSeen(slug).catch((error: unknown) => {
+    console.warn("stations.seen: read failed, answering 404:", error);
+    return null;
+  });
+  return seen
+    ? { kind: "offAir", name: seen.name, lastSeason: seen.lastSeason, season: schedule.season, bundled: schedule.bundled }
+    : { kind: "missing" };
+}
+
+/** One answer per request, shared by the page, its metadata and its card. */
+export const stationPage = cache(async (slug: string) => resolveStationPage(slug, await getSchedule()));
