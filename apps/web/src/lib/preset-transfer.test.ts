@@ -8,6 +8,7 @@ import {
   LINK_MAX,
   mergePresets,
   packLink,
+  withoutPresetsLink,
   readFile,
   type PresetEntry,
 } from "@/lib/preset-transfer";
@@ -191,6 +192,23 @@ describe("share links", () => {
       entries: [{ name: "Good", freqKhz: 6070, mode: "am" }],
       rejected: 3,
     });
+  });
+
+  // Value: protects=a link carries at most 200 presets (a browser's whole list), so Copy link refuses more and a hand-made longer link reads as nothing instead of filling the dialog with sender text (#97 review, owner chose cap 200); fails_when=the cap goes back to 1,000 or encodeLink makes a link decodeLink would refuse; why_new=/gstack-ship run 2 review finding; seam=real CompressionStream in Node; no_claim=lists over 200 saved by older versions (they go to the file)
+  it("caps a link at 200 presets", async () => {
+    expect(LINK_ENTRIES_MAX).toBe(200);
+    const list = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `S${i}`, freqKhz: 1000 + i, mode: "am" as const }));
+    expect(await encodeLink("https://skywavehf.com/", list(201))).toBeNull();
+    const url = await encodeLink("https://skywavehf.com/", list(200));
+    expect((await decodeLink(new URL(url!).hash))?.entries).toHaveLength(200);
+  });
+
+  // Value: protects=the analytics filter drops a presets link's fragment (the preset list) from a reported page address and leaves every other address alone (#97 review: analytics, owner chose the filter); fails_when=the fragment survives, or other fragments or query strings are cut; why_new=/gstack-ship run 2 owner review; seam=pure function; no_claim=what Vercel's collector or GA4 send (not visible in the repo)
+  it("strips only a presets fragment from a page address", () => {
+    expect(withoutPresetsLink("https://skywavehf.com/?f=9580#presets=1.abc_-")).toBe("https://skywavehf.com/?f=9580");
+    expect(withoutPresetsLink("https://skywavehf.com/#presets=")).toBe("https://skywavehf.com/");
+    expect(withoutPresetsLink("https://skywavehf.com/#presets-heading")).toBe("https://skywavehf.com/#presets-heading");
+    expect(withoutPresetsLink("https://skywavehf.com/listen?f=7000")).toBe("https://skywavehf.com/listen?f=7000");
   });
 
   // Value: protects=a small link that inflates past 1 MB (a deflate bomb) is dropped while inflating, before JSON.parse, so it can't freeze the tab (#97 review: Codex + Claude adversarial); fails_when=the whole inflated payload is buffered and parsed, so the 2 MB name below comes back as one rejected entry; why_new=/gstack-ship review finding; seam=real DecompressionStream in Node; no_claim=memory use while inflating, which this can't measure

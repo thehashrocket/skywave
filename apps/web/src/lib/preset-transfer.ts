@@ -127,8 +127,19 @@ const HASH_KEY = "#presets=";
 const LINK_PREFIX = `${HASH_KEY}1.`;
 /** Past this a link is too long to paste reliably; the file still works. 200 presets with 80-character names come to about 8,300 (#97). */
 export const LINK_MAX = 16_000;
-/** A real list is at most 200; more is a hand-made link, not worth previewing. */
-export const LINK_ENTRIES_MAX = 1_000;
+/**
+ * A browser's list holds at most 200 (Presets' LOCAL_MAX), so a link carries no
+ * more: a longer one is hand-made, and would only fill the dialog with text its
+ * sender chose (#97 review).
+ */
+export const LINK_ENTRIES_MAX = 200;
+
+/**
+ * `url` without a presets link's fragment, for anything that reports the page
+ * address (Vercel Web Analytics' beforeSend). The page clears the fragment before
+ * analytics load; this keeps the preset list out even if that order changes.
+ */
+export const withoutPresetsLink = (url: string) => url.replace(/#presets=.*$/s, "");
 
 function toBase64Url(bytes: Uint8Array): string {
   let bin = "";
@@ -195,8 +206,9 @@ export async function packLink(value: unknown): Promise<string> {
   return `${LINK_PREFIX}${toBase64Url(packed)}`;
 }
 
-/** A link to `base` (origin and path) that carries `list`, or null if it would be longer than LINK_MAX. */
+/** A link to `base` (origin and path) that carries `list`, or null if it would hold more than LINK_ENTRIES_MAX or be longer than LINK_MAX. */
 export async function encodeLink(base: string, list: PresetEntry[]): Promise<string | null> {
+  if (list.length > LINK_ENTRIES_MAX) return null;
   const url = base + (await packLink(list.map(({ name, freqKhz, mode }) => [name, freqKhz, mode])));
   return url.length > LINK_MAX ? null : url;
 }
