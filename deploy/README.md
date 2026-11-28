@@ -103,10 +103,13 @@ Droplet's), and any other value as `password` (the firmware sends those only to
 admin connections, so expect none). Before v0.64.21 `badp=1` was logged as
 `password` and `badp=5` as `busy`; read older lines' `detail` to tell them apart.
 
-So `busy` in the daily load report jumps on the first day after that change
-from the new label alone: the `badp=1` refusals, about 205 a day when it
-shipped, move from `password` to `busy`, and `password` drops to about none.
-Judge the `busy` trend only from reports after the deploy, not across it.
+So `busy` in the daily load report changes on the first day after that change
+from the new labels alone, in both directions: the `badp=1` refusals, about
+205 a day when it shipped, move from `password` into `busy` (`password` drops
+to about none), and the `badp=5` refusals move out of `busy` into
+`same_source`. How many `badp=5` there were wasn't known when it shipped (the
+report doesn't split `busy` by detail), so the net change can be a rise or a
+fall. Judge the `busy` trend only from reports after the deploy, not across it.
 
 ## Later deploys: GitHub Actions
 
