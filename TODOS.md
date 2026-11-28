@@ -46,7 +46,7 @@
 
 **Why:** #144's "herding" cause: everyone on a popular frequency gets the same ranked list. Deferred by the owner (2026-11-27) until the data shows it still matters. `skywave_cap` (one Skywave listener per receiver) and trying held receivers last (v0.63) already cover most of it; what's left is the up-to-a-minute-old `/held` answer.
 
-**Context:** `apps/web/src/lib/use-pick-best.ts` (`start`, candidate order). Changing the order a run walks needs `PICK_CONTEXT_VERSION` 12 in `apps/web/src/lib/pick-context.ts` and a note for #61's queries, which group versions 6 to 11 as one rule set.
+**Context:** `apps/web/src/lib/use-pick-best.ts` (`start`, candidate order). Changing the order a run walks needs `PICK_CONTEXT_VERSION` 13 in `apps/web/src/lib/pick-context.ts` (12 is the station pages' `station` source, #129) and a note for #61's queries, which group versions 6 to 12 as one rule set.
 
 **Effort:** S
 **Priority:** P3
@@ -269,6 +269,30 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Effort:** S
 **Priority:** P3
 **Depends on:** #115 deployed and answers collected
+
+### After the #129 deploy: count pick version 12 in #61 (#61)
+
+**What:** Once the broadcaster station pages deploy, record the web app's deploy time (Vercel "Deployment has completed") on #61, add the version 12 cutoff to the `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 12, with `station` (a Pick best started from a broadcaster page's Listen, ranked by frequency) new in 12. The `"pickVersion" IN (...)` filter already includes 12 (added 2026-11-28, before deploy). Also change the `pickVersion` comment in `apps/web/prisma/schema.prisma` from "2 to 11" to "2 to 12" (left after #129's final review, since a schema edit would have needed another review round).
+
+**Why:** Every Pick best answer from a current tab carries version 12 after the deploy; without the cutoff those answers are labelled by the wrong rules.
+
+**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, not in the repo.
+
+**Effort:** XS
+**Priority:** P1
+**Depends on:** The #129 deploy
+
+### Check the seen-stations list fills after the #129 deploy
+
+**What:** A day after the #129 deploy, check that the `SeenStation` table has rows (about one per broadcaster in EiBi's schedule, a few thousand) with this season in `lastSeason`.
+
+**Why:** The off-air pages depend on every live schedule refresh saving the listed stations, and a failed save only logs a warning (`stations.seen: not recorded:`). The wiring is tested with the database mocked, so this is the first check against the real database; a failure would otherwise surface only at the March 2027 season change, as 404s.
+
+**Context:** `apps/web/src/server/station-pages.ts` (`recordSeenStations`), `apps/web/src/server/routers/stations.ts` (`getSchedule`'s `onFresh`).
+
+**Effort:** XS
+**Priority:** P2
+**Depends on:** The #129 deploy
 
 ### Rank receivers for a broadcaster by transmitter site (#72)
 
