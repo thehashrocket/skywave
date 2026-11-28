@@ -50,7 +50,7 @@
 
 **Effort:** S
 **Priority:** P3
-**Depends on:** A few daily load reports after the badp remap ships. Compare only reports from after that deploy: `badp=1` (about 205 a day) moves from `password` to `busy` then, so `busy` rises from the label alone (`deploy/README.md`, Receiver log).
+**Depends on:** A few daily load reports after the badp remap ships. Compare only reports from after that deploy: `badp=1` (about 205 a day) moves from `password` into `busy` then, and `badp=5` moves out of `busy` into `same_source`, so `busy` changes from the labels alone (`deploy/README.md`, Receiver log).
 
 ### record_window.py: stop retrying receivers that answer badp=1 or same_source
 
