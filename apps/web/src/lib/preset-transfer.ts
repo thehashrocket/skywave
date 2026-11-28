@@ -118,12 +118,14 @@ export function mergePresets<T extends { freqKhz: number; mode: string }>(
 
 /**
  * `#presets=1.<data>`: `1` is the link format, and `<data>` is base64url of the
- * deflate-raw of JSON tuples `[name, freqKhz, mode, savedAt]` (savedAt null when
- * there's none). Tuples and compression keep 200 presets to one link.
+ * deflate-raw of JSON tuples `[name, freqKhz, mode]`. Tuples and compression keep
+ * 200 presets to one link. No save times (owner, #97): a link is passed to other
+ * people, and the minute each preset was saved says when its sender listens. The
+ * export file, which is the owner's own, keeps them.
  */
 const HASH_KEY = "#presets=";
 const LINK_PREFIX = `${HASH_KEY}1.`;
-/** Past this a link is too long to paste reliably; the file still works. 200 presets with 80-character names and stamps come to about 10,200 (#97). */
+/** Past this a link is too long to paste reliably; the file still works. 200 presets with 80-character names come to about 8,300 (#97). */
 export const LINK_MAX = 16_000;
 /** A real list is at most 200; more is a hand-made link, not worth previewing. */
 export const LINK_ENTRIES_MAX = 1_000;
@@ -195,7 +197,7 @@ export async function packLink(value: unknown): Promise<string> {
 
 /** A link to `base` (origin and path) that carries `list`, or null if it would be longer than LINK_MAX. */
 export async function encodeLink(base: string, list: PresetEntry[]): Promise<string | null> {
-  const url = base + (await packLink(list.map(({ name, freqKhz, mode, savedAt }) => [name, freqKhz, mode, savedAt])));
+  const url = base + (await packLink(list.map(({ name, freqKhz, mode }) => [name, freqKhz, mode])));
   return url.length > LINK_MAX ? null : url;
 }
 
@@ -213,7 +215,8 @@ export async function decodeLink(hash: string): Promise<Checked | null> {
     const raw: unknown = JSON.parse(new TextDecoder().decode(inflated));
     if (!Array.isArray(raw) || raw.length === 0 || raw.length > LINK_ENTRIES_MAX) return null;
     return checkAll(
-      raw.map((t: unknown) => (Array.isArray(t) ? { name: t[0], freqKhz: t[1], mode: t[2], savedAt: t[3] } : null)),
+      // A fourth field (a hand-made link's save time) is ignored: linked presets carry no stamp.
+      raw.map((t: unknown) => (Array.isArray(t) ? { name: t[0], freqKhz: t[1], mode: t[2] } : null)),
     );
   } catch {
     return null;

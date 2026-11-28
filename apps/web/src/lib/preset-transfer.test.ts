@@ -15,6 +15,8 @@ import { MODES } from "@/lib/radio-types";
 
 const SAVED = Date.parse("2026-11-23T22:14:00Z");
 const withId = (e: PresetEntry) => ({ ...e, id: `id-${e.freqKhz}-${e.mode}` });
+/** An entry as a link carries it: no save time. */
+const unstamped = ({ name, freqKhz, mode }: PresetEntry): PresetEntry => ({ name, freqKhz, mode });
 const fileOf = (presets: unknown) => JSON.stringify({ version: 1, presets });
 
 const WORDS = ["Radio", "New Zealand", "evenings", "BBC", "Voice of", "Turkey", "WWV", "Pacific net", "Saturday", "Habana", "NHK", "fades at night", "VOLMET", "coast guard", "Romania", "strong"];
@@ -125,15 +127,19 @@ describe("mergePresets", () => {
 });
 
 describe("share links", () => {
-  // Value: protects=a link round-trips the list (names, two-decimal frequencies, modes, stamps or none) through the fragment, not the query string (#97); fails_when=encode/decode lose or change a field, or the data leaves the fragment; why_new=#97; seam=real CompressionStream in Node; no_claim=a browser's address bar or a chat app's handling of the link
-  it("round-trips a list through the fragment", async () => {
+  // Value: protects=a link round-trips names, two-decimal frequencies and modes through the fragment, not the query string, and carries no save times, which would say when the sender listens (#97; owner: links drop stamps, the file keeps them); fails_when=a field is lost or changed, the data leaves the fragment, or a stamp rides in the link; why_new=#97; seam=real CompressionStream in Node; no_claim=a browser's address bar or a chat app's handling of the link
+  it("round-trips a list through the fragment, without save times", async () => {
     const list: PresetEntry[] = [
       { name: "Radio Ñuble — évening", freqKhz: 9580.25, mode: "am", savedAt: SAVED },
       { name: "Old save", freqKhz: 14_230, mode: "usb" },
     ];
     const url = await encodeLink("https://skywave.example/", list);
     expect(url).toMatch(/^https:\/\/skywave\.example\/#presets=1\.[A-Za-z0-9_-]+$/);
-    expect(await decodeLink(new URL(url!).hash)).toEqual({ entries: list, rejected: 0 });
+    expect(await decodeLink(new URL(url!).hash)).toEqual({ entries: list.map(unstamped), rejected: 0 });
+    // A hand-made link's fourth field is ignored too, so a linked preset never shows a saved time.
+    expect((await decodeLink(await packLink([["Planted", 6070, "am", SAVED]])))?.entries).toEqual([
+      { name: "Planted", freqKhz: 6070, mode: "am" },
+    ]);
   });
 
   // Value: protects=a link to a full list of 200 with typical ~30-character names, every one stamped, stays under the 16,000-character cap and decodes whole (#97 acceptance: "links stay usable at 200 presets"); fails_when=compression or the tuple format is lost, so a typical full list can't be shared by link; why_new=#97; seam=real CompressionStream in Node; no_claim=names at the 80-character maximum (next test)
@@ -142,11 +148,11 @@ describe("share links", () => {
     const url = await encodeLink("https://skywavehf.com/", list);
     expect(url).not.toBeNull();
     expect(url!.length).toBeLessThanOrEqual(LINK_MAX);
-    expect((await decodeLink(new URL(url!).hash))?.entries).toEqual(list);
+    expect((await decodeLink(new URL(url!).hash))?.entries).toEqual(list.map(unstamped));
   });
 
-  // Value: protects=the worst full list a listener can save (200 presets, every name at the 80-character maximum and made of varied station words, every one stamped) still makes a link under the cap (#97 acceptance; owner raised the cap to 16,000 after this measured ~10,200); fails_when=the cap or the format shrinks so a full list of long names goes to the file; why_new=#97 review of the 8,000 cap; seam=real CompressionStream in Node; no_claim=names of random characters, which no listener types
-  it("fits 200 presets with 80-character names and stamps", async () => {
+  // Value: protects=the worst full list a listener can save (200 presets, every name at the 80-character maximum and made of varied station words) still makes a link under the cap (#97 acceptance; owner raised the cap to 16,000 after stamped links measured ~10,200; links now carry no stamps); fails_when=the cap or the format shrinks so a full list of long names goes to the file; why_new=#97 review of the 8,000 cap; seam=real CompressionStream in Node; no_claim=names of random characters, which no listener types
+  it("fits 200 presets with 80-character names", async () => {
     const list = fullList().map((p, i) => ({
       ...p,
       name: Array.from({ length: 20 }, (_, k) => WORDS[(i * 13 + k * 5 + k * k) % 16]).join(" ").slice(0, 80).trim(),
@@ -154,7 +160,7 @@ describe("share links", () => {
     expect(list.every((p) => p.name.length >= 79)).toBe(true);
     const url = await encodeLink("https://skywavehf.com/", list);
     expect(url).not.toBeNull();
-    expect((await decodeLink(new URL(url!).hash))?.entries).toEqual(list);
+    expect((await decodeLink(new URL(url!).hash))?.entries).toEqual(list.map(unstamped));
   });
 
   // Value: protects=a link that would pass the cap is refused (null) rather than made, so "Copy link" can send the listener to the file instead (the button's notice: Presets test); fails_when=an over-long link is returned; why_new=#97; seam=real CompressionStream in Node, names from a fixed-seed generator so a failure reproduces; no_claim=the exact list size where that starts

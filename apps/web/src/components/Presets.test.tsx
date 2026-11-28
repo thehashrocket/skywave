@@ -415,7 +415,7 @@ describe("Presets: export, import and share links (#97)", () => {
       vi.restoreAllMocks();
     });
 
-    // Value: protects=Copy link puts a link to this page carrying the browser's list in the fragment on the clipboard, and says so (#97); fails_when=the link is wrong (query string, wrong base, doesn't decode to the list) or the notice is missing; why_new=#97 conventions review (untested branch); seam=navigator.clipboard stubbed, real CompressionStream; no_claim=a real clipboard
+    // Value: protects=Copy link puts a link to this page carrying the browser's list, without save times, in the fragment on the clipboard, and says so (#97); fails_when=the link is wrong (query string, wrong base, doesn't decode to the list, carries a stamp) or the notice is missing; why_new=#97 conventions review (untested branch); seam=navigator.clipboard stubbed, real CompressionStream; no_claim=a real clipboard
     it("copies a link that carries the list", async () => {
       const writeText = vi.fn(async (_t: string) => {});
       clipboard(writeText);
@@ -426,7 +426,8 @@ describe("Presets: export, import and share links (#97)", () => {
       expect(url.startsWith(`${window.location.origin}/#presets=1.`)).toBe(true);
       const { decodeLink } = await import("@/lib/preset-transfer");
       expect((await decodeLink(new URL(url).hash))?.entries).toEqual([
-        { name: "Radio Australia", freqKhz: 9580, mode: "am", savedAt: NOW },
+        // The stored stamp (NOW) stays home: a link says nothing about when its sender listens.
+        { name: "Radio Australia", freqKhz: 9580, mode: "am" },
       ]);
     });
 
