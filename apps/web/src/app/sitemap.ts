@@ -1,15 +1,23 @@
 import type { MetadataRoute } from "next";
 import { siteUrl } from "@/lib/site-url";
 import { SIGNAL_STATIONS } from "@/lib/signal-stations";
+import { groupStations } from "@/lib/station-pages";
+import { getSchedule } from "@/server/routers/stations";
+
+// The broadcaster pages come from the server's schedule, so it's built on request (#129).
+export const dynamic = "force-dynamic";
 
 /**
  * The pages search engines should find (#103): the main page, the owners
- * page, the signal stations index and each station's page, all on the site's
- * own address (siteUrl), never one that redirects.
+ * page, the signal stations index and each station's page, then the
+ * broadcasters index and each broadcaster's page this season (#129; catalog
+ * stations are already listed at /signals), all on the site's own address
+ * (siteUrl), never one that redirects.
  */
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = siteUrl();
   const at = (path: string) => new URL(path, base).toString();
+  const groups = [...groupStations((await getSchedule()).broadcasts).values()].filter((g) => !g.catalog);
   return [
     { url: at("/"), changeFrequency: "weekly", priority: 1 },
     { url: at("/owners"), changeFrequency: "monthly", priority: 0.3 },
@@ -19,5 +27,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "weekly" as const,
       priority: s.schedule.kind === "defunct" ? 0.4 : 0.7,
     })),
+    { url: at("/stations"), changeFrequency: "weekly", priority: 0.6 },
+    ...groups.map((g) => ({ url: at(`/stations/${g.slug}`), changeFrequency: "weekly" as const, priority: 0.5 })),
   ];
 }

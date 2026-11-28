@@ -168,6 +168,24 @@ describe("StationSearch", () => {
     expect(props.onTune).toHaveBeenLastCalledWith(12095, "am");
   });
 
+  // Value: protects=#129 each row links its station's page beside (not inside) the row's button, in a new tab with no opener or referrer (this page's URL can name a receiver), and a catalog station's row goes straight to its /signals page; fails_when=the link nests in the button (invalid, and clicking it would also tune), opens in the listening tab, leaks the URL, or points at a redirect; why_new=#129 links; seam=none; no_claim=layout
+  it("links each row's station page in a new tab", () => {
+    const { type } = show({
+      schedule: { ...SCHEDULE, broadcasts: [...SCHEDULE.broadcasts, b("WWV Colorado (m.ann.)", 10000, 0, 1440)] },
+    });
+    type("bbc");
+    const links = screen.getAllByRole("link", { name: "BBC: station page (opens in a new tab)" });
+    expect(links).toHaveLength(3);
+    for (const a of links) {
+      expect(a.getAttribute("href")).toBe("/stations/bbc");
+      expect(a.getAttribute("target")).toBe("_blank");
+      expect(a.getAttribute("rel")).toBe("noopener noreferrer");
+      expect(a.closest("button")).toBeNull();
+    }
+    type("wwv");
+    expect(screen.getAllByRole("link", { name: /station page/ })[0]!.getAttribute("href")).toBe("/signals/wwv");
+  });
+
   // Value: protects=Escape empties the field and its results in every browser, back to the hint; fails_when=the Escape handler is dropped or checks the wrong key, so browsers that don't clear a search field on Escape keep the old results; why_new=StationSearch's onKeyDown had no test (/ship coverage audit); seam=none; no_claim=the browser's own clearing of type=search fields
   it("clears the search on Escape", () => {
     const { type, field } = show();

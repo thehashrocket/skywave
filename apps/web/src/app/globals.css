@@ -1002,6 +1002,11 @@ html,
   text-overflow: ellipsis;
 }
 
+/* The station's name links to its page (#129), in the line's own color. */
+.readout-station-link {
+  color: inherit;
+}
+
 .readout-station .link-button {
   flex: none;
 }
@@ -2050,6 +2055,21 @@ html:has(.tuning-bar:not([hidden])) {
 /* The S-meter's "good signal" green, not lamp: lamp marks the tuned row (9A). */
 .station-strong {
   color: var(--meter-mid);
+}
+
+/* A row's link to its station's page (#129), after the row's button. */
+.station-page-link {
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.station-page-link:hover {
+  color: var(--glass);
 }
 
 .station-results .preset-tune:hover .signal-station-name {
@@ -3127,6 +3147,56 @@ body:has(> .analytics-consent) {
   display: block;
   font-size: 0.85rem;
   color: var(--muted);
+}
+
+/* Broadcaster pages (#129): the schedule table, wide enough to scroll on a phone. */
+.station-schedule-wrap {
+  overflow-x: auto;
+  margin: 8px 0;
+}
+
+.station-schedule {
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+.station-schedule th,
+.station-schedule td {
+  padding: 6px 12px 6px 0;
+  text-align: left;
+  vertical-align: baseline;
+  border-bottom: 1px solid var(--rule);
+}
+
+.station-schedule th {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.station-schedule td:first-child {
+  white-space: nowrap;
+}
+
+.station-on .signal-freq {
+  color: var(--lamp);
+}
+
+.station-tag,
+.station-days {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.station-on-tag {
+  color: var(--lamp);
+}
+
+.station-letters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0 16px;
 }
 
 /* A station's name in the panel links to its page (#103), in the name's own color. */

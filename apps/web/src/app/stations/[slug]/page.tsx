@@ -1,0 +1,93 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, permanentRedirect } from "next/navigation";
+import { SiteFooter } from "@/components/SiteFooter";
+import { StationSchedule } from "@/components/StationSchedule";
+import { offAirText, stationDescription, stationLede } from "@/lib/station-pages";
+import { stationPage } from "@/server/station-pages";
+
+// Rendered on request from the server's schedule (#129), which it keeps a day
+// in memory (getSchedule), so a page costs no fetch; its fetch is no-store, so
+// Next couldn't prerender it anyway. The live part fills in on the client.
+export const dynamic = "force-dynamic";
+
+type Params = { params: Promise<{ slug: string }> };
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const slug = (await params).slug;
+  const page = await stationPage(slug);
+  if (page.kind === "offAir")
+    return { title: `${page.name}: not on the air · skywave`, robots: { index: false } };
+  if (page.kind !== "live") return {};
+  const title = `${page.group.name}: shortwave frequencies and schedule · skywave`;
+  const description = stationDescription(page.group, page.season);
+  return {
+    title,
+    description,
+    alternates: { canonical: `/stations/${slug}` },
+    openGraph: { title, description, type: "website", siteName: "skywave", url: `/stations/${slug}` },
+    twitter: { card: "summary_large_image", title, description },
+  };
+}
+
+/**
+ * A broadcaster's own page (#129), from EiBi's season schedule: each
+ * frequency, its UTC window (and the visitor's time), languages and target
+ * areas, which are on now, and Listen. A catalog station's page is at
+ * /signals; a station EiBi listed before but not now says so instead of a
+ * 404. In the /signals pages' frame (#103).
+ */
+export default async function StationPage({ params }: Params) {
+  const slug = (await params).slug;
+  const page = await stationPage(slug);
+  if (page.kind === "catalog") permanentRedirect(`/signals/${page.slug}`);
+  if (page.kind === "missing") notFound();
+  const name = page.kind === "live" ? page.group.name : page.name;
+  return (
+    <main className="console">
+      <header className="console-header">
+        <Link href="/" className="wordmark owners-wordmark">
+          skywave
+        </Link>
+      </header>
+
+      <article className="owners-body signal-page">
+        <p className="signal-crumbs">
+          <Link href="/stations">Broadcasters</Link> · EiBi schedule
+        </p>
+        <h1 className="owners-title">{name}</h1>
+        {page.kind === "offAir" ? (
+          <p className="owners-lede">{offAirText(page.lastSeason, page)}</p>
+        ) : (
+          <>
+            {page.group.names.length > 1 && (
+              <p className="signal-aka">Listed as {page.group.names.join(", ")}</p>
+            )}
+            <p className="owners-lede">{stationLede(page.group, page.season)}</p>
+            <section aria-labelledby="station-when">
+              <h2 id="station-when">When and where to tune</h2>
+              <StationSchedule name={page.group.name} rows={page.group.rows} targetNames={page.targetNames} />
+              <p className="signal-note">
+                Listen opens skywave on that frequency, ready to pick the receiver best placed for it. Days and
+                dates are UTC. A schedule isn&rsquo;t a log: a station can be off the air or too weak to hear on
+                the receiver it picks.
+              </p>
+            </section>
+          </>
+        )}
+        <section aria-labelledby="station-source">
+          <h2 id="station-source">Where this comes from</h2>
+          <p>
+            The schedule is{" "}
+            <a href="http://www.eibispace.de/" target="_blank" rel="noreferrer">
+              EiBi&rsquo;s
+            </a>
+            , a free list of shortwave broadcasts updated every few days.{" "}
+            <Link href="/stations">All broadcasters</Link>
+          </p>
+        </section>
+      </article>
+      <SiteFooter />
+    </main>
+  );
+}

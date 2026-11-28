@@ -2821,6 +2821,40 @@ describe("ListenPage", () => {
       expect(pick).toMatchObject({ pickSource: "search", rankPos: 0, freqKhz: 9_580 });
     });
 
+    // Value: protects=#129 a station page's Listen link (pick=1) opens the page tuned with a "Pick best for X kHz" button and nothing playing; the button runs Pick best for that frequency over a pinned receiver (the pin ends), and the run is labelled "station" on the answer (pick context 12); fails_when=the link starts audio by itself, tunes the pinned receiver instead of picking, or labels the run another source; why_new=#129 Listen; seam=useRadio, useSubmitReport and the list hook mocked; no_claim=autoplay rules in real browsers
+    it("offers Pick best from a station page's link, over a pinned receiver", () => {
+      savePin({ host: backup.host, port: backup.port, fromList: true });
+      receiverList.data = { receivers: [listed, { ...backup, snr: 10 }] };
+      window.history.replaceState(null, "", "/?f=9580&m=am&pick=1");
+      const view = render(<ListenPage />);
+      expect(window.location.search).toBe("");
+      expect(radio.tune).not.toHaveBeenCalled();
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 9,580 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: listed.host, freqKhz: 9_580 }));
+      expect(localStorage.getItem("skywave.pin")).toBeNull();
+      radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 9_580, mode: "am" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      expect(screen.queryByRole("button", { name: "Pick best for 9,580 kHz" })).toBeNull();
+      act(() => vi.advanceTimersByTime(60_000));
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      const [, , , pick] = submitReport.mock.lastCall!;
+      expect(pick).toMatchObject({ pickSource: "station", rankPos: 0, freqKhz: 9_580 });
+    });
+
+    // Value: protects=#129 the station-page offer goes away once the dial moves off its frequency, and a link without pick=1 never offers it; fails_when=a stale "Pick best for 9,580 kHz" lingers on another frequency, or every shared link shows it; why_new=#129 Listen; seam=list hook mocked; no_claim=none
+    it("drops the station-page offer when the dial moves", () => {
+      window.history.replaceState(null, "", "/?f=9580&m=am&pick=1");
+      render(<ListenPage />);
+      expect(screen.getByRole("button", { name: "Pick best for 9,580 kHz" })).toBeTruthy();
+      act(() => fireEvent.keyDown(screen.getByRole("slider", { name: "Tuning dial" }), { key: "ArrowUp" }));
+      expect(screen.queryByRole("button", { name: /^Pick best for / })).toBeNull();
+      cleanup();
+      window.history.replaceState(null, "", "/?f=9580&m=am");
+      render(<ListenPage />);
+      expect(screen.queryByRole("button", { name: /^Pick best for / })).toBeNull();
+    });
+
     // Value: protects=a run started from Pick best under a row of the on-now list (nothing typed) is labelled "browse" on the answer, so #61 can tell browsing from searching (pick context 9); fails_when=page.tsx drops StationSearch's source and passes "search"; why_new=#109/#110 eng D9 (owner raised it); seam=useRadio, useSchedule and useSubmitReport mocked, list hook mocked; no_claim=the browse list's rules (station-search tests)
     it("labels the context of a Pick best run from the on-now list", () => {
       localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 9_580, mode: "am" }));

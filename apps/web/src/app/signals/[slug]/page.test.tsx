@@ -4,6 +4,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The live half needs the server clock and tRPC; its own test covers it.
 vi.mock("@/components/SignalLive", () => ({ SignalLive: ({ slug }: { slug: string }) => <p data-live={slug} /> }));
+// The sitemap's broadcaster pages (#129) come from the server's schedule: BBC (and its DRM listing) and WWV, a catalog station.
+vi.mock("@/server/routers/stations", () => {
+  const row = { khz: 9410, start: 0, end: 60, days: "", lang: "E", target: "Eu" };
+  const broadcasts = [
+    { ...row, station: "BBC" },
+    { ...row, khz: 3955, station: "BBC DIGITAL" },
+    { ...row, khz: 10000, station: "WWV" },
+  ];
+  return { getSchedule: async () => ({ season: "b26", broadcasts, bundled: false, targetNames: {} }) };
+});
 
 const { default: SignalStationPage, generateMetadata, generateStaticParams } = await import("./page");
 const { default: SignalStationsIndex } = await import("../page");
@@ -90,9 +100,9 @@ describe("/signals", () => {
 
 describe("sitemap", () => {
   // Value: protects=the sitemap lists the main page, /owners, /signals and every station page on the site's own address (www.skywavehf.com in production), never the redirecting bare domain; fails_when=a station page is missing or URLs use another host than metadataBase; why_new=#103 sitemap, owner's note about the redirect; seam=VERCEL_PROJECT_PRODUCTION_URL stubbed; no_claim=what Vercel sets in production (checked live: og:image uses www)
-  it("lists every page on the production address", () => {
+  it("lists every page on the production address", async () => {
     vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "www.skywavehf.com");
-    const urls = sitemap().map((e) => e.url);
+    const urls = (await sitemap()).map((e) => e.url);
     expect(urls.slice(0, 3)).toEqual([
       "https://www.skywavehf.com/",
       "https://www.skywavehf.com/owners",
@@ -100,5 +110,12 @@ describe("sitemap", () => {
     ]);
     for (const s of SIGNAL_STATIONS) expect(urls).toContain(`https://www.skywavehf.com/signals/${s.slug}`);
     expect(urls.every((u) => u.startsWith("https://www.skywavehf.com/"))).toBe(true);
+  });
+
+  // Value: protects=#129 the sitemap lists /stations and each of this season's broadcaster pages once, but no /stations URL for a catalog station (it redirects to its /signals page, already listed); fails_when=a broadcaster page is missing, a DRM variant gets its own URL, or a redirecting URL is listed; why_new=#129 sitemap; seam=getSchedule mocked; no_claim=the live schedule
+  it("lists the broadcaster pages, never one that redirects", async () => {
+    vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "www.skywavehf.com");
+    const urls = (await sitemap()).map((e) => e.url).filter((u) => u.includes("/stations"));
+    expect(urls).toEqual(["https://www.skywavehf.com/stations", "https://www.skywavehf.com/stations/bbc"]);
   });
 });

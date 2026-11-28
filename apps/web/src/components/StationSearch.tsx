@@ -24,6 +24,7 @@ import {
   regionName,
 } from "@/lib/eibi-targets";
 import type { Mode } from "@/lib/radio-types";
+import { stationPageHref } from "@/lib/station-pages";
 import {
   type AreaFilter,
   clickMode,
@@ -432,6 +433,17 @@ export function StationSearch({
             )}
           </span>
         </button>
+        {/* Beside the row, not in it: a link can't sit inside a button. A new tab, so the
+            listening goes on, and no referrer, since this page's URL can name a receiver (#129). */}
+        <a
+          className="station-page-link"
+          href={stationPageHref(f.station)}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`${f.station}: station page (opens in a new tab)`}
+        >
+          Page
+        </a>
       </li>
     );
   };
