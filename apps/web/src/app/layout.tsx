@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Analytics } from "@vercel/analytics/next";
+import { SiteAnalytics } from "@/components/SiteAnalytics";
 import { AnalyticsConsent } from "@/components/AnalyticsConsent";
 import { siteUrl } from "@/lib/site-url";
 import { Providers } from "@/lib/trpc";
@@ -31,7 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <Providers>{children}</Providers>
-        <Analytics />
+        <SiteAnalytics />
         <AnalyticsConsent />
       </body>
     </html>

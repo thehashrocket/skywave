@@ -79,14 +79,18 @@ describe("globals.css", () => {
     expect(contrast(token("--ham"), token("--glass-shade"))).toBeLessThan(4.5);
   });
 
-  // Value: protects=brass outline buttons (Pick best, Stop, Save) keep their text at WCAG AA (4.5:1) on the page and a raised panel, at rest and over their 12% brass hover tint; fails_when=an outline button's color goes back to --brass, a hover tint gets stronger, or --enamel-raised or a brass token is retuned so either case drops below 4.5:1 (hover on a panel is 4.51:1 today); why_new=design critique 2026-11-27 measured --brass on --enamel-raised at 4.3:1, and no test read the hover tints; seam=the filled Listen button uses --ink on --brass and is not covered here; no_claim=reads token values and rules (alpha-blended by hand), not rendered pixels or the disabled state
+  // Value: protects=brass outline buttons (Pick best, Stop, Save, and the presets' Export/Import/Copy link and dialog buttons, #97) keep their text at WCAG AA (4.5:1) on the page and a raised panel, at rest and over their 12% brass hover tint; fails_when=an outline button's color goes back to --brass, a hover tint gets stronger, or --enamel-raised or a brass token is retuned so either case drops below 4.5:1 (hover on a panel is 4.51:1 today); why_new=design critique 2026-11-27 measured --brass on --enamel-raised at 4.3:1, and no test read the hover tints; seam=the filled Listen button uses --ink on --brass and is not covered here; no_claim=reads token values and rules (alpha-blended by hand), not rendered pixels or the disabled state
   it("keeps outline-button text at WCAG AA contrast on the page and on panels, hovered too", () => {
     const hex = (rgb: number[]) => `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
     const channels = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
     for (const [selector, hover] of [
       [".pick-best", ".pick-best:hover:not(:disabled)"],
       [".power-on", ".power-on:hover"],
-      [".presets-save button", ".presets-save button:hover:not(:disabled)"],
+      // One rule for Save and the presets' export, import and share-link buttons (#97, also in the dialog on --enamel-raised).
+      [
+        ".presets-save button,\n.presets-tools button",
+        ".presets-save button:hover:not(:disabled),\n.presets-tools button:hover:not(:disabled)",
+      ],
     ] as const) {
       const color = /(?:^|[\s;])color:\s*var\((--[\w-]+)\)/.exec(ruleBody(selector))?.[1];
       expect(color, `${selector} color`).toBeDefined();
