@@ -135,16 +135,21 @@ SCAN_CACHE_S = 600.0
 # are kept: a dropped connection or a timeout says nothing about the next try.
 SCAN_REFUSAL_CACHE_S = 60.0
 SCAN_REFUSALS = frozenset({"busy", "no_apps", "password", "down"})
-# Error codes a page built before them doesn't know: it would read one as the
-# service's own failure and stop Pick best, so it gets "busy" instead, as
-# before (#144). A page lists the ones it knows in a tune's `codes`. Keep in
-# step with NEW_CODES in apps/web/src/lib/use-radio.ts.
-NEW_CODES = frozenset({"skywave_cap", "same_source"})
+# Error codes a page built before them doesn't know, and what such a page gets
+# instead. A page lists the ones it knows in a tune's `codes`. skywave_cap and
+# same_source are a receiver's answer either way, so an older page gets "busy"
+# (#144); skywave_full (#146) is the service's own limit, so an older page gets
+# it uncoded and its Pick best stops, as before. Keep NEW_CODES in step with
+# NEW_CODES in apps/web/src/lib/use-radio.ts.
+_OLD_PAGE_CODE: dict[str, str | None] = {"skywave_cap": "busy", "same_source": "busy", "skywave_full": None}
+NEW_CODES = frozenset(_OLD_PAGE_CODE)
 
 
-def for_page(code: str, known: frozenset[str]) -> str:
+def for_page(code: str, known: frozenset[str]) -> str | None:
     """`code` as a page that knows the NEW_CODES in `known` should get it."""
-    return "busy" if code in NEW_CODES and code not in known else code
+    return _OLD_PAGE_CODE[code] if code in _OLD_PAGE_CODE and code not in known else code
+
+
 # Receivers the shared cache remembers at most; the soonest to expire goes first.
 SCAN_CACHE_MAX = 500
 # A listener's next sweep waits this long after the last; a request sooner
@@ -249,7 +254,11 @@ SendBytes = Callable[[bytes], Awaitable[None]]
 class BadRequest(Exception):
     """A message we refuse. `code`, when set, is about the receiver named by
     `host`/`port` (like a KiwiError's), so the browser can move on to another
-    one; uncoded means the request or this service, and Pick best stops."""
+    one; uncoded means the request or this service, and Pick best stops. The
+    one exception is skywave_full (this service at MAX_SESSIONS, #146): coded
+    so the page can tell it from a failure, but Pick best stops on it too.
+
+    `code` is what the page is sent; `log_code` is what the receiver log gets."""
 
     def __init__(
         self,
@@ -259,11 +268,13 @@ class BadRequest(Exception):
         host: str | None = None,
         port: int | None = None,
         detail: str | None = None,
+        log_code: str | None = None,
     ):
         super().__init__(message)
         self.code = code
         # For the receiver log only, like KiwiError.detail.
         self.detail = detail
+        self.log_code = log_code or code
         self.host = host
         self.port = port
 
@@ -330,15 +341,17 @@ class Slots:
     def refusal(self, receiver: Hashable, owner: Hashable | None) -> str | None:
         """Why a new slot on `receiver` for `owner` would be refused, or None.
 
-        "receiver", "owner" or "full" (the overall limit), checked in that
-        order: a full receiver is the one answer another receiver can fix.
+        "full" (the overall limit), "receiver" or "owner", checked in that
+        order: when Skywave is full no other receiver would help, so that is
+        the answer (and the receiver log counts it as skywave_full, #146);
+        otherwise a full receiver is the one answer another receiver can fix.
         """
+        if self.active >= self.limit:
+            return "full"
         if self.receiver_full(receiver):
             return "receiver"
         if owner is not None and self.per_owner is not None and self._owners.get(owner, 0) >= self.per_owner:
             return "owner"
-        if self.active >= self.limit:
-            return "full"
         return None
 
     def receiver_full(self, receiver: Hashable) -> bool:
@@ -618,9 +631,8 @@ class ListenSession:
                 shown = f" {kind[:40]!r}" if isinstance(kind, str) else ""
                 raise BadRequest(f"Unknown message type{shown}.")
         except BadRequest as e:
-            if e.code is not None:
-                # Ours, about one receiver (our per-receiver cap, an owner's opt-out).
-                self._log_refused(e.host, e.port, e.code, detail=e.detail)
+            if e.log_code is not None:
+                self._log_refused(e.host, e.port, e.log_code, detail=e.detail)
             await self._status("error", message=str(e), code=e.code, host=e.host, port=e.port)
             if self._pump_owns_receiver():
                 # Refused before anything changed: the session still plays. The
@@ -713,7 +725,7 @@ class ListenSession:
         public_only = msg.get("source") == "list"
         secure = msg.get("secure") is True
         # The NEW_CODES this page knows; an older one (a tab left open) gets
-        # "busy" for the rest (for_page).
+        # each one's older answer instead (for_page).
         codes = msg.get("codes")
         known = frozenset(c for c in codes if isinstance(c, str)) if isinstance(codes, list) else frozenset()
         # Same receiver means same address dialed under the same rule: a list
@@ -853,9 +865,18 @@ class ListenSession:
                     "the most Skywave plays for one connection. Stop one to listen here."
                 )
             if isinstance(taken, str):
+                # Logged as skywave_full for every page, so the load report can
+                # count the refused tunes (#146). A page from before that code
+                # would read it as a receiver's answer and move Pick best on, so
+                # it gets the old uncoded error.
                 raise BadRequest(
-                    "Skywave is at its listener limit right now. Each listener takes a channel "
-                    "on a volunteer's receiver, so it keeps the number small. Try again in a few minutes."
+                    "Skywave is full right now. Each listener uses a channel on a volunteer's "
+                    "receiver, so Skywave keeps the number small. Try again in a few minutes.",
+                    code=for_page("skywave_full", known),
+                    host=host,
+                    port=port,
+                    detail=f"max_sessions={self._slots.limit}",
+                    log_code="skywave_full",
                 )
             lease = taken
         self._lease = lease
@@ -903,7 +924,12 @@ class ListenSession:
         """A receiver_log line for a refusal that dialed no Kiwi (ours, or a
         lookup's), at most once per REFUSED_LOG_INTERVAL_S for the same
         receiver, code and event; flush_refused_counts() writes what's left at close."""
-        which = (loggable_host(host), port, code, event)
+        if code == "skywave_full":
+            # Skywave being full says nothing about the receiver, and it's
+            # refused before the host is checked: one key per session, so a
+            # page naming ever-new hosts can't fill the log (#146 review D1).
+            host, port = MANY_RECEIVERS, None
+        which = (MANY_RECEIVERS if host is MANY_RECEIVERS else loggable_host(host), port, code, event)
         if which not in self._refused_logged and len(self._refused_logged) >= REFUSED_LOG_KEYS:
             which = (MANY_RECEIVERS, None, code, event)
             host, port = MANY_RECEIVERS, None
