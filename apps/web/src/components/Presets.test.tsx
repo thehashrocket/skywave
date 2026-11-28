@@ -407,6 +407,54 @@ describe("Presets: export, import and share links (#97)", () => {
     expect(stored().map((p) => p.name)).toEqual(["Saved in another tab", "Radio Australia", "WWV"]);
   });
 
+  // Value: protects=a page fragment that isn't a presets link (here a near-miss heading anchor) stays in the address bar and shows no "couldn't be read" notice or dialog (#97); fails_when=the isPresetsHash guard goes or loosens, so every fragment is cleared and reported as a broken link; why_new=coverage audit pass 2: only presets fragments were tested in the component; seam=react-query mocked; no_claim=other components' own use of the fragment
+  it("leaves a fragment that isn't a presets link alone", async () => {
+    window.history.replaceState(null, "", "/#presets-heading");
+    render(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(window.location.hash).toBe("#presets-heading");
+    expect(screen.getByRole("status").textContent).toBe("");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // Value: protects=an import into a nearly full list stops at 200 and says how many didn't fit, so the listener knows entries were left out (#97, owner: file order + a separate count); fails_when=the overflow part of the report is dropped or miscounted, or the list passes 200 through the component; why_new=coverage audit pass 2: overflow was only tested in mergePresets, not in the report line; seam=react-query mocked, jsdom File; no_claim=which entries are kept (lib test)
+  it("says how many imported presets didn't fit", async () => {
+    const nearlyFull = Array.from({ length: 199 }, (_, i) => ({ id: `f${i}`, name: `S${i}`, freqKhz: 1000 + i, mode: "am" }));
+    localStorage.setItem("skywave.presets", JSON.stringify(nearlyFull));
+    render(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />);
+    pick(
+      JSON.stringify({
+        version: 1,
+        presets: [20_000, 20_001, 20_002].map((f) => ({ name: `N${f}`, freqKhz: f, mode: "am" })),
+      }),
+    );
+    await screen.findByText("Added 1 preset · 2 didn't fit (200 max).");
+    expect(stored()).toHaveLength(200);
+  });
+
+  // Value: protects=a link with some bad entries says so in the dialog before Add, and the result line counts them after (#97 acceptance: invalid entries rejected and reported); fails_when=the dialog's rejected note or the report's rejected count is lost, so bad entries vanish silently; why_new=coverage audit pass 2: link rejected count untested in the component; seam=react-query mocked, real CompressionStream; no_claim=which entries count as bad (lib test)
+  it("tells the listener how many link entries can't be read", async () => {
+    const { packLink } = await import("@/lib/preset-transfer");
+    window.history.replaceState(null, "", `/${await packLink([["WWV", 10_000, "am"], ["Bad", -1, "am"]])}`);
+    render(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Add 1 preset?" });
+    expect(dialog.textContent).toContain("1 entry in the link can't be read and won't be added.");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("status").textContent).toBe("Added 1 preset · 1 rejected (not a valid preset).");
+  });
+
+  // Value: protects=a file the browser can't read (moved, permission lost) says so and leaves the list alone (#97); fails_when=the read's rejection goes uncaught, so the import does nothing and says nothing; why_new=coverage audit pass 2: read-failure branch untested; seam=react-query mocked, the File's text() rejected on the instance; no_claim=which real failures reject text()
+  it("says when a file can't be read", async () => {
+    render(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />);
+    const file = new File(["{}"], "skywave-presets.json", { type: "application/json" });
+    Object.defineProperty(file, "text", { value: () => Promise.reject(new Error("NotReadableError")) });
+    fireEvent.change(screen.getByLabelText("Import presets file"), { target: { files: [file] } });
+    await screen.findByText("Couldn't read that file. Nothing was added.");
+    expect(stored()).toEqual(OURS);
+  });
+
   describe("Copy link", () => {
     const clipboard = (writeText: (t: string) => Promise<void>) =>
       Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -434,6 +482,16 @@ describe("Presets: export, import and share links (#97)", () => {
     // Value: protects=when the clipboard refuses, the link is shown in a prompt to copy by hand, as the page's own Copy link does; fails_when=a refused write loses the link silently; why_new=#97 conventions review (untested branch); seam=navigator.clipboard and window.prompt stubbed; no_claim=a browser without navigator.clipboard (same fallback, separate branch)
     it("falls back to a prompt when the clipboard refuses", async () => {
       clipboard(() => Promise.reject(new Error("denied")));
+      const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
+      render(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />);
+      fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+      await vi.waitFor(() => expect(prompt).toHaveBeenCalledWith("Copy this link:", expect.stringContaining("#presets=1.")));
+    });
+
+    // Value: protects=a browser with no navigator.clipboard (an insecure context, older browsers) still gets the link, in a prompt to copy by hand (#97); fails_when=the !navigator.clipboard guard goes, so writeText throws on undefined and the link is lost silently; why_new=coverage audit pass 2: the no-clipboard branch was named as untested in the clipboard-refuses card; seam=navigator.clipboard removed, window.prompt stubbed; no_claim=a real browser's prompt
+    it("shows the link in a prompt when there is no clipboard", async () => {
+      Reflect.deleteProperty(navigator, "clipboard");
+      expect(navigator.clipboard).toBeUndefined();
       const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
       render(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />);
       fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
