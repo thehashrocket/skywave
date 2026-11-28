@@ -3,7 +3,19 @@
 import { SectionBody, SectionHeading } from "@/components/SectionHeading";
 import type { Fold } from "@/lib/section-folds";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  decodeLink,
+  encodeLink,
+  exportFile,
+  FILE_NAME,
+  isPresetsHash,
+  isSavedAt,
+  mergePresets,
+  readFile,
+  type Checked,
+  type PresetEntry,
+} from "@/lib/preset-transfer";
 import { isMode, MODE_LABELS, type Mode } from "@/lib/radio-types";
 import { serverNow } from "@/lib/server-clock";
 import { sitePublic } from "@/lib/site";
@@ -25,15 +37,22 @@ type Item = { id: string; name: string; freqKhz: number; mode: string; savedAt?:
 // here, and the shared presets are read-only picks.
 const LOCAL_KEY = "skywave.presets";
 const LOCAL_MAX = 200;
-/** `savedAt`: when it was saved, ms since the epoch on the server's clock (#107); none for entries saved before. */
-type Local = { id: string; name: string; freqKhz: number; mode: Mode; savedAt?: number };
+type Local = PresetEntry & { id: string };
 
-/** No save is older than the stamps themselves (#107, 2026): 0 or a negative number is a bad value, not 1970. */
-const EARLIEST_SAVED_AT = Date.UTC(2026, 0, 1);
+const fmtKhz = (khz: number) => khz.toLocaleString("en-US", { maximumFractionDigits: 2 });
+const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+/** A presets file is a few tens of KB at 200 entries; anything this big isn't one. */
+const IMPORT_FILE_MAX_BYTES = 1_000_000;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** A time `new Date` can hold (finite isn't enough: 1e20 is an Invalid Date, and formatting it throws), and no earlier than the stamps. */
-const isSavedAt = (v: unknown): v is number =>
-  typeof v === "number" && Number.isFinite(new Date(v).getTime()) && v >= EARLIEST_SAVED_AT;
+/** What an import or a link did, in one line: added, already saved, rejected, didn't fit. */
+function importReport(r: { added: number; duplicates: number; overflow: number }, rejected: number): string {
+  const parts = [r.added === 0 ? "No presets added" : `Added ${plural(r.added, "preset", "presets")}`];
+  if (r.duplicates) parts.push(`${r.duplicates} already saved`);
+  if (rejected) parts.push(`${rejected} rejected (not a valid preset)`);
+  if (r.overflow) parts.push(`${r.overflow} didn't fit (${LOCAL_MAX} max)`);
+  return `${parts.join(" · ")}.`;
+}
 
 /**
  * The browser's list, each entry rebuilt from the fields it should have, so a
@@ -96,8 +115,7 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
         setRefusedFull(true);
         return;
       }
-      const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-      const entry: Local = { id, name: trimmedName.slice(0, 80), freqKhz, mode };
+      const entry: Local = { id: newId(), name: trimmedName.slice(0, 80), freqKhz, mode };
       // The same check loadLocal applies: a clock reading before the stamps existed gives no stamp.
       const savedAt = serverNow();
       if (isSavedAt(savedAt)) entry.savedAt = savedAt;
@@ -107,6 +125,109 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
       return;
     }
     create.mutate({ name: trimmedName, freqKhz, mode }, { onSuccess: () => setName("") });
+  };
+
+  // Export, import and share links (#97): the browser's own list only; the shared presets stay read-only.
+  // One line saying what the last export, import or link did.
+  const [notice, setNotice] = useState<string | null>(null);
+  // A share link's entries, waiting on the listener's yes in the dialog; nothing merges before it.
+  const [offer, setOffer] = useState<Checked | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // Merged into the list as stored now, not as this tab last loaded it, so a save another
+  // tab made meanwhile survives (and shows here). The merge lands after an await anyway.
+  const addEntries = (entries: PresetEntry[], rejected: number) => {
+    const r = mergePresets(loadLocal(), entries, LOCAL_MAX, (e) => ({ ...e, id: newId() }));
+    updateLocal(r.list);
+    setNotice(importReport(r, rejected));
+  };
+
+  // A share link, on load or pasted into this tab's address bar (only the fragment
+  // changes, so no reload): cleared from the address bar straight away, so a reload
+  // or a copied address doesn't offer it again, then offered in the dialog. Not on a
+  // private site, whose list is the shared one. A StrictMode re-run finds the
+  // fragment gone, and the first run's answer still lands. Only the newest link's
+  // answer lands: a slower decode of an earlier link never replaces a later one.
+  const linkSeq = useRef(0);
+  useEffect(() => {
+    if (!isPublic) return;
+    const takeLink = () => {
+      const hash = window.location.hash;
+      if (!isPresetsHash(hash)) return;
+      try {
+        window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      } catch {
+        /* the fragment stays; the dialog still asks before anything is added */
+      }
+      const seq = ++linkSeq.current;
+      void decodeLink(hash).then((r) => {
+        if (seq !== linkSeq.current) return;
+        if (r && r.entries.length > 0) setOffer(r);
+        else setNotice("That presets link couldn't be read. Nothing was added.");
+      });
+    };
+    takeLink();
+    window.addEventListener("hashchange", takeLink);
+    return () => window.removeEventListener("hashchange", takeLink);
+  }, [isPublic]);
+
+  // Modal where the browser has it (Esc cancels); an open dialog where it doesn't.
+  useEffect(() => {
+    const d = dialogRef.current;
+    if (!offer || !d || d.open) return;
+    if (typeof d.showModal === "function") d.showModal();
+    else d.setAttribute("open", "");
+  }, [offer]);
+
+  const closeOffer = (accept: boolean) => {
+    if (!offer) return;
+    if (accept) addEntries(offer.entries, offer.rejected);
+    else setNotice("Nothing was added from the link.");
+    setOffer(null);
+  };
+
+  const exportPresets = () => {
+    const url = URL.createObjectURL(new Blob([exportFile(local)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = FILE_NAME;
+    a.click();
+    // Freed a moment later: some browsers drop a download whose URL is freed straight after the click.
+    setTimeout(() => URL.revokeObjectURL(url), 1_000);
+    setNotice(`Exported ${plural(local.length, "preset", "presets")} to ${FILE_NAME}.`);
+  };
+
+  const importPresets = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // Cleared so picking the same file again still fires a change.
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > IMPORT_FILE_MAX_BYTES) {
+      setNotice("That file is too big to be a Skywave presets file. Nothing was added.");
+      return;
+    }
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      setNotice("Couldn't read that file. Nothing was added.");
+      return;
+    }
+    const r = readFile(text);
+    if (r.ok) addEntries(r.entries, r.rejected);
+    else setNotice(`${r.error} Nothing was added.`);
+  };
+
+  const copyPresetsLink = async () => {
+    // undefined: the browser has no CompressionStream; null: longer than a link should be.
+    const url = await encodeLink(`${window.location.origin}${window.location.pathname}`, local).catch(() => undefined);
+    if (url === undefined) return setNotice("This browser can't make a link. Use Export file instead.");
+    if (url === null) return setNotice("Too many presets for one link. Use Export file instead.");
+    const copied = `Copied a link to ${plural(local.length, "preset", "presets")}.`;
+    const ask = () => window.prompt("Copy this link:", url);
+    if (!navigator.clipboard) ask();
+    else navigator.clipboard.writeText(url).then(() => setNotice(copied), ask);
   };
 
   const mine: Item[] = local.map((p) => ({
@@ -142,7 +263,7 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
               aria-describedby={stampId}
               onClick={() => onSelect({ freqKhz: p.freqKhz, mode: p.mode as Mode })}
             >
-              <span className="preset-freq">{p.freqKhz.toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>
+              <span className="preset-freq">{fmtKhz(p.freqKhz)}</span>
               <span className="preset-mode">{MODE_LABELS[p.mode as Mode] ?? p.mode}</span>
               <span className="preset-what">
                 <span className="preset-name">{p.name}</span>
@@ -177,10 +298,41 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
       <SectionHeading section="presets" fold={fold} tail={foldTail}>
         Saved frequencies
       </SectionHeading>
+      {/* Outside the body, like the dialog: a link's result shows (and is announced) while the section is folded. */}
+      {isPublic && (
+        <p className="presets-note presets-status" role="status">
+          {notice}
+        </p>
+      )}
       <SectionBody section="presets" fold={fold}>
         {isPublic && mine.length > 0 && renderList(mine, "Yours")}
         {isPublic && mine.length === 0 && (
           <p className="presets-note">Tune somewhere good and save it below. It stays in this browser.</p>
+        )}
+        {isPublic && (
+          <div className="presets-tools">
+            {mine.length > 0 && (
+              <>
+                <button type="button" onClick={exportPresets}>
+                  Export file
+                </button>
+                <button type="button" onClick={() => void copyPresetsLink()}>
+                  Copy link
+                </button>
+              </>
+            )}
+            <button type="button" onClick={() => fileRef.current?.click()}>
+              Import file
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".json,application/json"
+              hidden
+              aria-label="Import presets file"
+              onChange={(e) => void importPresets(e)}
+            />
+          </div>
         )}
 
         {isPublic && shared.length > 0 && <h3 className="presets-subhead">Worth a listen</h3>}
@@ -200,7 +352,7 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
 
         <form className="presets-save" onSubmit={save}>
           <label htmlFor="preset-name">
-            Save {freqKhz.toLocaleString("en-US", { maximumFractionDigits: 2 })} kHz {MODE_LABELS[mode]} as
+            Save {fmtKhz(freqKhz)} kHz {MODE_LABELS[mode]} as
           </label>
           <div className="presets-save-row">
             <input
@@ -222,6 +374,43 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
           )}
         </form>
       </SectionBody>
+
+      {/* Outside the section's body, so a folded section still shows it. */}
+      {offer && (
+        <dialog
+          ref={dialogRef}
+          className="presets-dialog"
+          aria-labelledby="presets-offer-heading"
+          // Esc on a modal dialog: the same as Cancel.
+          onCancel={(e) => {
+            e.preventDefault();
+            closeOffer(false);
+          }}
+        >
+          <h2 id="presets-offer-heading">Add {plural(offer.entries.length, "preset", "presets")}?</h2>
+          <p className="presets-note">
+            From a shared link. Frequencies you already have are skipped.
+            {offer.rejected > 0 && ` ${plural(offer.rejected, "entry", "entries")} in the link can't be read and won't be added.`}
+          </p>
+          <ul className="presets-list presets-offer-list" aria-label="Presets in the link">
+            {offer.entries.map((p, i) => (
+              <li key={i}>
+                <span className="preset-freq">{fmtKhz(p.freqKhz)}</span>
+                <span className="preset-mode">{MODE_LABELS[p.mode]}</span>
+                <span className="preset-name">{p.name}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="presets-tools">
+            <button type="button" onClick={() => closeOffer(true)}>
+              Add
+            </button>
+            <button type="button" onClick={() => closeOffer(false)}>
+              Cancel
+            </button>
+          </div>
+        </dialog>
+      )}
     </section>
   );
 }

@@ -2096,7 +2096,9 @@ html:has(.tuning-bar:not([hidden])) {
   flex: 1;
 }
 
-.presets-save button {
+/* Save, and the export, import and share-link buttons beside it (#97). */
+.presets-save button,
+.presets-tools button {
   font: inherit;
   font-weight: 700;
   padding: 7px 16px;
@@ -2107,13 +2109,63 @@ html:has(.tuning-bar:not([hidden])) {
   cursor: pointer;
 }
 
-.presets-save button:hover:not(:disabled) {
+.presets-save button:hover:not(:disabled),
+.presets-tools button:hover:not(:disabled) {
   background: rgba(193, 154, 75, 0.12);
 }
 
 .presets-save button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.presets-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+/* The live region stays in the page so it's announced; empty, it takes no room. */
+.presets-status:empty {
+  margin: 0;
+}
+
+/* A share link's "Add N presets?" (#97). */
+.presets-dialog {
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 20px;
+  color: var(--text);
+  background: var(--enamel-raised);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-panel);
+}
+
+.presets-dialog::backdrop {
+  background: rgba(11, 30, 36, 0.7);
+}
+
+.presets-dialog h2 {
+  margin: 0 0 8px;
+  font-family: var(--font-instrument);
+  font-weight: 600;
+  font-size: 1.3rem;
+  color: var(--glass);
+}
+
+.presets-offer-list {
+  grid-template-columns: 1fr;
+  max-height: 50dvh;
+  overflow-y: auto;
+  margin-bottom: 16px;
+}
+
+.presets-offer-list li {
+  display: grid;
+  grid-template-columns: 5.2ch 3.2ch 1fr;
+  gap: 10px;
+  padding: 7px 4px;
 }
 
 /* Receiver map */
@@ -2911,6 +2963,7 @@ html:has(.tuning-bar:not([hidden])) {
   .tuned-to-change,
   .span-step,
   .presets-save button,
+  .presets-tools button,
   .receiver-choose,
   .letter-keys,
   .decode-slot,
