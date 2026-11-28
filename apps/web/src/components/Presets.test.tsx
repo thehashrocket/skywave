@@ -455,6 +455,85 @@ describe("Presets: export, import and share links (#97)", () => {
     expect(stored()).toEqual(OURS);
   });
 
+  // Value: protects=a save, delete or import in another tab shows in this one (storage event), so this tab's next save can't write its stale list over an import (#97 review: red-team + Codex, owner chose fix); fails_when=Presets ignores the storage event, so the other tab's presets never appear here; why_new=/gstack-ship run 2 review finding; seam=react-query mocked, a synthetic StorageEvent; no_claim=real cross-tab timing
+  it("picks up another tab's change to the list", () => {
+    render(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />);
+    localStorage.setItem(
+      "skywave.presets",
+      JSON.stringify([...OURS, { id: "t2", name: "Imported in another tab", freqKhz: 6070, mode: "am" }]),
+    );
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "skywave.presets" }));
+    });
+    expect(screen.getByRole("list", { name: "Yours" }).textContent).toContain("Imported in another tab");
+  });
+
+  // Value: protects=Export writes the list as stored now, so presets another tab saved after this one loaded are in the file (#97 review: Codex blocking, owner chose fix); fails_when=export uses this tab's load-time list and leaves the other tab's presets out; why_new=/gstack-ship run 2 review finding; seam=object URLs stubbed, another tab simulated by writing localStorage without an event; no_claim=a real download
+  it("exports presets another tab saved", async () => {
+    let blob: Blob | undefined;
+    const createUrl = URL.createObjectURL;
+    const revokeUrl = URL.revokeObjectURL;
+    URL.createObjectURL = (b: Blob | MediaSource) => ((blob = b as Blob), "blob:x");
+    URL.revokeObjectURL = () => {};
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      render(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />);
+      localStorage.setItem(
+        "skywave.presets",
+        JSON.stringify([...OURS, { id: "t2", name: "Saved in another tab", freqKhz: 6070, mode: "am" }]),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Export file" }));
+      const file = JSON.parse(await blob!.text()) as { presets: { name: string }[] };
+      expect(file.presets.map((p) => p.name)).toEqual(["Radio Australia", "Saved in another tab"]);
+      expect(screen.getByRole("status").textContent).toBe("Exported 2 presets to skywave-presets.json.");
+    } finally {
+      URL.createObjectURL = createUrl;
+      URL.revokeObjectURL = revokeUrl;
+      click.mockRestore();
+    }
+  });
+
+  // Value: protects=where storage is blocked, an import keeps the presets saved this visit (it merges into this tab's list, not an empty read) and says the result can't be kept (#97 review: specialist + Claude, owner chose fix); fails_when=a failed read is treated as an empty list, wiping this visit's saves, or the notice claims a lasting import; why_new=/gstack-ship run 2 review finding; seam=Storage.prototype getItem/setItem stubbed to throw; no_claim=a real browser's private mode
+  it("keeps this visit's saves when storage is blocked, and says the import won't last", async () => {
+    render(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />);
+    const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    try {
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "Saved this visit" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      pick(JSON.stringify({ version: 1, presets: [{ name: "WWV", freqKhz: 10_000, mode: "am" }] }));
+      await screen.findByText(/^Added 1 preset\. They couldn't be kept in this browser/);
+      const yours = screen.getByRole("list", { name: "Yours" }).textContent;
+      expect(yours).toContain("Radio Australia");
+      expect(yours).toContain("Saved this visit");
+      expect(yours).toContain("WWV");
+    } finally {
+      get.mockRestore();
+      set.mockRestore();
+    }
+  });
+
+  // Value: protects=an unreadable link is still cleared from the address bar at once (before analytics load) yet can be copied from the notice to try elsewhere (#97 review: Codex, owner chose clear-at-once + copy button over keeping it in the URL); fails_when=the fragment stays in the address bar, or the copied link isn't the one that arrived; why_new=/gstack-ship run 2 review finding; seam=react-query mocked, navigator.clipboard stubbed; no_claim=what analytics record
+  it("clears an unreadable link at once but offers to copy it", async () => {
+    const writeText = vi.fn(async (_t: string) => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      window.history.replaceState(null, "", "/#presets=1.not-deflate");
+      render(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />);
+      expect(window.location.hash).toBe("");
+      fireEvent.click(await screen.findByRole("button", { name: "Copy the link" }));
+      await screen.findByText("Copied the link. Try it in another browser.");
+      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/#presets=1.not-deflate`);
+      expect(screen.queryByRole("button", { name: "Copy the link" })).toBeNull();
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   describe("Copy link", () => {
     const clipboard = (writeText: (t: string) => Promise<void>) =>
       Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

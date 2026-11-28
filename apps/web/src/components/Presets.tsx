@@ -40,9 +40,14 @@ const LOCAL_MAX = 200;
 type Local = PresetEntry & { id: string };
 
 const fmtKhz = (khz: number) => khz.toLocaleString("en-US", { maximumFractionDigits: 2 });
-const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+// A UUID where the browser has one: an import makes up to 200 ids in the same millisecond.
+const newId = () =>
+  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 /** A presets file is a few tens of KB at 200 entries; anything this big isn't one. */
 const IMPORT_FILE_MAX_BYTES = 1_000_000;
+const UNREAD_LINK = "That presets link couldn't be read. Nothing was added.";
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** What an import or a link did, in one line: added, already saved, rejected, didn't fit. */
@@ -57,10 +62,18 @@ function importReport(r: { added: number; duplicates: number; overflow: number }
 /**
  * The browser's list, each entry rebuilt from the fields it should have, so a
  * bad `savedAt` is dropped (the entry kept, with no stamp) and not written back.
+ * Null when storage can't be read at all (blocked site data, some private modes),
+ * which is not the same as an empty list (#97 review).
  */
-function loadLocal(): Local[] {
+function readLocal(): Local[] | null {
+  let stored: string | null;
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(LOCAL_KEY) ?? "[]");
+    stored = localStorage.getItem(LOCAL_KEY);
+  } catch {
+    return null;
+  }
+  try {
+    const raw: unknown = JSON.parse(stored ?? "[]");
     if (!Array.isArray(raw)) return [];
     return raw.flatMap((p: unknown) => {
       if (typeof p !== "object" || p === null) return [];
@@ -76,11 +89,15 @@ function loadLocal(): Local[] {
   }
 }
 
-function saveLocal(list: Local[]) {
+const loadLocal = (): Local[] => readLocal() ?? [];
+
+/** Whether the list was kept; false when storage is full or unavailable (the list still shows this visit). */
+function saveLocal(list: Local[]): boolean {
   try {
     localStorage.setItem(LOCAL_KEY, JSON.stringify(list));
+    return true;
   } catch {
-    /* storage full or unavailable; the list still shows this visit */
+    return false;
   }
 }
 
@@ -93,12 +110,27 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
   const create = useMutation(trpc.presets.create.mutationOptions({ onSuccess: invalidate }));
   const remove = useMutation(trpc.presets.delete.mutationOptions({ onSuccess: invalidate }));
   const [local, setLocal] = useState<Local[]>([]);
+  // Loaded once, then kept in step with other tabs: a save, delete or import in one
+  // tab shows in the others, so an older tab never writes its stale list over it.
   useEffect(() => {
-    if (isPublic) setLocal(loadLocal());
+    if (!isPublic) return;
+    setLocal(loadLocal());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== LOCAL_KEY && e.key !== null) return;
+      const stored = readLocal();
+      if (stored) setLocal(stored);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, [isPublic]);
+  // The list now, for work that lands after an await, and the fallback when storage can't be read.
+  const localNow = useRef(local);
+  localNow.current = local;
+  /** The list as stored now, or this tab's own where storage can't be read (it then holds this visit's saves). */
+  const currentList = () => readLocal() ?? localNow.current;
   const updateLocal = (next: Local[]) => {
     setLocal(next);
-    saveLocal(next);
+    return saveLocal(next);
   };
   const [name, setName] = useState("");
   const trimmedName = name.trim();
@@ -130,6 +162,8 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
   // Export, import and share links (#97): the browser's own list only; the shared presets stay read-only.
   // One line saying what the last export, import or link did.
   const [notice, setNotice] = useState<string | null>(null);
+  // A link that couldn't be read, kept here (never back in the address bar) so it can be copied and tried elsewhere.
+  const [unreadLink, setUnreadLink] = useState<string | null>(null);
   // A share link's entries, waiting on the listener's yes in the dialog; nothing merges before it.
   const [offer, setOffer] = useState<Checked | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -138,14 +172,27 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
   // Merged into the list as stored now, not as this tab last loaded it, so a save another
   // tab made meanwhile survives (and shows here). The merge lands after an await anyway.
   const addEntries = (entries: PresetEntry[], rejected: number) => {
-    const r = mergePresets(loadLocal(), entries, LOCAL_MAX, (e) => ({ ...e, id: newId() }));
-    updateLocal(r.list);
-    setNotice(importReport(r, rejected));
+    const r = mergePresets(currentList(), entries, LOCAL_MAX, (e) => ({ ...e, id: newId() }));
+    const kept = updateLocal(r.list);
+    const report = importReport(r, rejected);
+    setNotice(
+      kept || r.added === 0
+        ? report
+        : `${report} They couldn't be kept in this browser (its storage is full or blocked), so they'll be gone after a reload.`,
+    );
+  };
+
+  /** Puts text on the clipboard, or shows it in a prompt to copy by hand where the clipboard refuses. */
+  const copyText = (text: string, done: string) => {
+    const ask = () => window.prompt("Copy this link:", text);
+    if (!navigator.clipboard) ask();
+    else navigator.clipboard.writeText(text).then(() => setNotice(done), ask);
   };
 
   // A share link, on load or pasted into this tab's address bar (only the fragment
   // changes, so no reload): cleared from the address bar straight away, so a reload
-  // or a copied address doesn't offer it again, then offered in the dialog. Not on a
+  // or a copied address doesn't offer it again, and before analytics load (they mount
+  // after the page; SiteAnalytics also strips it), then offered in the dialog. Not on a
   // private site, whose list is the shared one. A StrictMode re-run finds the
   // fragment gone, and the first run's answer still lands. Only the newest link's
   // answer lands: a slower decode of an earlier link never replaces a later one.
@@ -161,10 +208,15 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
         /* the fragment stays; the dialog still asks before anything is added */
       }
       const seq = ++linkSeq.current;
+      const link = `${window.location.origin}${window.location.pathname}${hash}`;
+      setUnreadLink(null);
       void decodeLink(hash).then((r) => {
         if (seq !== linkSeq.current) return;
         if (r && r.entries.length > 0) setOffer(r);
-        else setNotice("That presets link couldn't be read. Nothing was added.");
+        else {
+          setUnreadLink(link);
+          setNotice(UNREAD_LINK);
+        }
       });
     };
     takeLink();
@@ -187,15 +239,17 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
     setOffer(null);
   };
 
+  // Export and Copy link take the list as stored now, so presets another tab saved are in them.
   const exportPresets = () => {
-    const url = URL.createObjectURL(new Blob([exportFile(local)], { type: "application/json" }));
+    const list = currentList();
+    const url = URL.createObjectURL(new Blob([exportFile(list)], { type: "application/json" }));
     const a = document.createElement("a");
     a.href = url;
     a.download = FILE_NAME;
     a.click();
     // Freed a moment later: some browsers drop a download whose URL is freed straight after the click.
     setTimeout(() => URL.revokeObjectURL(url), 1_000);
-    setNotice(`Exported ${plural(local.length, "preset", "presets")} to ${FILE_NAME}.`);
+    setNotice(`Exported ${plural(list.length, "preset", "presets")} to ${FILE_NAME}.`);
   };
 
   const importPresets = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -220,14 +274,12 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
   };
 
   const copyPresetsLink = async () => {
-    // undefined: the browser has no CompressionStream; null: longer than a link should be.
-    const url = await encodeLink(`${window.location.origin}${window.location.pathname}`, local).catch(() => undefined);
+    const list = currentList();
+    // undefined: the browser has no CompressionStream; null: more or longer than a link should carry.
+    const url = await encodeLink(`${window.location.origin}${window.location.pathname}`, list).catch(() => undefined);
     if (url === undefined) return setNotice("This browser can't make a link. Use Export file instead.");
     if (url === null) return setNotice("Too many presets for one link. Use Export file instead.");
-    const copied = `Copied a link to ${plural(local.length, "preset", "presets")}.`;
-    const ask = () => window.prompt("Copy this link:", url);
-    if (!navigator.clipboard) ask();
-    else navigator.clipboard.writeText(url).then(() => setNotice(copied), ask);
+    copyText(url, `Copied a link to ${plural(list.length, "preset", "presets")}.`);
   };
 
   const mine: Item[] = local.map((p) => ({
@@ -303,6 +355,14 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
         <p className="presets-note presets-status" role="status">
           {notice}
         </p>
+      )}
+      {/* Only beside its own message: the link the address bar no longer holds, to try in another browser. */}
+      {isPublic && unreadLink && notice === UNREAD_LINK && (
+        <div className="presets-tools">
+          <button type="button" onClick={() => copyText(unreadLink, "Copied the link. Try it in another browser.")}>
+            Copy the link
+          </button>
+        </div>
       )}
       <SectionBody section="presets" fold={fold}>
         {isPublic && mine.length > 0 && renderList(mine, "Yours")}
