@@ -17,6 +17,7 @@ import { SIGNAL_STATIONS } from "@/lib/signal-stations";
 import type { db as Db } from "../db";
 import { groupedTallies } from "../grouped-tallies";
 import { readCapped } from "../read-capped";
+import { withTimeout } from "../with-timeout";
 import { getSchedule } from "./stations";
 import { publicProcedure, router } from "../trpc";
 
@@ -327,7 +328,7 @@ export function lastHeardSource({ now = () => Date.now() }: { now?: () => number
       if (cached) return cached;
       throw lastError;
     }
-    inflight ??= withTimeout(read(db), LAST_HEARD_READ_TIMEOUT_MS)
+    inflight ??= withTimeout(read(db), LAST_HEARD_READ_TIMEOUT_MS, "signals.lastHeard")
       .then(
         (fresh) => {
           lastFailureAt = null;
@@ -350,15 +351,6 @@ export function lastHeardSource({ now = () => Date.now() }: { now?: () => number
       return cached;
     }
   };
-}
-
-/** `p`, or a rejection once `ms` pass without it settling. */
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`signals.lastHeard: read took over ${ms} ms`)), ms);
-  });
-  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
 /** The one cached lastHeard answer for this server instance. */

@@ -273,7 +273,11 @@ describe("FrequencyReadout stepping", () => {
 
   // Value: protects=the scheduled station shows under the number and is read with the field (aria-describedby), a shared frequency's other listings open from "+N more" by keyboard or touch, and the line gives way to typing another frequency and to a rejected entry's message; fails_when=the name is missing or silent to a screen reader, the others are hover-only, the old name sits under a new frequency being typed, or it and the error both show; why_new=owner decision: a name under the readout, plus review (a11y); seam=none; no_claim=how far the name is cut short (CSS)
   it("names the scheduled station under the number, readable and openable, until it's typed over", () => {
-    const station = { text: "KBS World Radio · English +1 more", all: "KBS World Radio · English\nRadio Y · Mandarin" };
+    const station = {
+      text: "KBS World Radio · English +1 more",
+      all: "KBS World Radio · English\nRadio Y · Mandarin",
+      station: "KBS World Radio",
+    };
     const { rerender } = render(<FrequencyReadout freqKhz={9_580} onChange={() => {}} station={station} />);
     const input = screen.getByRole("textbox", { name: "Frequency in kilohertz" });
     expect(input.getAttribute("aria-describedby")).toBe("freq-station");
@@ -293,5 +297,20 @@ describe("FrequencyReadout stepping", () => {
     expect(document.getElementById("freq-station")).toBeNull();
     rerender(<FrequencyReadout freqKhz={9_580} onChange={() => {}} station={null} />);
     expect(document.querySelector(".readout-station")).toBeNull();
+  });
+
+  // Value: protects=#129 the scheduled station under the number links its page (a broadcaster's at /stations, a catalog station's at /signals) in a new tab with no opener or referrer, its text unchanged; fails_when=the link opens in the listening tab, leaks the URL, or points at a redirect; why_new=#129 readout link; seam=none; no_claim=layout
+  it("links the scheduled station to its page", () => {
+    const line = (station: string, text: string) => ({ text, all: text, station });
+    const { rerender } = render(
+      <FrequencyReadout freqKhz={9_580} onChange={() => {}} station={line("KBS World Radio", "KBS World Radio · English")} />,
+    );
+    const link = screen.getByRole("link", { name: "KBS World Radio · English" });
+    expect(link.getAttribute("href")).toBe("/stations/kbs-world-radio");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(link.getAttribute("title")).toBe("KBS World Radio: station page (opens in a new tab)");
+    rerender(<FrequencyReadout freqKhz={10_000} onChange={() => {}} station={line("WWV", "WWV · Time signal")} />);
+    expect(screen.getByRole("link", { name: "WWV · Time signal" }).getAttribute("href")).toBe("/signals/wwv");
   });
 });

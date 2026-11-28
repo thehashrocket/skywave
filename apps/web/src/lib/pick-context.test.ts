@@ -33,10 +33,10 @@ describe("pickContext", () => {
   // Value: protects=the stored head is the first MAX_CANDIDATES of the list as given, keys lowercased like reports.submit's host, the rank counts in the whole list, and position is kept only when both coordinates are known; fails_when=the head isn't capped, hosts keep their case, or a half position is stored; why_new=pick context (D5); seam=none; no_claim=none beyond protects
   it("keeps the list's head, the chosen receiver's rank and its listed details", () => {
     const ranked = Array.from({ length: 12 }, (_, i) => rx(`Kiwi${i}.Example`, i === 11 ? { lat: 51.5, lon: -0.1 } : {}));
-    const ctx = pickContext(ranked, ranked[11]!, "beacon", 14_100, 1_000);
+    const ctx = pickContext(ranked, ranked[11]!, "beacon", 14_100, 1_000); // pregate-literal: PICK_CONTEXT_VERSION=11 a rank in the list, not the version
     expect(ctx.candidates).toHaveLength(MAX_CANDIDATES);
     expect(ctx.candidates[0]).toBe("kiwi0.example:8073");
-    expect(ctx).toMatchObject({ rankPos: 11, lat: 51.5, lon: -0.1, snr: 18, users: 2, pickSource: "beacon" });
+    expect(ctx).toMatchObject({ rankPos: 11, lat: 51.5, lon: -0.1, snr: 18, users: 2, pickSource: "beacon" }); // pregate-literal: PICK_CONTEXT_VERSION=11 a rank in the list, not the version
     expect(pickContext(ranked, rx("Kiwi0.Example", { lat: 10 }), "listen", 14_100, 1_000)).not.toHaveProperty("lat"); // pregate-literal: PICK_CONTEXT_VERSION=10 a latitude, not the version
   });
 });

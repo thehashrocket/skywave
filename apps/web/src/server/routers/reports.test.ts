@@ -529,7 +529,7 @@ describe("reports.submit with Pick best's context (#61)", () => {
 
   // Value: protects=context the server can't vouch for is dropped and logged but the answer is kept, for each bound D6 lists; fails_when=a bound is missing, inverted, or rejects the whole report; why_new=D6 contract; seam=console.warn spied, fake clock; no_claim=that the page sends true values
   it.each([
-    ["malformed: too many candidates", { candidates: Array.from({ length: 11 }, (_, i) => `r${i}.example:8073`) }],
+    ["malformed: too many candidates", { candidates: Array.from({ length: 11 }, (_, i) => `r${i}.example:8073`) }], // pregate-literal: PICK_CONTEXT_VERSION=11 a candidate count, not the version
     ["malformed: an unknown source", { pickSource: "map" }],
     ["malformed: a latitude past the pole", { lat: 91 }],
     ["malformed: a longitude past the antimeridian", { lon: 181 }],
@@ -598,9 +598,9 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=a tab opened before the round 2, clock, round 3, scheduled clock, station search, GhostNet, on-now browse, signal stations or held-last deploy still sends version 2 to 10; its context is kept and stored as sent, so the replay can tell it from version 11; fails_when=the server accepts only the current version (old tabs lose context) or rewrites the version it stores; why_new=round 2 raised PICK_CONTEXT_VERSION to 3, the monotonic clock to 4, round 3 to 5, the scheduled clock to 6, station search's "search" source to 7, GhostNet's "ghostnet" source to 8, on-now browse's "browse" source to 9, signal stations' "signal" source to 10, held-last ordering (#155) to 11; seam=in-memory db; no_claim=Postgres
-  it.each([2, 3, 4, 5, 6, 7, 8, 9, 10])("keeps context from a tab on earlier version %i, storing that version", async (version) => { // pregate-literal: PICK_CONTEXT_VERSION=10 an earlier version on purpose
-    expect(PICK_CONTEXT_VERSION).toBe(11);
+  // Value: protects=a tab opened before the round 2, clock, round 3, scheduled clock, station search, GhostNet, on-now browse, signal stations, held-last or station pages deploy still sends version 2 to 11; its context is kept and stored as sent, so the replay can tell it from version 12; fails_when=the server accepts only the current version (old tabs lose context) or rewrites the version it stores; why_new=round 2 raised PICK_CONTEXT_VERSION to 3, the monotonic clock to 4, round 3 to 5, the scheduled clock to 6, station search's "search" source to 7, GhostNet's "ghostnet" source to 8, on-now browse's "browse" source to 9, signal stations' "signal" source to 10, held-last ordering (#155) to 11, station pages' "station" source (#129) to 12; seam=in-memory db; no_claim=Postgres
+  it.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])("keeps context from a tab on earlier version %i, storing that version", async (version) => { // pregate-literal: PICK_CONTEXT_VERSION=11 an earlier version on purpose
+    expect(PICK_CONTEXT_VERSION).toBe(12);
     const { data, warn } = await submit({ ...valid, pick: { ...pick, version } });
     expect(data).toMatchObject({ ...stored, pickVersion: version });
     expect(warn).not.toHaveBeenCalled();
