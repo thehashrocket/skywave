@@ -16,9 +16,10 @@ const dayMonth = (ddmm: string) => {
   return month ? `${Number(ddmm.slice(0, 2))} ${month}` : ddmm;
 };
 
-/** A row's date window, as "1 Nov to 31 Mar" or "until 31 Mar"; blank for none. */
+/** A row's date window, as "1 Nov to 31 Mar", "from 15 Dec" or "until 31 Mar"; blank for none. */
 function datesText(row: StationRow): string {
   if (row.from && row.to) return `${dayMonth(row.from)} to ${dayMonth(row.to)}`;
+  if (row.from) return `from ${dayMonth(row.from)}`;
   if (row.to) return `until ${dayMonth(row.to)}`;
   return "";
 }

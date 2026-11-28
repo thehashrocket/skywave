@@ -22,7 +22,7 @@ const row = (over: Partial<StationRow>): StationRow => ({
 
 const rows = [
   row({ khz: 5875, start: 720, end: 780, days: "Mo-Fr", targets: ["Eu", "ME"] }),
-  row({ khz: 9410, start: 360, end: 420 }),
+  row({ khz: 9410, start: 360, end: 420, from: "2510" }),
   row({ khz: 3955, drm: true, from: "0111", to: "3103" }),
 ];
 
@@ -44,7 +44,7 @@ describe("StationSchedule (#129)", () => {
     expect(first.textContent).toContain("Europe, Middle East");
   });
 
-  // Value: protects=#129 each row's Listen opens skywave tuned there with pick=1, while a DRM row says it can't be heard here and has no Listen (a KiwiSDR can't decode DRM); its date window reads in words; fails_when=a DRM row offers a Listen that plays noise, or Listen drops pick=1; why_new=#129 owner: DRM rows shown without Listen; seam=useServerTick mocked; no_claim=none
+  // Value: protects=#129 each row's Listen opens skywave tuned there with pick=1, while a DRM row says it can't be heard here and has no Listen (a KiwiSDR can't decode DRM); its date window reads in words, a start-only one (EiBi persistence 6) as "from"; fails_when=a DRM row offers a Listen that plays noise, Listen drops pick=1, or a start-only date is dropped (Codex structured review); why_new=#129 owner: DRM rows shown without Listen; seam=useServerTick mocked; no_claim=none
   it("offers Listen on each row but DRM ones", () => {
     render(<StationSchedule name="BBC" rows={rows} targetNames={{}} />);
     const listen = screen.getAllByRole("link", { name: /^Listen to BBC/ });
@@ -54,6 +54,7 @@ describe("StationSchedule (#129)", () => {
     expect(drm.textContent).toContain("DRM");
     expect(drm.textContent).toContain("can’t be heard here");
     expect(drm.textContent).toContain("1 Nov to 31 Mar");
+    expect(screen.getAllByRole("row")[2]!.textContent).toContain("from 25 Oct");
   });
 
   // Value: protects=#129 once the clock is known, the rows on the air now are marked and summed up above the table, and each window gets the visitor's time; fails_when=the on-now check ignores days or the window, or no local time shows; why_new=#129 page; seam=useServerTick mocked; no_claim=the device's zone (jsdom's)

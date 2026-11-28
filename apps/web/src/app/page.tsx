@@ -774,7 +774,8 @@ export default function ListenPage() {
     listenedKhz?: number;
   } | null>(null);
   if (signalPick && !signalPick.khzs.some((k) => onKhz(freqKhz, k))) setSignalPick(null);
-  if (linkPick && (live || !onKhz(freqKhz, linkPick.khz))) setLinkPick(null);
+  // The station-page offer stays until sound plays (owner, #129 ship review): a run that fails before any audio leaves it for another try.
+  if (linkPick && (playingAudio || !onKhz(freqKhz, linkPick.khz))) setLinkPick(null);
   // A shared link naming a station brings the page to the panel once, after the first render.
   const [scrollToSignals, setScrollToSignals] = useState(false);
   useEffect(() => {
@@ -797,7 +798,6 @@ export default function ListenPage() {
       setBeaconPick(null);
       setGhostPick(null);
       setSignalPick(null);
-      setLinkPick(null);
       // The dial is set before every run starts (beacon Listen sets it first), so this is what `ranked` is for.
       const started = startPicking(ranked, known, { source, freqKhz: latest.current.freqKhz });
       if (started) clearPin();
@@ -1985,7 +1985,7 @@ export default function ListenPage() {
           </button>
         )}
         {/* A station page's Listen (#129): its frequency, ready for the click that picks a receiver. */}
-        {linkPick && !starting && pickBest.settled && (
+        {linkPick && !starting && !live && pickBest.settled && (
           <button
             type="button"
             className="link-button status-pick"

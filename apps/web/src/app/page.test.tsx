@@ -2842,6 +2842,24 @@ describe("ListenPage", () => {
       expect(pick).toMatchObject({ pickSource: "station", rankPos: 0, freqKhz: 9_580 });
     });
 
+    // Value: protects=#129 owner (ship review D3): when the station-page Pick best fails before any sound (the only receiver refuses), the "Pick best for X kHz" offer comes back for another try, hidden only while the attempt runs; fails_when=the offer is cleared when the run starts, leaving only the regular Pick best that honors a saved pin; why_new=Codex structured review [P1]; seam=useRadio and the list hook mocked; no_claim=real refusal timing
+    it("keeps the station-page offer after a run that played nothing", () => {
+      receiverList.data = { receivers: [listed] };
+      window.history.replaceState(null, "", "/?f=9580&m=am&pick=1");
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 9,580 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: listed.host, freqKhz: 9_580 }));
+      radio.status = { state: "connecting", host: listed.host, port: listed.port, freqKhz: 9_580, mode: "am" };
+      view.rerender(<ListenPage />);
+      expect(screen.queryByRole("button", { name: "Pick best for 9,580 kHz" })).toBeNull();
+      radio.status = { state: "error", code: "busy", message: "full", host: listed.host, port: listed.port };
+      radio.tuning = false;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(30_000));
+      view.rerender(<ListenPage />);
+      expect(screen.getByRole("button", { name: "Pick best for 9,580 kHz" })).toBeTruthy();
+    });
+
     // Value: protects=#129 the station-page offer goes away once the dial moves off its frequency, and a link without pick=1 never offers it; fails_when=a stale "Pick best for 9,580 kHz" lingers on another frequency, or every shared link shows it; why_new=#129 Listen; seam=list hook mocked; no_claim=none
     it("drops the station-page offer when the dial moves", () => {
       window.history.replaceState(null, "", "/?f=9580&m=am&pick=1");
