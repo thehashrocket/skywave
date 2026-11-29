@@ -47,9 +47,10 @@ describe("prisma migrations", () => {
     const table = new RegExp(`CREATE TABLE "${name}" \\(([\\s\\S]*?)\\n\\);`).exec(migrations)?.[1];
     expect(table, `no migration creates "${name}"`).toBeDefined();
     // A column comes from the CREATE TABLE or a later ALTER TABLE on that table, which
-    // Prisma writes as one statement with an ADD COLUMN per column, comma-separated.
+    // Prisma writes as one statement with an ADD COLUMN per column, comma-separated,
+    // or from a RENAME COLUMN ... TO it (an applied migration is never edited, #129).
     const added = [...migrations.matchAll(new RegExp(`ALTER TABLE "${name}" ([^;]*);`, "g"))].flatMap(([, body]) =>
-      [...body!.matchAll(/ADD COLUMN "(\w+)"/g)].map(([, f]) => `"${f}"`),
+      [...body!.matchAll(/(?:ADD COLUMN|RENAME COLUMN "\w+" TO) "(\w+)"/g)].map(([, f]) => `"${f}"`),
     );
     for (const f of fields)
       expect(`${table} ${added.join(" ")}`, `"${name}"."${f}" has no migration`).toContain(`"${f}"`);
