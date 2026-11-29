@@ -6,6 +6,8 @@ import {
   HOLD_MS,
   looksTruncated,
   parseCopy,
+  parseSeasonSwitch,
+  parseStationDetail,
   toCopy,
   type ScheduleCopy,
   type SeasonSwitch,
@@ -140,11 +142,16 @@ export async function loadChanges(client?: Pick<ChangesClient, "eibiCopy" | "eib
     "stations.changes",
   );
   const entries: ChangeEntry[] = [];
+  // Every row is checked by kind: one this build can't show is skipped, never rendered (#127 ship review).
   for (const r of rows) {
     const base = { at: r.at.getTime(), refreshHash: r.refreshHash, season: r.season };
-    if (r.kind === "season") entries.push({ ...base, kind: "season", switch: r.detail as unknown as SeasonSwitch });
-    else if (STATION_KINDS.has(r.kind) && r.slug && r.name)
-      entries.push({ ...base, ...(r.detail as object), kind: r.kind, slug: r.slug, name: r.name } as ChangeEntry);
+    if (r.kind === "season") {
+      const season = parseSeasonSwitch(r.detail);
+      if (season) entries.push({ ...base, kind: "season", switch: season });
+      continue;
+    }
+    const detail = STATION_KINDS.has(r.kind) && r.slug && r.name ? parseStationDetail(r.detail) : null;
+    if (detail && detail.kind === r.kind) entries.push({ ...base, ...detail, slug: r.slug!, name: r.name! });
   }
   return { trackedSince: copy?.trackedSince.getTime() ?? null, entries };
 }

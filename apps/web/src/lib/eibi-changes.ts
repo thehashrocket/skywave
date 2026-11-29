@@ -109,6 +109,60 @@ export function parseCopy(json: unknown): ScheduleCopy | null {
   return c as ScheduleCopy;
 }
 
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const str = (v: unknown): v is string => typeof v === "string";
+const rec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+const isSlot = (s: unknown): s is Slot =>
+  rec(s) && num(s.khz) && num(s.start) && str(s.end) && str(s.days) && str(s.lang) && str(s.target);
+const isWindow = (w: unknown) => rec(w) && num(w.start) && str(w.end);
+const isField = (f: unknown): f is FieldChange =>
+  rec(f) && (SLOT_FIELDS as readonly unknown[]).includes(f.field) && str(f.from) && str(f.to);
+
+function isSlotChange(c: unknown): c is SlotChange {
+  if (!rec(c)) return false;
+  switch (c.kind) {
+    case "added":
+    case "removed":
+      return isSlot(c.slot);
+    case "edited":
+      return num(c.khz) && num(c.start) && Array.isArray(c.fields) && c.fields.length > 0 && c.fields.every(isField);
+    case "moved":
+      return num(c.fromKhz) && num(c.toKhz) && num(c.start) && str(c.end);
+    case "retimed":
+      return num(c.khz) && isWindow(c.from) && isWindow(c.to);
+    default:
+      return false;
+  }
+}
+
+/**
+ * A stored station change this version can show, or null. Rows come from a
+ * database other builds share (previews, a rolled-back deploy), so one this
+ * build doesn't know is skipped rather than breaking the page (#127 ship review).
+ */
+export function parseStationDetail(json: unknown): StationChangeDetail | null {
+  if (!rec(json)) return null;
+  if (json.kind === "new" || json.kind === "dropped")
+    return num(json.slots) && Array.isArray(json.freqs) && json.freqs.every(num)
+      ? { kind: json.kind, slots: json.slots, freqs: json.freqs }
+      : null;
+  if (json.kind === "changed")
+    return Array.isArray(json.changes) && json.changes.length > 0 && json.changes.every(isSlotChange)
+      ? { kind: "changed", changes: json.changes }
+      : null;
+  return null;
+}
+
+/** A stored season switch this version can show, or null (parseStationDetail). */
+export function parseSeasonSwitch(json: unknown): SeasonSwitch | null {
+  if (!rec(json)) return null;
+  const { from, to, stationsBefore, stationsAfter, stationsNew, stationsDropped } = json;
+  return str(from) && str(to) && num(stationsBefore) && num(stationsAfter) && num(stationsNew) && num(stationsDropped)
+    ? { from, to, stationsBefore, stationsAfter, stationsNew, stationsDropped }
+    : null;
+}
+
 const slotOf = ([khz, start, end, days, lang, target]: SlotTuple): Slot => ({ khz, start, end, days, lang, target });
 
 /** What a slot can change in place, keeping its frequency and start. */

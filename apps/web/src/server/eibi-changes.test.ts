@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Broadcast } from "@/lib/eibi";
+import { stationChangeLines } from "@/lib/eibi-changes";
 
 // The real modules open a Prisma client at import and fetch EiBi; these tests pass their own.
 vi.mock("@/server/db", () => ({ db: {} }));
@@ -288,6 +289,30 @@ describe("loadChanges (#127)", () => {
       ],
     });
     expect(changesFor(set, "bbc")).toEqual([]);
+  });
+
+  // Value: protects=#127 ship review: a row of a known kind whose detail this build can't show (another build's field, a missing count) is skipped on load, so rendering never throws and a station page with Listen never 500s over the log; fails_when=detail is cast without checking and a bad row reaches slotChangeText or seasonSwitchText; why_new=#127 adversarial finding (shared database, previews and rollbacks); seam=in-memory db; no_claim=every shape a future build could write
+  it("skips a known kind whose detail it can't show", async () => {
+    const { db, state } = fakeDb();
+    const row = { at: new Date(T0), season: "b26", refreshHash: "h1" };
+    const moved = { kind: "moved", fromKhz: 9410, toKhz: 9420, start: 360, end: "420" };
+    state.changes = [
+      { id: 1, ...row, kind: "season", slug: null, name: null, detail: { from: "a26", to: "b26" } },
+      { id: 2, ...row, kind: "new", slug: "radio-y", name: "Radio Y", detail: { kind: "new", slots: 1 } },
+      {
+        id: 3,
+        ...row,
+        kind: "changed",
+        slug: "radio-z",
+        name: "Radio Z",
+        detail: { kind: "changed", changes: [{ kind: "edited", khz: 9410, start: 360, fields: [{ field: "power", from: "1", to: "2" }] }] },
+      },
+      { id: 4, ...row, kind: "dropped", slug: "radio-q", name: "Radio Q", detail: { kind: "changed", changes: [moved] } },
+      { id: 5, ...row, kind: "changed", slug: "bbc", name: "BBC", detail: { kind: "changed", changes: [moved] } },
+    ];
+    const set = await loadChanges(db, T0 + HOUR);
+    expect(set.entries.map((e) => (e.kind === "season" ? "season" : e.slug))).toEqual(["bbc"]);
+    expect(stationChangeLines(changesFor(set, "bbc")[0]!)).toEqual(["Moved from 9410 to 9420 kHz, 0600–0700 UTC"]);
   });
 
   // Value: protects=#127 the log is loaded at most once an hour per server, and a failed load is retried after a minute, not on every request; fails_when=every station page hit reads the database, or one failure hides the log for an hour; why_new=#127 read cache like seenSource; seam=load stubbed, clock injected; no_claim=none
