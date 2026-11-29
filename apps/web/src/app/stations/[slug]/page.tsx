@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
+import { HfccCredit, NextSeasonPlan } from "@/components/NextSeason";
 import { SiteFooter } from "@/components/SiteFooter";
 import { StationSchedule } from "@/components/StationSchedule";
 import { offAirText, stationDescription, stationLede } from "@/lib/station-pages";
+import { getNextSeason } from "@/server/next-season";
 import { stationPage } from "@/server/station-pages";
 
 // Rendered on request from the server's schedule (#129), which it keeps a day
@@ -43,6 +45,8 @@ export default async function StationPage({ params }: Params) {
   if (page.kind === "catalog") permanentRedirect(`/signals/${page.slug}`);
   if (page.kind === "missing") notFound();
   const name = page.kind === "live" ? page.group.name : page.name;
+  // Only in the weeks before a season change, once HFCC's file is in (#130); never waited on.
+  const plan = page.kind === "live" ? (await getNextSeason())?.byStation.get(slug) : undefined;
   return (
     <main className="console">
       <header className="console-header">
@@ -73,6 +77,7 @@ export default async function StationPage({ params }: Params) {
                 the receiver it picks.
               </p>
             </section>
+            {plan && <NextSeasonPlan plan={plan} />}
           </>
         )}
         <section aria-labelledby="station-source">
@@ -85,6 +90,11 @@ export default async function StationPage({ params }: Params) {
             , a free list of shortwave broadcasts updated every few days.{" "}
             <Link href="/stations">All broadcasters</Link>
           </p>
+          {plan && (
+            <p>
+              <HfccCredit /> <Link href="/stations/next-season">Filings not tied to a station</Link>
+            </p>
+          )}
         </section>
       </article>
       <SiteFooter />

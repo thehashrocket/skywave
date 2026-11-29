@@ -232,6 +232,24 @@ export function offAirText(lastSeason: string, current: { season: string; bundle
 const DAY_MS = 24 * 60 * 60_000;
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** A frequency as a page shows it: "9,410 kHz". */
+export const khzText = (khz: number) => `${khz.toLocaleString("en-US", { maximumFractionDigits: 2 })} kHz`;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "DDMM" as "1 Nov"; as given if it isn't one. */
+const dayMonth = (ddmm: string) => {
+  const month = MONTHS[Number(ddmm.slice(2)) - 1];
+  return month ? `${Number(ddmm.slice(0, 2))} ${month}` : ddmm;
+};
+
+/** A row's date window, as "1 Nov to 31 Mar", "from 15 Dec" or "until 31 Mar"; blank for none. */
+export function datesText(row: { from?: string; to?: string }): string {
+  if (row.from && row.to) return `${dayMonth(row.from)} to ${dayMonth(row.to)}`;
+  if (row.from) return `from ${dayMonth(row.from)}`;
+  if (row.to) return `until ${dayMonth(row.to)}`;
+  return "";
+}
+
 /** A row's UTC window: "0600–0700 UTC". */
 export function utcWindow(row: Pick<StationRow, "start" | "end">): string {
   const hhmm = (m: number) => `${pad(Math.floor(m / 60))}${pad(m % 60)}`;

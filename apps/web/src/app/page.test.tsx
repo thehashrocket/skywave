@@ -143,7 +143,14 @@ const schedule: {
   isError?: boolean;
   refetch?: () => void;
 } = {};
-vi.mock("@/lib/use-schedule", () => ({ useSchedule: () => schedule }));
+// Next season's hints (#130): none, as outside the weeks before a season change, unless a test sets them.
+const nextSeasonHints: { current: { planSeason: string; switchMs: number; changes: Record<string, number> } | undefined } = {
+  current: undefined,
+};
+vi.mock("@/lib/use-schedule", () => ({
+  useSchedule: () => schedule,
+  useNextSeasonHints: () => ({ data: nextSeasonHints.current }),
+}));
 // NCDXF's beacons off the air (#69), as useBeaconStatus hands them to the page.
 const beaconsOff: { current: ReadonlyMap<string, string | null> } = { current: new Map() };
 // And RBN's quiet beacons (#69 v2), as useRbnQuiet hands them over.
@@ -264,6 +271,7 @@ beforeEach(() => {
   radio.decodeState = null;
   radio.decoded = "";
   schedule.data = undefined;
+  nextSeasonHints.current = undefined;
   noise.current = null;
   held.current = new Set();
   beaconsOff.current = new Map();
@@ -2521,6 +2529,25 @@ describe("ListenPage", () => {
       const tx = submitReport.mock.lastCall![0].tx;
       expect(tx).toMatchObject({ name: station, askRule: 3 });
       expect(tx.askRegion).toBe(region);
+    });
+
+    // Value: protects=#130 the page hands the readout the playing station's next-season link only when the server's hints name that station's slug, pointing at its page's plans section with the count of slots that differ; fails_when=page.tsx stops passing the hints, looks up the wrong slug, links a station with no plan, or keeps a link from hints held past the season change (#130 review); why_new=FrequencyReadout.test feeds the prop directly and this page's tests always had no hints; seam=useNextSeasonHints mocked; no_claim=when the hook asks the server (previewWindow, use-schedule.ts)
+    it("links the playing station's filed plans from the readout when the hints name it", () => {
+      nextSeasonHints.current = { planSeason: "a27", switchMs: Date.parse("2027-03-28T00:00:00Z"), changes: { "kbs-world-radio": 2 } };
+      const { unmount } = listeningOn(9_580);
+      const link = screen.getByRole("link", { name: /^Next season for KBS World Radio: 2 filed slots differ from this season/ });
+      expect(link.getAttribute("href")).toBe("/stations/kbs-world-radio#station-next-season");
+      unmount();
+      nextSeasonHints.current = { ...nextSeasonHints.current, changes: { "radio-one": 2 } };
+      listeningOn(9_580);
+      expect(document.querySelector(".readout-station")!.textContent).toMatch(/^KBS World Radio/);
+      expect(screen.queryByRole("link", { name: /^Next season/ })).toBeNull();
+      // #130 review: hints a tab still holds from before the change (switchMs passed) link nothing.
+      cleanup();
+      nextSeasonHints.current = { planSeason: "a26", switchMs: Date.parse("2026-03-29T00:00:00Z"), changes: { "kbs-world-radio": 2 } };
+      listeningOn(9_580);
+      expect(document.querySelector(".readout-station")!.textContent).toMatch(/^KBS World Radio/);
+      expect(screen.queryByRole("link", { name: /^Next season/ })).toBeNull();
     });
 
     const timeSignals10 = () => {

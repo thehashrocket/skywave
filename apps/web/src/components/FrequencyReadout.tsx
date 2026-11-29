@@ -7,6 +7,13 @@ import { stationPageHref } from "@/lib/station-pages";
 
 const RANGE_HINT = `Enter ${TUNE_MIN_KHZ.toLocaleString("en-US")} to ${DIAL_MAX_KHZ.toLocaleString("en-US")} kHz`;
 
+/**
+ * How a station's filed plans compare with this season, counting slots that
+ * change and slots with nothing filed alike (#130): "3 filed slots differ from this season".
+ */
+const differ = (n: number) =>
+  n ? `${n} filed slot${n === 1 ? "" : "s"} differ${n === 1 ? "s" : ""} from this season` : "filed as this season";
+
 /** The longest entry the readout takes ("29,999.99 kHz" with room to spare). */
 const MAX_INPUT = 32;
 
@@ -51,6 +58,7 @@ export function FrequencyReadout({
   onChange,
   step,
   station,
+  nextSeason,
 }: {
   freqKhz: number;
   onChange: (khz: number) => void;
@@ -58,6 +66,11 @@ export function FrequencyReadout({
   step?: number;
   /** Who the schedule has on this frequency now, if anyone. */
   station?: StationLine | null;
+  /**
+   * In the weeks before a season change, where that station's filed plans for
+   * next season are and how much changes (#130); none outside them.
+   */
+  nextSeason?: { href: string; changes: number } | null;
 }) {
   const [draft, setDraft] = useState(formatKhz(freqKhz));
   const [editing, setEditing] = useState(false);
@@ -271,6 +284,20 @@ export function FrequencyReadout({
                   +{listings.length - 1} more
                 </button>
               </>
+            )}
+            {nextSeason && (
+              // Same line, never a new one: the readout keeps its height (DESIGN.md).
+              <a
+                className="readout-next"
+                href={nextSeason.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                // Named whole for screen readers, which often skip a title.
+                aria-label={`Next season for ${station.station}: ${differ(nextSeason.changes)} (opens in a new tab)`}
+                title={`Next season, as filed with HFCC: ${differ(nextSeason.changes)}. Filed plans, not the live schedule (opens in a new tab)`}
+              >
+                Next season
+              </a>
             )}
           </p>
         )}
