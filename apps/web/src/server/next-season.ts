@@ -81,10 +81,12 @@ async function settledWithin(task: Promise<unknown>, ms: number): Promise<void> 
  * The next season's filed plans, tied to this season's stations (#130), only
  * in the four weeks before a season change (previewWindow) and only once
  * HFCC's file has been fetched. A request gets what this server already
- * holds; a server with nothing yet waits for HFCC at most COLD_WAIT_MS (owner,
- * #130), then renders without the preview while the fetch runs on in the
- * background, so a slow or down HFCC costs one page a few seconds per server
- * at most. Refreshed once a day in the background; after a failure the last
+ * holds. On a server with nothing yet, the first request waits for HFCC at
+ * most COLD_WAIT_MS, once in the server's life (owner, #130: "never waits more
+ * than once per instance"); every other request renders at once without the
+ * preview while a fetch runs, so a slow or down HFCC, retried every ten
+ * minutes, costs one page a few seconds per server, never a stream of slow
+ * pages. Refreshed once a day in the background; after a failure the last
  * good copy stays. Outside the window it holds nothing and fetches nothing.
  * Never throws.
  */
@@ -99,6 +101,8 @@ export function nextSeasonSource({
   let inflight: Promise<void> | null = null;
   let failure: { season: string; at: number; retryMs: number } | null = null;
   let memo: { held: Held; listed: ListedSchedule["listed"]; sites: SiteTable; plans: NextSeasonPlans } | null = null;
+  /** Whether this server has spent its one cold wait on HFCC. */
+  let coldWaitSpent = false;
 
   function startFetch(season: string) {
     inflight = fetchHfcc(fetchImpl, season)
@@ -138,10 +142,14 @@ export function nextSeasonSource({
     // A failure is for the season it fetched: a new window asks at once.
     const backingOff = failure?.season === window.season && t - failure.at < failure.retryMs;
     if (stale && !backingOff && !inflight) startFetch(window.season);
-    // A server with nothing yet gives HFCC a moment (owner, #130: up to COLD_WAIT_MS, a
-    // normal fetch and parse take 1-2 s); past that the page renders without the preview
-    // and the fetch finishes in the background. A server holding a copy never waits.
-    if (!held && inflight) await settledWithin(inflight, COLD_WAIT_MS);
+    // A server with nothing yet gives HFCC a moment, once (owner, #130: up to COLD_WAIT_MS,
+    // a normal fetch and parse take 1-2 s): only the first such request waits; requests
+    // during that wait, and every retry after a failure, render at once without the
+    // preview while the fetch runs. A server holding a copy never waits.
+    if (!held && inflight && !coldWaitSpent) {
+      coldWaitSpent = true;
+      await settledWithin(inflight, COLD_WAIT_MS);
+    }
     // This request's copy: another request may drop or replace `held` while this one waits.
     const copy = held as Held | null;
     if (!copy || copy.data.season !== window.season) return null;

@@ -100,8 +100,8 @@ describe("nextSeasonSource (#130)", () => {
     expect(s.fetchImpl).not.toHaveBeenCalled();
   });
 
-  // Value: protects=#130 owner: a server with no copy yet waits for a quick HFCC, so its first visitor gets the plans, with one fetch however many requests arrive at once, from the season's URL; fails_when=a cold server never shows plans to its first visitor, or each request fetches again; why_new=#130 owner: wait up to 3 s cold; seam=fetch, clock and defer injected; no_claim=HFCC's real latency
-  it("waits for a quick HFCC on a cold server, fetching once", async () => {
+  // Value: protects=#130 owner: a server with no copy yet waits for a quick HFCC on its first request only, so its first visitor gets the plans while a request arriving meanwhile renders at once without them, with one fetch however many arrive, from the season's URL; fails_when=a cold server never shows plans to its first visitor, other requests wait too, or each request fetches again; why_new=#130 owner: wait up to 3 s, once per server; seam=fetch, clock and defer injected; no_claim=HFCC's real latency
+  it("waits for a quick HFCC on a cold server's first request, fetching once", async () => {
     const s = setup();
     const [first, second] = await Promise.all([s.get(), s.get()]);
     expect(s.fetchImpl).toHaveBeenCalledTimes(1);
@@ -112,8 +112,34 @@ describe("nextSeasonSource (#130)", () => {
     expect(first?.planSeason).toBe("a27");
     expect(first?.switchMs).toBe(SWITCH);
     expect(first?.byStation.get("voice-of-america")?.entries.length).toBeGreaterThan(10);
-    expect(second).toBe(first);
+    expect(second).toBeNull();
     expect(await s.get()).toBe(first);
+  });
+
+  // Value: protects=#130 owner ("never waits more than once per instance"): after a server's one cold wait, a down HFCC retried every ten minutes never makes another page wait; each request renders at once without plans while the retry runs; fails_when=every retry against a slow or down HFCC brings another stretch of 3-second station pages; why_new=#130 follow-up (the wait repeated per retry); seam=fetch, clock and defer injected, fake timers; no_claim=HFCC's real failure modes
+  it("waits only once per server, not again on each retry", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const s = setup({ responses: [() => new Response("oops", { status: 500 })] });
+      // The one cold wait: a failing HFCC answers at once, nothing held.
+      expect(await s.get()).toBeNull();
+      await s.settle();
+      // Ten minutes on, the retry hangs; this request must not wait for it.
+      s.at(IN_WINDOW + 10 * 60_000);
+      s.fetchImpl.mockImplementationOnce(() => new Promise(() => {}));
+      let settled = false;
+      const retry = s.get().then((plans) => {
+        settled = true;
+        return plans;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(true);
+      expect(await retry).toBeNull();
+      expect(s.fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // Value: protects=#130 owner: a slow HFCC costs a cold server's page at most 3 s: it then renders without plans while the fetch runs on in the background, and a later request has them; a server holding a copy never waits; fails_when=a station page hangs on a slow HFCC, or the slow fetch is dropped; why_new=#130 owner: wait up to 3 s cold; seam=fetch, clock and defer injected, fake timers; no_claim=Vercel keeping the background task alive (after())
