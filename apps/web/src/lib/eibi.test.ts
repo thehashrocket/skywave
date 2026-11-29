@@ -8,10 +8,12 @@ import {
   onAirAt,
   onDay,
   parseEibi,
+  previewWindow,
   rankBroadcasts,
   scheduledBetween,
   scheduledOn,
   seasonFor,
+  seasonStartMs,
   shortLabel,
   speaks,
   stationLine,
@@ -69,6 +71,21 @@ describe("EiBi schedule", () => {
     expect(seasonFor(at("2027-03-28T00:00:00Z"))).toBe("a27");
     expect(seasonFor(at("2026-10-24T23:59:00Z"))).toBe("a26");
     expect(seasonFor(at("2026-10-25T00:00:00Z"))).toBe("b26");
+  });
+
+  // Value: protects=#130 the next-season preview opens exactly 28 days before each change (March and October, across New Year), closes at the change itself, and names the season coming with when it starts; fails_when=the preview shows (or HFCC is fetched) outside its four weeks, lingers after the change, or names the wrong season; why_new=#130 owner: four weeks; seam=none; no_claim=when HFCC publishes
+  it("opens the next-season window four weeks before each change", () => {
+    const a27 = at("2027-03-28T00:00:00Z");
+    expect(seasonStartMs("a27")).toBe(a27);
+    expect(seasonStartMs("b26")).toBe(at("2026-10-25T00:00:00Z"));
+    expect(previewWindow(at("2026-11-28T12:00:00Z"))).toBeNull();
+    expect(previewWindow(a27 - 28 * 86_400_000 - 1)).toBeNull();
+    expect(previewWindow(a27 - 28 * 86_400_000)).toEqual({ season: "a27", switchMs: a27 });
+    expect(previewWindow(a27 - 1)).toEqual({ season: "a27", switchMs: a27 });
+    expect(previewWindow(a27)).toBeNull();
+    expect(previewWindow(at("2026-10-01T00:00:00Z"))).toEqual({ season: "b26", switchMs: at("2026-10-25T00:00:00Z") });
+    // A change early in the year, seen from December: none yet, it's months away.
+    expect(previewWindow(at("2026-12-31T23:59:00Z"))).toBeNull();
   });
 
   // Value: protects=parsing keeps live broadcasts sorted by frequency and drops inactive (P 8), other-season (P 4/5), alternative and spurious entries, and keeps only real date limits (both dates on any row, a start alone only on P 6, and the "Ended" row off in the winter after it ended, an end with or without a "[last heard]" note after it, never the note alone); fails_when=a dead or summer-only entry names a station, or a last-heard note hides a live one; why_new=station names; seam=none; no_claim=EiBi's own accuracy

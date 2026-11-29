@@ -6,6 +6,20 @@ vi.mock("@/server/db", () => ({ db: {} }));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe("appRouter.nextSeason", () => {
+  // Value: protects=#130 the listening page's next-season hints are served by the app's router, and outside the weeks before a change they're null with no request to HFCC; fails_when=the router isn't registered, or a page load mid-season fetches HFCC; why_new=#130; seam=global fetch stubbed, clock faked; no_claim=the in-window answer (next-season.test.ts)
+  it("answers null mid-season without asking HFCC", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-28T12:00:00Z"));
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const { appRouter } = await import("./root");
+    expect(await appRouter.createCaller({ db: {} } as never).nextSeason.hints()).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
 
 describe("appRouter", () => {

@@ -64,9 +64,35 @@ export function seasonFor(ms: number): string {
   return `b${yy(year - 1)}`;
 }
 
-function lastSunday(year: number, month0: number): number {
+/** 00:00 UTC on the last Sunday of a month (`month0`: 0 for January), the day a season changes. */
+export function lastSunday(year: number, month0: number): number {
   const last = new Date(Date.UTC(year, month0 + 1, 0));
   return Date.UTC(year, month0, last.getUTCDate() - last.getUTCDay());
+}
+
+/** When a season starts: "a27" on the last Sunday of March 2027, "b26" on the last Sunday of October 2026. */
+export function seasonStartMs(season: string): number {
+  const year = 2000 + Number(season.slice(1));
+  return season.startsWith("a") ? lastSunday(year, 2) : lastSunday(year, 9);
+}
+
+/** The season after `season`: "b26" → "a27", "a27" → "b27". */
+export function seasonAfter(season: string): string {
+  return season.startsWith("a") ? `b${season.slice(1)}` : `a${String(Number(season.slice(1)) + 1).padStart(2, "0")}`;
+}
+
+/** How long before a season change the next season's filed plans are shown (#130, owner: four weeks). */
+export const PREVIEW_DAYS = 28;
+
+/**
+ * Inside the PREVIEW_DAYS before a season change: the season coming and the
+ * moment it starts. Else null. The window closes by itself at the change,
+ * when `seasonFor` moves on to that season.
+ */
+export function previewWindow(ms: number): { season: string; switchMs: number } | null {
+  const year = new Date(ms).getUTCFullYear();
+  const switchMs = [lastSunday(year, 2), lastSunday(year, 9), lastSunday(year + 1, 2)].find((s) => s > ms)!;
+  return switchMs - ms <= PREVIEW_DAYS * DAY ? { season: seasonFor(switchMs), switchMs } : null;
 }
 
 /** Where a season's schedule is published. eibispace.de's certificate isn't kept current, so plain http. */
@@ -82,15 +108,12 @@ const DATE = /^((?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2]))(?:\[\d{4}\])?$/;
 const dateIn = (field: string) => DATE.exec(field)?.[1];
 
 /**
- * Whether a "DDMM" end date is the season's last day, give or take two days
- * (the day before the last Sunday of March or October, the 24th to the
- * 30th, so the 22nd to the 30th): how EiBi ends an entry that runs the season out. Never the 31st,
- * which ends a month window (E07's "0103;3103").
+ * Whether a "DDMM" end date is the season's last day (the day before the next
+ * season starts), give or take two days: how EiBi ends an entry that runs the
+ * season out. Never the 31st, which ends a month window (E07's "0103;3103").
  */
 function endsSeason(ddmm: string, season: string): boolean {
-  const year = 2000 + Number(season.slice(1));
-  const last = season.startsWith("b") ? lastSunday(year + 1, 2) - DAY : lastSunday(year, 9) - DAY;
-  const end = new Date(last);
+  const end = new Date(seasonStartMs(seasonAfter(season)) - DAY);
   const day = Number(ddmm.slice(0, 2));
   return Number(ddmm.slice(2)) === end.getUTCMonth() + 1 && day < 31 && Math.abs(day - end.getUTCDate()) <= 2;
 }
@@ -156,6 +179,18 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 /** Monday is 1, Sunday 7, as EiBi numbers them. */
 function isoDay(d: Date) {
   return ((d.getUTCDay() + 6) % 7) + 1;
+}
+
+/**
+ * The ISO weekdays (1 Monday to 7 Sunday) an EiBi days field runs on: all
+ * seven for a blank (daily), "1245" as digits, "Mo-Fr" and the like by name;
+ * null for what isn't a weekly pattern ("1.Sa", "15Sep", "irr"), which a
+ * comparison of weekdays can't use (#130).
+ */
+export function weekdaySet(spec: string): Set<number> | null {
+  if (!spec) return new Set([1, 2, 3, 4, 5, 6, 7]);
+  if (/^[1-7]+$/.test(spec)) return new Set([...spec].map(Number));
+  return weekdays(spec);
 }
 
 /** "Mo-Fr", "Tu,Th", "SaSu", "We-Mo" as ISO day numbers, or null if it isn't a list of days. */

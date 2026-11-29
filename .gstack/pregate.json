@@ -45,6 +45,11 @@
     "apps/web/prisma/**": [
       "apps/web/prisma-migrations.test.ts"
     ],
+    "apps/web/src/lib/fixtures/hfcc/**": [
+      "apps/web/src/lib/hfcc.test.ts",
+      "apps/web/src/server/next-season-match.test.ts",
+      "apps/web/src/server/next-season.test.ts"
+    ],
     "package.json": [
       "apps/radio/tests/test_error_codes.py",
       "apps/radio/tests/test_pregate_run.py",
