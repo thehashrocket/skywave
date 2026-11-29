@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { after } from "next/server";
 import { cache } from "react";
 import {
   describeDiff,
@@ -185,16 +186,17 @@ export function changesSource({
   };
 }
 
-const readChanges = changesSource({ load: () => loadChanges() });
+/** A load that warns once when it fails, not once per request it fails for (#127 ship review). */
+export const loggedLoad = (load: () => Promise<ChangeSet>) => () =>
+  load().catch((error: unknown) => {
+    console.warn("stations.changes: read failed, pages render without it:", error);
+    throw error;
+  });
 
-/** The log for this request, or null (logged) when it can't be read: pages render without it. */
-export const recentChanges = cache(
-  (): Promise<ChangeSet | null> =>
-    readChanges().catch((error: unknown) => {
-      console.warn("stations.changes: read failed, rendering without:", error);
-      return null;
-    }),
-);
+const readChanges = changesSource({ load: loggedLoad(() => loadChanges()) });
+
+/** The log for this request, or null when it can't be read (logged once per load): pages render without it. */
+export const recentChanges = cache((): Promise<ChangeSet | null> => readChanges().catch(() => null));
 
 /** How long a station page waits for the log before rendering without it. */
 const STATION_PAGE_BUDGET_MS = 300;
@@ -203,14 +205,24 @@ const STATION_PAGE_BUDGET_MS = 300;
  * The log for a station page, or null when it isn't in hand within
  * `budgetMs` (owner, #127 ship review): the schedule and Listen never wait on
  * a slow database. The read carries on and fills the hourly cache for later
- * requests.
+ * requests. It is handed to after() so a server suspended once the response
+ * is sent doesn't leave it half-done in the cache (#127 ship review).
  */
-export async function changesWithin(budgetMs = STATION_PAGE_BUDGET_MS): Promise<ChangeSet | null> {
+export async function changesWithin(
+  budgetMs = STATION_PAGE_BUDGET_MS,
+  keepAlive: (task: Promise<unknown>) => void = after,
+): Promise<ChangeSet | null> {
+  const read = recentChanges();
+  try {
+    keepAlive(read);
+  } catch {
+    // Not in a request (a build or a test): the read just runs.
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), budgetMs);
   });
-  return Promise.race([recentChanges(), late]).finally(() => clearTimeout(timer));
+  return Promise.race([read, late]).finally(() => clearTimeout(timer));
 }
 
 /** A station's own changes, newest first, at most `limit` entries. */

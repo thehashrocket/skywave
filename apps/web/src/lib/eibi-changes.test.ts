@@ -149,6 +149,26 @@ describe("diffSchedules (#127)", () => {
       "Added 9410 kHz, 1500–1600 UTC",
     ]);
   });
+
+  // Value: protects=#127 ship review: a slot's several end times read in time order ("0700/1640"), not text order ("1640/0700"); fails_when=ends are joined with a string sort again; why_new=#127 red-team finding; seam=none; no_claim=none
+  it("lists a slot's end times in time order", () => {
+    const changes = changesOf(diff([b("BBC")], [b("BBC", { end: 1000 }), b("BBC", { days: "Sa" })]));
+    expect(stationChangeLines({ kind: "changed", changes })).toEqual([
+      "9410 kHz at 0600 UTC: ends 0700 → 0700/1640; days daily → daily/Sa",
+    ]);
+  });
+
+  // Value: protects=#127 ship review: a broadcast switching between analog and DRM on the same frequency and time is a change, read as "AM → DRM"; fails_when=the mode is dropped from the slot and the switch goes unlogged; why_new=#127 red-team finding; seam=none; no_claim=none
+  it("reports a switch between analog and DRM", () => {
+    const changes = changesOf(diff([b("BBC")], [b("BBC DIGITAL")]));
+    expect(stationChangeLines({ kind: "changed", changes })).toEqual(["9410 kHz at 0600 UTC: AM → DRM"]);
+  });
+
+  // Value: protects=#127 ship review: a station whose slug matches a built-in object property ("constructor") is a plain new or dropped station, never a crash that stops the log for the season; fails_when=stations are looked up without Object.hasOwn; why_new=#127 adversarial finding; seam=none; no_claim=other prototype names (slugs are [a-z0-9-] only)
+  it("handles a station slugged like a built-in property", () => {
+    expect(diff([b("BBC")], [b("BBC"), b("Constructor")]).stations).toMatchObject([{ slug: "constructor", kind: "new" }]);
+    expect(diff([b("BBC"), b("Constructor")], [b("BBC")]).stations).toMatchObject([{ slug: "constructor", kind: "dropped" }]);
+  });
 });
 
 describe("looksTruncated (#127)", () => {
@@ -181,7 +201,7 @@ describe("parseCopy (#127)", () => {
     const copy = toCopy([b("BBC")], "b26");
     expect(parseCopy(JSON.parse(JSON.stringify(copy)))).toEqual(copy);
     expect(parseCopy(null)).toBeNull();
-    expect(parseCopy({ ...copy, v: 2 })).toBeNull();
+    expect(parseCopy({ ...copy, v: 1 })).toBeNull();
     expect(parseCopy({ ...copy, stations: { bbc: { n: "BBC", s: [[9410, "0600"]] } } })).toBeNull();
   });
 });

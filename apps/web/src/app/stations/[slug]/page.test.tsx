@@ -238,7 +238,7 @@ describe("schedule changes (#127)", () => {
         kind: "changed",
         changes: Array.from({ length: 12 }, (_, i) => ({
           kind: "added",
-          slot: { khz: 6000 + i * 100, start: 360, end: "420", days: "", lang: "E", target: "Eu" },
+          slot: { khz: 6000 + i * 100, start: 360, end: "420", days: "", lang: "E", target: "Eu", mode: "AM" },
         })),
       },
     });

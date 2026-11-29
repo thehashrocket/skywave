@@ -6,7 +6,8 @@ import { stationChangeLines } from "@/lib/eibi-changes";
 vi.mock("@/server/db", () => ({ db: {} }));
 vi.mock("@/server/routers/stations", () => ({ getSchedule: vi.fn() }));
 
-const { byRefresh, changesFor, changesSource, loadChanges, recordScheduleChanges } = await import("./eibi-changes");
+const { byRefresh, changesFor, changesSource, changesWithin, loadChanges, loggedLoad, recordScheduleChanges } =
+  await import("./eibi-changes");
 
 const b = (station: string, over: Partial<Broadcast> = {}): Broadcast => ({
   khz: 9410,
@@ -246,7 +247,7 @@ describe("recordScheduleChanges (#127)", () => {
     state.copy!.copy = { v: 0 };
     await record(db, [b("BBC", { khz: 9420 })], T0 + HOUR);
     expect(state.changes).toEqual([]);
-    expect(state.copy!.copy).toMatchObject({ v: 1 });
+    expect(state.copy!.copy).toMatchObject({ v: 2 });
     expect(warn).toHaveBeenCalledWith("stations.changes: the stored copy couldn't be read; replaced it, nothing compared");
   });
 });
@@ -313,6 +314,27 @@ describe("loadChanges (#127)", () => {
     const set = await loadChanges(db, T0 + HOUR);
     expect(set.entries.map((e) => (e.kind === "season" ? "season" : e.slug))).toEqual(["bbc"]);
     expect(stationChangeLines(changesFor(set, "bbc")[0]!)).toEqual(["Moved from 9410 to 9420 kHz, 0600–0700 UTC"]);
+  });
+
+  // Value: protects=#127 ship review: a failed load warns once, however many page requests it fails for, so a crawler during a database outage doesn't flood the log; fails_when=the warning moves back to the per-request catch; why_new=#127 red-team finding; seam=load stubbed, clock injected; no_claim=none
+  it("warns once per failed load, not once per request", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const read = changesSource({ load: loggedLoad(async () => Promise.reject(new Error("db down"))), now: () => 0 });
+    for (let i = 0; i < 5; i++) await read().catch(() => null);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  // Value: protects=#127 ship review: a station page hands its change-log read to after(), so a server suspended right after the response doesn't leave a half-done read in the hourly cache; fails_when=the read is no longer registered; why_new=#127 red-team finding; seam=keepAlive injected; no_claim=Vercel's suspension behaviour
+  it("keeps the station page's read alive past the response", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const kept: Promise<unknown>[] = [];
+    await changesWithin(10, (task) => kept.push(task));
+    expect(kept).toHaveLength(1);
+    // Outside a request after() throws: the page still gets an answer.
+    const outside = changesWithin(10, () => {
+      throw new Error("after() outside a request");
+    });
+    await expect(outside).resolves.toBeNull();
   });
 
   // Value: protects=#127 the log is loaded at most once an hour per server, and a failed load is retried after a minute, not on every request; fails_when=every station page hit reads the database, or one failure hides the log for an hour; why_new=#127 read cache like seenSource; seam=load stubbed, clock injected; no_claim=none

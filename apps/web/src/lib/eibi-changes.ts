@@ -11,23 +11,32 @@ import { groupStations, hhmm, seasonName } from "./station-pages";
 
 /**
  * One slot of a station: everything EiBi lists for it on one frequency at one
- * start time. `end`, `days`, `lang` and `target` hold every distinct value of
- * the slot's rows, sorted and joined by "|", so two rows at the same start
- * (Mo-Fr and Sa-Su, say) are one slot whatever order the file lists them in.
- * Dates ("from-to", DDMM) are part of `days`.
+ * start time. `end`, `days`, `lang`, `target` and `mode` hold every distinct
+ * value of the slot's rows, sorted and joined by "|" (ends as numbers), so two
+ * rows at the same start (Mo-Fr and Sa-Su, say) are one slot whatever order
+ * the file lists them in. Dates ("from-to", DDMM) are part of `days`; `mode`
+ * is "AM" or "DRM" (EiBi's DIGITAL listings).
  */
-export type SlotTuple = [khz: number, start: number, end: string, days: string, lang: string, target: string];
+export type SlotTuple = [khz: number, start: number, end: string, days: string, lang: string, target: string, mode: string];
 
 /** A station's slots in a copy, sorted by frequency, then start. `n` is the page's name. */
 export type StationCopy = { n: string; s: SlotTuple[] };
 
-/** The schedule as the server stores it to compare with: by station slug, slugs sorted. */
-export type ScheduleCopy = { v: 1; season: string; stations: Record<string, StationCopy> };
+/**
+ * The stored copy's format. Bump it whenever toCopy, or the slugs and names
+ * it takes from lib/station-pages.ts, would build a different copy from the
+ * same file: a copy of another version is replaced, never compared, so a
+ * deploy can't publish changes EiBi never made (#127 ship review).
+ */
+export const COPY_VERSION = 2;
 
-export type Slot = { khz: number; start: number; end: string; days: string; lang: string; target: string };
+/** The schedule as the server stores it to compare with: by station slug, slugs sorted. */
+export type ScheduleCopy = { v: typeof COPY_VERSION; season: string; stations: Record<string, StationCopy> };
+
+export type Slot = { khz: number; start: number; end: string; days: string; lang: string; target: string; mode: string };
 
 /** A slot field that changed in place. */
-export type FieldChange = { field: "end" | "days" | "lang" | "target"; from: string; to: string };
+export type FieldChange = { field: "end" | "days" | "lang" | "target" | "mode"; from: string; to: string };
 
 /** One change to a station that is in both copies. */
 export type SlotChange =
@@ -71,30 +80,46 @@ export function toCopy(broadcasts: readonly Broadcast[], season: string): Schedu
   const stations: Record<string, StationCopy> = {};
   for (const slug of [...groups.keys()].sort()) {
     const g = groups.get(slug)!;
-    const slots = new Map<string, { khz: number; start: number; end: Set<string>; days: Set<string>; lang: Set<string>; target: Set<string> }>();
+    const slots = new Map<
+      string,
+      { khz: number; start: number; end: Set<number>; days: Set<string>; lang: Set<string>; target: Set<string>; mode: Set<string> }
+    >();
     for (const r of g.rows) {
       const key = `${r.khz}|${r.start}`;
       let s = slots.get(key);
       if (!s)
-        slots.set(key, (s = { khz: r.khz, start: r.start, end: new Set(), days: new Set(), lang: new Set(), target: new Set() }));
-      s.end.add(String(r.end));
+        slots.set(
+          key,
+          (s = { khz: r.khz, start: r.start, end: new Set(), days: new Set(), lang: new Set(), target: new Set(), mode: new Set() }),
+        );
+      s.end.add(r.end);
       s.days.add(daysOf(r));
       s.lang.add(r.lang);
+      s.mode.add(r.drm ? "DRM" : "AM");
       for (const t of r.targets) s.target.add(t);
     }
     stations[slug] = {
       n: g.name,
       s: [...slots.values()]
         .sort((a, b) => a.khz - b.khz || a.start - b.start)
-        .map((s) => [s.khz, s.start, join(s.end), join(s.days), join(s.lang), join(s.target)]),
+        .map((s) => [
+          s.khz,
+          s.start,
+          // Ends in time order: "420|1000", never the text order "1000|420".
+          [...s.end].sort((a, b) => a - b).join("|"),
+          join(s.days),
+          join(s.lang),
+          join(s.target),
+          join(s.mode),
+        ]),
     };
   }
-  return { v: 1, season, stations };
+  return { v: COPY_VERSION, season, stations };
 }
 
 const isTuple = (t: unknown): t is SlotTuple =>
   Array.isArray(t) &&
-  t.length === 6 &&
+  t.length === 7 &&
   typeof t[0] === "number" &&
   typeof t[1] === "number" &&
   t.slice(2).every((x) => typeof x === "string");
@@ -103,7 +128,7 @@ const isTuple = (t: unknown): t is SlotTuple =>
 export function parseCopy(json: unknown): ScheduleCopy | null {
   if (!json || typeof json !== "object") return null;
   const c = json as Partial<ScheduleCopy>;
-  if (c.v !== 1 || typeof c.season !== "string" || !c.stations || typeof c.stations !== "object") return null;
+  if (c.v !== COPY_VERSION || typeof c.season !== "string" || !c.stations || typeof c.stations !== "object") return null;
   for (const s of Object.values(c.stations))
     if (!s || typeof s.n !== "string" || !Array.isArray(s.s) || !s.s.every(isTuple)) return null;
   return c as ScheduleCopy;
@@ -114,7 +139,7 @@ const str = (v: unknown): v is string => typeof v === "string";
 const rec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 const isSlot = (s: unknown): s is Slot =>
-  rec(s) && num(s.khz) && num(s.start) && str(s.end) && str(s.days) && str(s.lang) && str(s.target);
+  rec(s) && num(s.khz) && num(s.start) && str(s.end) && str(s.days) && str(s.lang) && str(s.target) && str(s.mode);
 const isWindow = (w: unknown) => rec(w) && num(w.start) && str(w.end);
 const isField = (f: unknown): f is FieldChange =>
   rec(f) && (SLOT_FIELDS as readonly unknown[]).includes(f.field) && str(f.from) && str(f.to);
@@ -163,10 +188,10 @@ export function parseSeasonSwitch(json: unknown): SeasonSwitch | null {
     : null;
 }
 
-const slotOf = ([khz, start, end, days, lang, target]: SlotTuple): Slot => ({ khz, start, end, days, lang, target });
+const slotOf = ([khz, start, end, days, lang, target, mode]: SlotTuple): Slot => ({ khz, start, end, days, lang, target, mode });
 
 /** What a slot can change in place, keeping its frequency and start. */
-const SLOT_FIELDS = ["end", "days", "lang", "target"] as const;
+const SLOT_FIELDS = ["end", "days", "lang", "target", "mode"] as const;
 
 type Leftovers = { removed: Slot[]; added: Slot[] };
 
@@ -268,8 +293,9 @@ export function diffSchedules(prev: ScheduleCopy, next: ScheduleCopy): ScheduleD
   }
   const stations: StationChange[] = [];
   for (const slug of new Set([...before, ...after])) {
-    const p = prev.stations[slug];
-    const n = next.stations[slug];
+    // Own keys only: a slug like "constructor" must not find Object.prototype's (#127 ship review).
+    const p = Object.hasOwn(prev.stations, slug) ? prev.stations[slug] : undefined;
+    const n = Object.hasOwn(next.stations, slug) ? next.stations[slug] : undefined;
     if (!p) stations.push({ slug, name: n!.n, kind: "new", slots: n!.s.length, freqs: freqsOf(n!) });
     else if (!n) stations.push({ slug, name: p.n, kind: "dropped", slots: p.s.length, freqs: freqsOf(p) });
     else {
@@ -321,7 +347,11 @@ const ends = (end: string) =>
     .join("/");
 const span = (start: number, end: string) => `${hhmm(start)}–${ends(end)} UTC`;
 /** A stored set of values for reading: "a/b", or `empty` when there are none. */
-const values = (v: string, empty: string) => (v ? v.split("|").join("/") : empty);
+const values = (v: string, empty: string) =>
+  v
+    .split("|")
+    .map((x) => x || empty)
+    .join("/");
 const frequencies = (n: number) => `${n} frequenc${n === 1 ? "y" : "ies"}`;
 
 const FIELD_TEXT: Record<FieldChange["field"], (c: FieldChange) => string> = {
@@ -329,6 +359,7 @@ const FIELD_TEXT: Record<FieldChange["field"], (c: FieldChange) => string> = {
   days: (c) => `days ${values(c.from, "daily")} → ${values(c.to, "daily")}`,
   lang: (c) => `language ${values(c.from, "none")} → ${values(c.to, "none")}`,
   target: (c) => `target ${values(c.from, "none")} → ${values(c.to, "none")}`,
+  mode: (c) => `${values(c.from, "none")} → ${values(c.to, "none")}`,
 };
 
 /** One change to a station's slots, for its page and the change list. */

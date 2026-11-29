@@ -42,7 +42,7 @@ describe("/stations/changes (#127)", () => {
   // Value: protects=#127 a season switch shows as its one line, and a station with more than five changes in one refresh lists five and counts the rest; fails_when=a season entry crashes or is dropped, or a long station floods the list; why_new=no page test renders a season entry or over five lines; seam=recentChanges mocked; no_claim=layout
   it("shows a season switch as one line and caps a station's lines", async () => {
     const base = { at: T0, refreshHash: "h1", season: "b26" };
-    const added = (khz: number) => ({ kind: "added" as const, slot: { khz, start: 360, end: "420", days: "", lang: "E", target: "Eu" } });
+    const added = (khz: number) => ({ kind: "added" as const, slot: { khz, start: 360, end: "420", days: "", lang: "E", target: "Eu", mode: "AM" } });
     log.set = {
       trackedSince: T0,
       entries: [
