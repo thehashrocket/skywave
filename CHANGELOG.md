@@ -2,6 +2,13 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.64.26.0] - 2026-11-29 ([#200](https://github.com/thehashrocket/skywave/issues/200))
+
+### Fixed
+- **The I/Q recording script stops knocking on receivers whose owner won't take it.** `record_window.py` used to redial a receiver every 20 seconds for the whole window when it answered "no free channel without a password" (`badp=1`) or "one connection per address" (`badp=5`). Now it dials such a receiver once, says it's giving up, and suggests starting another in its place. A receiver that is only full right now is still tried again every 20 seconds, as before.
+- **A receiver that already sent audio isn't dropped over our own lost connection.** If a recording drops mid-window and the redial gets "one connection per address", that is most likely the receiver still holding our old connection, so the script keeps trying instead of giving up.
+- **A failed write no longer leaves a channel open on a volunteer's receiver.** If the recording's file can't be written (a full disk, a missing output folder), the script now closes its connection to the receiver right away instead of leaving it for the receiver to time out.
+
 ## [0.64.25.2] - 2026-11-29 ([#129](https://github.com/thehashrocket/skywave/issues/129))
 
 ### Changed

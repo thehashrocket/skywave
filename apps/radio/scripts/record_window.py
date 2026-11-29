@@ -5,8 +5,9 @@
         23175.proxy.kiwisdr.com 22201.proxy.kiwisdr.com mtkiwi.proxy.kiwisdr.com
 
 Waits until --start (UTC), then holds one channel on each receiver until the
-window ends. A receiver that drops (a time limit, a busy Kiwi, a network blip)
-is dialed again after a pause, into a new file, until the window is over.
+window ends. A receiver that drops (a time limit, a full Kiwi, a network blip)
+is dialed again after a pause, into a new file, until the window is over. One
+whose owner turns us away (see refused()) is dialed only once.
 
 Each segment is a stereo WAV (left = I, right = Q) at the Kiwi's I/Q rate,
 written as it arrives, so a crash keeps what was recorded. The Kiwi streams
@@ -28,6 +29,7 @@ import time
 import wave
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 from urllib.parse import urlsplit
 
 import numpy as np
@@ -40,9 +42,24 @@ from skywave_radio.kiwi import DEFAULT_PORT, KiwiClient, KiwiError  # noqa: E402
 # Each one holds a channel on a volunteer's receiver.
 MAX_RECEIVERS = 3
 RETRY_S = 20.0
-# KiwiError codes that mean the owner refuses this kind of connection; never
-# retried. (A host hostguard refuses, private or unresolvable, isn't either.)
+# KiwiError codes that mean the owner won't take this connection; never retried:
+# apps not allowed, or a password. A `busy` from badp=1 (no free channel without
+# a password) is one too, and so is `same_source` (badp=5, one connection per
+# address) until the receiver has sent us audio; see refused(). A `busy` from too_busy=N is
+# only full right now, and is retried.
+# (A host hostguard refuses, private or unresolvable, isn't retried either.)
 REFUSALS = frozenset({"no_apps", "password"})
+
+
+def refused(e: KiwiError, connected: bool) -> bool:
+    """Whether the owner won't take us, so redialing this window is pointless.
+
+    `same_source` after this receiver has taken us once is most likely our own
+    dropped connection, still held by the Kiwi, so that one is retried.
+    """
+    if e.code == "same_source":
+        return not connected
+    return e.code in REFUSALS or (e.code == "busy" and e.detail == "badp=1")
 
 
 def parse_host(raw: str) -> tuple[str, int, bool]:
@@ -69,8 +86,14 @@ def log(name: str, msg: str) -> None:
     print(f"{datetime.now(timezone.utc):%H:%M:%S} {name}: {msg}", flush=True)
 
 
-async def record_segment(host: str, port: int, secure: bool, freq: float, end: float, out_dir: Path) -> float:
-    """One connection, recorded until `end` or until it drops. Returns seconds recorded."""
+async def record_segment(
+    host: str, port: int, secure: bool, freq: float, end: float, out_dir: Path, on_connect: Callable[[], None]
+) -> float:
+    """One connection, recorded until `end` or until it drops. Returns seconds recorded.
+
+    Calls `on_connect` when the first audio arrives: only then has the Kiwi
+    surely taken us, since a refusal can follow the end of the handshake.
+    """
     ip = await resolve_receiver(host, port, allow_private=False)
     client = KiwiClient(host, port, connect_host=ip, secure=secure)
     try:
@@ -94,12 +117,15 @@ async def record_segment(host: str, port: int, secure: bool, freq: float, end: f
         "samples": 0,
     }
     sidecar = path.with_suffix(path.suffix + ".json")
-    sidecar.write_text(json.dumps(meta, indent=2))
-    log(host, f"connected, {rate:.3f} Hz, writing {path.name}")
     got = 0
     last_note = started
-    w = wave.open(str(path), "wb")
+    w = None
+    # Everything after the handshake sits in this try, so a failed write (a
+    # full disk, a bad --out-dir) still closes our channel on the receiver.
     try:
+        sidecar.write_text(json.dumps(meta, indent=2))
+        log(host, f"connected, {rate:.3f} Hz, writing {path.name}")
+        w = wave.open(str(path), "wb")
         w.setnchannels(2)
         w.setsampwidth(2)
         w.setframerate(int(round(rate)))
@@ -107,6 +133,8 @@ async def record_segment(host: str, port: int, secure: bool, freq: float, end: f
             iq = block.samples
             if not iq.size:
                 continue
+            if not got:
+                on_connect()
             inter = np.empty(iq.size * 2, dtype="<i2")
             inter[0::2] = np.clip(iq.real * 32768, -32768, 32767)
             inter[1::2] = np.clip(iq.imag * 32768, -32768, 32767)
@@ -119,10 +147,13 @@ async def record_segment(host: str, port: int, secure: bool, freq: float, end: f
             if now >= end:
                 break
     finally:
-        w.close()
-        meta["samples"] = got
-        sidecar.write_text(json.dumps(meta, indent=2))
-        await client.close()
+        try:
+            if w is not None:
+                w.close()
+                meta["samples"] = got
+                sidecar.write_text(json.dumps(meta, indent=2))
+        finally:
+            await client.close()
     return got / rate
 
 
@@ -130,13 +161,19 @@ async def record_receiver(raw: str, freq: float, start: float, end: float, out_d
     host, port, secure = parse_host(raw)
     name = f"{host}:{port}"
     total = 0.0
+    connected = False
+
+    def mark_connected() -> None:
+        nonlocal connected
+        connected = True
+
     while time.time() < end - 5:
         try:
-            total += await record_segment(host, port, secure, freq, end, out_dir)
+            total += await record_segment(host, port, secure, freq, end, out_dir, mark_connected)
         except KiwiError as e:
             log(name, f"dropped: {e}")
-            if e.code in REFUSALS:
-                # The owner said no (apps not allowed, a password): don't keep asking.
+            if refused(e, connected):
+                # The owner said no: don't keep asking.
                 log(name, "giving up on this receiver; start another in its place")
                 break
         except HostRejected as e:
