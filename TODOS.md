@@ -305,18 +305,6 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Priority:** P3
 **Depends on:** #115 deployed and answers collected
 
-### After the #129 deploy: count pick version 12 in #61 (#61)
-
-**What:** Once the broadcaster station pages deploy, record the web app's deploy time (Vercel "Deployment has completed") on #61, add the version 12 cutoff to the `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 12, with `station` (a Pick best started from a broadcaster page's Listen, ranked by frequency) new in 12. The `"pickVersion" IN (...)` filter already includes 12 (added 2026-11-28, before deploy). Also change the `pickVersion` comment in `apps/web/prisma/schema.prisma` from "2 to 11" to "2 to 12" (left after #129's final review, since a schema edit would have needed another review round).
-
-**Why:** Every Pick best answer from a current tab carries version 12 after the deploy; without the cutoff those answers are labelled by the wrong rules.
-
-**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, not in the repo.
-
-**Effort:** XS
-**Priority:** P1
-**Depends on:** The #129 deploy
-
 ### Check the seen-stations list fills after the #129 deploy
 
 **What:** A day after the #129 deploy, check that the `SeenStation` table has rows (about one per broadcaster in EiBi's schedule, a few thousand) with this season in `lastSeason`.
@@ -600,6 +588,19 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Depends on:** None
 
 ## Completed
+
+### After the #129 deploy: count pick version 12 in #61 (#61)
+
+**What:** Once the broadcaster station pages deploy, record the web app's deploy time (Vercel "Deployment has completed") on #61, add the version 12 cutoff to the `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 12, with `station` (a Pick best started from a broadcaster page's Listen, ranked by frequency) new in 12. The `"pickVersion" IN (...)` filter already includes 12 (added 2026-11-28, before deploy). Also change the `pickVersion` comment in `apps/web/prisma/schema.prisma` from "2 to 11" to "2 to 12" (left after #129's final review, since a schema edit would have needed another review round).
+
+**Why:** Every Pick best answer from a current tab carries version 12 after the deploy; without the cutoff those answers are labelled by the wrong rules.
+
+**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, not in the repo.
+
+**Effort:** XS
+**Priority:** P1
+**Depends on:** The #129 deploy
+**Completed:** v0.64.25.1 (2026-11-28). v12 live 2026-11-29 01:58:34 UTC per Vercel "Deployment has completed" for d314634; posted on #61; SQL cutoff updated.
 
 ### /owners: tell receiver owners that /held shows where Skywave plays (#155 follow-up)
 
