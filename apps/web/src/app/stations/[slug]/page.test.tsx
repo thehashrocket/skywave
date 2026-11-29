@@ -31,10 +31,23 @@ const schedule = {
     row("Rádio Nacional Amazônia", { khz: 11780, lang: "P" }),
   ],
 };
-vi.mock("@/server/routers/stations", () => ({ getSchedule: async () => schedule }));
+// A test can hold the schedule back to see what the page asks for meanwhile.
+const scheduleGate: { wait: Promise<void> | null } = { wait: null };
+vi.mock("@/server/routers/stations", () => ({
+  getSchedule: async () => {
+    await scheduleGate.wait;
+    return schedule;
+  },
+}));
 // Next season's filed plans (#130): none unless a test sets them.
 const nextSeason: { current: NextSeasonPlans | null } = { current: null };
-vi.mock("@/server/next-season", () => ({ getNextSeason: async () => nextSeason.current }));
+const nextSeasonCalls = { count: 0 };
+vi.mock("@/server/next-season", () => ({
+  getNextSeason: async () => {
+    nextSeasonCalls.count++;
+    return nextSeason.current;
+  },
+}));
 const A27 = Date.parse("2027-03-28T00:00:00Z");
 const filed = (khz: number, change: PlanEntry["change"], over: Partial<PlanEntry> = {}): PlanEntry => ({
   khz,
@@ -132,6 +145,8 @@ afterEach(() => {
   cleanup();
   seen.fail = false;
   nextSeason.current = null;
+  nextSeasonCalls.count = 0;
+  scheduleGate.wait = null;
   changes.fail = false;
   changes.hang = false;
   extraRows.length = 0;
@@ -203,6 +218,19 @@ describe("/stations (#129)", () => {
 });
 
 describe("next season's filed plans (#130)", () => {
+  // Value: protects=#130 final review (Codex): a station page asks for next season's plans while its schedule is still loading, so on a fresh server the EiBi and HFCC waits overlap instead of adding up; fails_when=the page reads the schedule first and only then the plans; why_new=the page awaited them one after the other; seam=getSchedule and getNextSeason mocked; no_claim=real latencies
+  it("asks for the plans while the schedule loads", async () => {
+    let release!: () => void;
+    scheduleGate.wait = new Promise((resolve) => (release = resolve));
+    const rendering = StationPage(params("bbc"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(nextSeasonCalls.count).toBe(1);
+    release();
+    render(await rendering);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("BBC");
+  });
+
   // Value: protects=#130 acceptance: in the weeks before a change, a station page shows its filed plans in their own section after the live schedule, labelled as filed plans and not the live schedule, with what changes, slots with nothing filed worded as uncertain, no Listen, and HFCC credited; fails_when=plans read as the live schedule, offer Listen for a season not started, or go uncredited; why_new=#130; seam=getNextSeason mocked; no_claim=layout
   it("shows a station's plans apart from its live schedule", async () => {
     nextSeason.current = plans();

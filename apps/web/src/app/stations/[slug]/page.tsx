@@ -48,12 +48,14 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  */
 export default async function StationPage({ params }: Params) {
   const slug = (await params).slug;
-  const page = await stationPage(slug);
+  // Next season's plans (#130) are read alongside the schedule, not after it: on a fresh
+  // server each can wait on its own site (eibispace.de, then HFCC's 3 s once), and one after
+  // the other they'd add up (final review, Codex).
+  const [page, nextSeason] = await Promise.all([stationPage(slug), getNextSeason()]);
   if (page.kind === "catalog") permanentRedirect(`/signals/${page.slug}`);
   if (page.kind === "missing") notFound();
   const name = page.kind === "live" ? page.group.name : page.name;
-  // Only in the weeks before a season change, once HFCC's file is in (#130); never waited on.
-  const plan = page.kind === "live" ? (await getNextSeason())?.byStation.get(slug) : undefined;
+  const plan = page.kind === "live" ? nextSeason?.byStation.get(slug) : undefined;
   const changes = await changesWithin();
   const lines = (changes ? changesFor(changes, slug) : [])
     .flatMap((c) => stationChangeLines(c).map((text, i) => ({ key: `${c.at}-${c.refreshHash}-${i}`, date: changeDate(c.at), text })))

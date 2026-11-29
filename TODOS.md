@@ -158,6 +158,8 @@ A second check belongs to the same visit. A small station can hide a big broadca
 
 A third check, the reverse. A station that alone learned a code takes all of it once half the code's filings are on its frequencies now (`OWN_CODE_SHARE`). With a code of two filings where the station matches one, the other, perhaps another broadcaster's frequency, shows on its page as a "new frequency" (#130 final review, Codex; owner: PR note plus this TODO). Look for stations whose page shows a new frequency under a code with only a few filings. If any are wrong, require a code to have several filings (three, say) before a station takes it whole.
 
+A fourth check, on sites. Matching ties HFCC's sites to EiBi's by coordinates from the site table (`getSites` in `apps/web/src/server/routers/stations.ts`), which serves the copy bundled with the app until its background refresh lands, and through an EiBi outage. A site EiBi added or moved since that copy can leave a station without its plan until then (#130 final review, Codex; owner: PR note plus this TODO). If a station's plan is missing on a fresh server and appears later, give the site source a bundled flag and show no preview until the live table is in, as the schedule already does.
+
 **Effort:** S
 **Priority:** P3
 **Depends on:** HFCC's A27 data
