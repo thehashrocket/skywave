@@ -67,12 +67,57 @@ const plans = (): NextSeasonPlans => ({
   unmatched: [{ ...filed(7325, "same"), broadcaster: "New Voice Radio", brc: "NEW", sites: ["Nauen"] }],
 });
 const seen = { fail: false };
+const changes = { fail: false, hang: false };
+const DAY = 24 * 60 * 60_000;
+/** Rows a test adds ahead of the shared ones (newest first, as the read returns them). */
+const extraRows: object[] = [];
+const changeRows = () => [
+  ...extraRows,
+  {
+    id: 2,
+    at: new Date(Date.now() - DAY),
+    season: "b26",
+    refreshHash: "h2",
+    kind: "changed",
+    slug: "bbc",
+    name: "BBC",
+    detail: { kind: "changed", changes: [{ kind: "moved", fromKhz: 9400, toKhz: 9410, start: 360, end: "420" }] },
+  },
+  {
+    id: 3,
+    at: new Date(Date.now() - DAY),
+    season: "b26",
+    refreshHash: "h2",
+    kind: "dropped",
+    slug: "radio-gone",
+    name: "Radio Gone",
+    detail: { kind: "dropped", slots: 2, freqs: [6000, 7000] },
+  },
+  {
+    id: 1,
+    at: new Date(Date.now() - 2 * DAY),
+    season: "b26",
+    refreshHash: "h1",
+    kind: "new",
+    slug: "radio-nacional-amazonia",
+    name: "Rádio Nacional Amazônia",
+    detail: { kind: "new", slots: 1, freqs: [11780] },
+  },
+];
 vi.mock("@/server/db", () => ({
   db: {
     seenStation: {
       findMany: async () => {
         if (seen.fail) throw new Error("db down");
         return [{ slug: "radio-gone", name: "Radio Gone", lastSeason: "a26" }];
+      },
+    },
+    eibiCopy: { findUnique: async () => ({ trackedSince: new Date(Date.now() - 10 * DAY) }) },
+    eibiChange: {
+      findMany: async () => {
+        if (changes.fail) throw new Error("db down");
+        if (changes.hang) return new Promise(() => {});
+        return changeRows();
       },
     },
   },
@@ -87,6 +132,9 @@ afterEach(() => {
   cleanup();
   seen.fail = false;
   nextSeason.current = null;
+  changes.fail = false;
+  changes.hang = false;
+  extraRows.length = 0;
 });
 
 describe("/stations/[slug] (#129)", () => {
@@ -161,7 +209,13 @@ describe("next season's filed plans (#130)", () => {
     render(await StationPage(params("bbc")));
     const section = document.getElementById("station-next-season")!;
     const order = [...document.querySelectorAll("h2")].map((h) => h.textContent);
-    expect(order).toEqual(["When and where to tune", "Next season (filed plans)", "Where this comes from"]);
+    // BBC also has a recent schedule change (#127), listed after the plans.
+    expect(order).toEqual([
+      "When and where to tune",
+      "Next season (filed plans)",
+      "Recent changes",
+      "Where this comes from",
+    ]);
     expect(section.textContent).toMatch(/Filed plans, not the live schedule: .* summer 2027, which starts 28 March 2027\./);
     const rows = [...section.querySelectorAll("tbody tr")].map((tr) => tr.textContent);
     expect(rows[0]).toBe("9,410 kHz Filed times differ0500–0700 UTC (now 0600–0700 UTC)EnglishWoofferton");
@@ -225,5 +279,97 @@ describe("next season's filed plans (#130)", () => {
     expect(screen.getByRole("link", { name: "Filings not tied to a station" }).getAttribute("href")).toBe(
       "/stations/next-season",
     );
+  });
+});
+
+describe("schedule changes (#127)", () => {
+  // Value: protects=#127 owner: a live station's page and an off-air one each list their own recent changes, dated, linking to the full list; fails_when=the section is missing or shows another station's change; why_new=#127 station page section (live and off-air); seam=db and getSchedule mocked; no_claim=layout
+  it("shows a station's own recent changes on its page", async () => {
+    render(await StationPage(params("bbc")));
+    const section = screen.getByRole("region", { name: "Recent changes" });
+    expect(section.textContent).toContain("Moved from 9400 to 9410 kHz, 0600–0700 UTC");
+    expect(section.textContent).not.toContain("No longer in the schedule");
+    expect(screen.getByRole("link", { name: "All schedule changes" }).getAttribute("href")).toBe("/stations/changes");
+    cleanup();
+    render(await StationPage(params("radio-gone")));
+    expect(screen.getByRole("region", { name: "Recent changes" }).textContent).toContain(
+      "No longer in the schedule (was on 2 frequencies)",
+    );
+  });
+
+  // Value: protects=#127 owner (ship review): a station page never waits on a slow change-log read; past a short budget it renders the schedule without the section; fails_when=the page awaits the read directly and hangs up to the 8 s read timeout while the database is slow; why_new=#127 red-team finding (live pages now read the database); seam=db mocked with a read that never settles; no_claim=real database latency
+  it("renders a station page without the section when the log is slow", async () => {
+    changes.hang = true;
+    // A fresh server: nothing cached from earlier renders.
+    vi.resetModules();
+    const { default: StationPage } = await import("./page");
+    const started = Date.now();
+    render(await StationPage(params("bbc")));
+    expect(Date.now() - started).toBeLessThan(2_000); // gstack-timing-ok: the read never settles, so only the page's own budget can end the wait
+    expect(screen.getByRole("heading", { level: 1, name: "BBC" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Recent changes" })).toBeNull();
+  });
+
+  // Value: protects=#127 the change list shows each refresh newest first, each station linked to its page; when the log can't be read the list says so and station pages render without the section; fails_when=refreshes are out of order, a link is wrong, or a database outage errors a page; why_new=#127 /stations/changes page; seam=db and getSchedule mocked; no_claim=layout
+  it("lists the changes by refresh, and renders without them when the log can't be read", async () => {
+    vi.resetModules();
+    const { default: ScheduleChanges } = await import("../changes/page");
+    render(await ScheduleChanges());
+    const sections = screen.getAllByRole("region");
+    expect(sections).toHaveLength(2);
+    expect(sections[0]!.textContent).toContain("BBC");
+    expect(sections[1]!.textContent).toContain("Rádio Nacional Amazônia");
+    expect(screen.getByRole("link", { name: "BBC" }).getAttribute("href")).toBe("/stations/bbc");
+    expect(screen.getByRole("link", { name: "Radio Gone" }).getAttribute("href")).toBe("/stations/radio-gone");
+    expect(screen.getByText("New in the schedule, on 1 frequency")).toBeTruthy();
+    cleanup();
+
+    changes.fail = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // A fresh server: the log an earlier render loaded is held for an hour.
+      vi.resetModules();
+      const { default: ScheduleChanges } = await import("../changes/page");
+      const { default: StationPage } = await import("./page");
+      render(await ScheduleChanges());
+      expect(screen.getByText(/can.t be loaded right now/)).toBeTruthy();
+      cleanup();
+      render(await StationPage(params("bbc")));
+      expect(screen.getByRole("heading", { level: 1, name: "BBC" })).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Recent changes" })).toBeNull();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  // Value: protects=#127 a station's page lists at most 8 change lines, newest refresh first, and points to /stations/changes for the rest; fails_when=the MAX_LINES slice is dropped and a busy station's page floods with its changes, or older lines come first; why_new=the other page tests have one line per station; seam=db and getSchedule mocked; no_claim=layout
+  it("caps a station page's change lines at eight, newest first", async () => {
+    extraRows.push({
+      id: 10,
+      at: new Date(Date.now() - DAY / 2),
+      season: "b26",
+      refreshHash: "h3",
+      kind: "changed",
+      slug: "bbc",
+      name: "BBC",
+      detail: {
+        kind: "changed",
+        changes: Array.from({ length: 12 }, (_, i) => ({
+          kind: "added",
+          slot: { khz: 6000 + i * 100, start: 360, end: "420", days: "", lang: "E", target: "Eu", mode: "AM" },
+        })),
+      },
+    });
+    // A fresh server: the log an earlier render loaded is held for an hour.
+    vi.resetModules();
+    const { default: StationPage } = await import("./page");
+    render(await StationPage(params("bbc")));
+    const section = screen.getByRole("region", { name: "Recent changes" });
+    const items = section.querySelectorAll("ul.schedule-changes > li");
+    expect(items).toHaveLength(8);
+    expect(items[0]!.textContent).toContain("Added 6000 kHz, 0600–0700 UTC");
+    expect(items[7]!.textContent).toContain("Added 6700 kHz, 0600–0700 UTC");
+    expect(section.textContent).not.toContain("Moved from 9400 to 9410 kHz");
+    expect(screen.getByRole("link", { name: "All schedule changes" }).getAttribute("href")).toBe("/stations/changes");
   });
 });

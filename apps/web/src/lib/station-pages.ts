@@ -250,9 +250,11 @@ export function datesText(row: { from?: string; to?: string }): string {
   return "";
 }
 
+/** UTC minutes from midnight as EiBi writes them: 360 is "0600". */
+export const hhmm = (m: number) => `${pad(Math.floor(m / 60))}${pad(m % 60)}`;
+
 /** A row's UTC window: "0600–0700 UTC". */
 export function utcWindow(row: Pick<StationRow, "start" | "end">): string {
-  const hhmm = (m: number) => `${pad(Math.floor(m / 60))}${pad(m % 60)}`;
   return `${hhmm(row.start)}–${hhmm(row.end)} UTC`;
 }
 

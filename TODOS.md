@@ -564,6 +564,18 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Priority:** P3
 **Depends on:** #175 and #176 shipping first
 
+### EiBi change log: harden the stored copy's version and widen what it notices (#127 follow-up)
+
+**What:** (1) Make a copy of an older format never overwrite a newer one: store `COPY_VERSION` (`apps/web/src/lib/eibi-changes.ts`) beside the copy and have `recordScheduleChanges` skip, not replace, a copy whose version is higher than its own, so old and new servers overlapping during a deploy can't swap the copy back and forth. Bump `COPY_VERSION` whenever `toCopy`, `stationSlug`, `groupName` or `groupStations` would build a different copy from the same file. (2) Hold a refresh that rewrites more than a fifth of all broadcasts in place (retimed, moved or edited), not only one that drops them, so a mangled file (every start time shifted by a format or parser change) isn't published as thousands of changes. (3) Mention an analog/DRM switch on a broadcast that also moved frequency or time ("Moved from 9500 kHz AM to 9510 kHz DRM"); today only a switch on the same frequency and time reads "AM → DRM".
+
+**Why:** #127 ship review (owner: ship with notes and this one TODO). A deploy that changes how stations are grouped or slugged, a mangled EiBi file, or a combined DRM move would otherwise show the public change log changes EiBi never made, or understate one it did.
+
+**Context:** `apps/web/src/lib/eibi-changes.ts` (`COPY_VERSION`, `toCopy`, `looksTruncated`, `slotChanges`, `slotChangeText`), `apps/web/src/server/eibi-changes.ts` (`recordScheduleChanges`, `parseCopy` path). The rest of the #127 review notes are in the PR body.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ## Completed
 
 ### /owners: tell receiver owners that /held shows where Skywave plays (#155 follow-up)

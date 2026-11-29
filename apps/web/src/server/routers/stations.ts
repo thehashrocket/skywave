@@ -195,12 +195,26 @@ export function scheduleSource({
 /**
  * The one cached schedule for this server: `stations.schedule` serves it,
  * `reports.submit` checks against it, and each live fetch's stations are
- * noted for the station pages (#129).
+ * noted for the station pages (#129) and compared with the last copy for the
+ * change log (#127). Each write is on its own: one failing doesn't skip the other.
+ * Only production writes the change log (owner, #127 ship review): previews
+ * share its database, and a branch that builds the copy differently would
+ * write changes EiBi never made into the public log.
  */
 export const getSchedule = scheduleSource({
   onFresh: async (schedule, nowMs) => {
-    const [{ recordSeenStations }, { db }] = await Promise.all([import("../station-pages"), import("../db")]);
-    await recordSeenStations(db, schedule, nowMs);
+    const [{ recordSeenStations }, { recordScheduleChanges }, { db }] = await Promise.all([
+      import("../station-pages"),
+      import("../eibi-changes"),
+      import("../db"),
+    ]);
+    await Promise.all([
+      recordSeenStations(db, schedule, nowMs).catch((error: unknown) => console.warn("stations.seen: not recorded:", error)),
+      process.env.VERCEL_ENV === "production" &&
+        recordScheduleChanges(db, schedule, nowMs).catch((error: unknown) =>
+          console.warn("stations.changes: not recorded:", error),
+        ),
+    ]);
   },
 });
 

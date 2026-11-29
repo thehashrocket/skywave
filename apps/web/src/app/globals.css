@@ -3218,6 +3218,21 @@ body:has(> .analytics-consent) {
   color: var(--muted);
 }
 
+/* EiBi schedule changes (#127): a station's lines under its name. */
+.schedule-changes {
+  padding-left: 0;
+  list-style: none;
+}
+
+.schedule-changes > li {
+  margin: 6px 0;
+}
+
+.schedule-changes ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}
+
 /* Broadcaster pages (#129): the schedule table, wide enough to scroll on a phone. */
 .station-schedule-wrap {
   overflow-x: auto;
