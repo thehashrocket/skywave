@@ -63,7 +63,7 @@ const DAY = 86_400_000;
 const SWITCH = seasonStartMs("a27");
 const IN_WINDOW = SWITCH - 10 * DAY;
 
-function setup({ responses = [] as (() => Response)[], season = "b26" } = {}) {
+function setup({ responses = [] as (() => Response)[], season = "b26", bundled = false } = {}) {
   let t = IN_WINDOW;
   const tasks: Promise<unknown>[] = [];
   const fetchImpl = vi.fn(async () => (responses.shift() ?? (() => new Response(new Uint8Array(zip))))());
@@ -71,7 +71,7 @@ function setup({ responses = [] as (() => Response)[], season = "b26" } = {}) {
     fetchImpl: fetchImpl as unknown as typeof fetch,
     now: () => t,
     defer: (task) => tasks.push(task),
-    schedule: async () => ({ season, listed }),
+    schedule: async () => ({ season, listed, bundled }),
     sites: () => sites,
   });
   return {
@@ -238,6 +238,14 @@ describe("nextSeasonSource (#130)", () => {
   // Value: protects=#130 when the server's EiBi copy isn't this season's (a stale bundled copy), no plans are shown, since nothing could tie and every filing would read as unmatched; fails_when=a stale schedule makes every station look like it's dropping out; why_new=#130; seam=schedule injected; no_claim=none
   it("shows nothing against another season's schedule", async () => {
     const s = setup({ season: "a26" });
+    await s.get();
+    await s.settle();
+    expect(await s.get()).toBeNull();
+  });
+
+  // Value: protects=#130 final review (Codex): no plans are shown against the EiBi copy bundled with the app (a fresh server's first request, or eibispace.de down), which can be weeks old, so stale slots never produce change tags; fails_when=an EiBi outage publishes changes measured against an old schedule; why_new=only the season was checked; seam=schedule injected; no_claim=how old the bundled copy is
+  it("shows nothing against the bundled schedule", async () => {
+    const s = setup({ bundled: true });
     await s.get();
     await s.settle();
     expect(await s.get()).toBeNull();

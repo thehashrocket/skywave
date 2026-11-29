@@ -34,7 +34,7 @@ type Options = {
   now?: () => number;
   /** Keeps the background fetch running after the response is sent. */
   defer?: (task: Promise<unknown>) => void;
-  schedule?: () => Promise<Pick<ListedSchedule, "season" | "listed">>;
+  schedule?: () => Promise<Pick<ListedSchedule, "season" | "listed"> & Partial<Pick<ListedSchedule, "bundled">>>;
   sites?: () => SiteTable;
 };
 
@@ -155,8 +155,9 @@ export function nextSeasonSource({
     if (!copy || copy.data.season !== window.season) return null;
     try {
       const current = await schedule();
-      // A bundled copy from an older season would tie nothing and list everything unmatched.
-      if (current.season !== seasonFor(t)) return null;
+      // Only against the live schedule: the copy bundled with the app (a fresh server's
+      // first request, or eibispace.de down) can be weeks old, or another season's.
+      if (current.bundled || current.season !== seasonFor(t)) return null;
       const table = sites();
       if (memo?.held !== copy || memo.listed !== current.listed || memo.sites !== table) {
         const plans = matchNextSeason({
