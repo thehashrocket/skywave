@@ -218,7 +218,8 @@ model PriyomFeed {
 /// Every broadcaster a live refresh of EiBi's schedule has listed (#129), one
 /// row per station page slug (lib/station-pages.ts), so /stations/<slug> can
 /// say a station is off the air rather than 404 once it has been seen. Written
-/// after the response; never read by the schedule itself. #127 may build on it.
+/// after the response; never read by the schedule itself. The change log
+/// (#127) keeps its own copy in EibiCopy.
 model SeenStation {
   slug         String   @id
   /// The page's name when first seen.
@@ -232,4 +233,46 @@ model SeenStation {
   /// does, so this is not the latest sighting. Keeps an older fetch from
   /// moving the season back.
   lastSeasonAt DateTime
+}
+
+/// The last EiBi schedule a live refresh recorded (#127), compact
+/// (lib/eibi-changes.ts ScheduleCopy), for the next refresh on any server to
+/// compare with: each server's own copy dies with its instance. One row, id "eibi".
+model EibiCopy {
+  id           String   @id
+  season       String
+  /// sha256 of `copy`: read alone, so a refresh that changed nothing loads no
+  /// rows; and the compare-and-swap key, so one server records each change.
+  hash         String
+  /// When the first copy was recorded: the change log starts here.
+  trackedSince DateTime
+  /// When the copy was recorded (an older fetch never replaces it).
+  fetchedAt    DateTime
+  copy         Json
+  /// A refresh refused as a short file (lib/eibi-changes.ts looksTruncated):
+  /// its hash and when it was first refused. The same file still coming back
+  /// HOLD_MS later is taken as EiBi's real edit and recorded (owner, #127).
+  heldHash     String?
+  heldSince    DateTime?
+}
+
+/// One station's change in one refresh of EiBi's schedule, or the season
+/// switch (kind "season", no slug) (#127). Kept 30 days.
+model EibiChange {
+  id          Int      @id @default(autoincrement())
+  at          DateTime
+  season      String
+  /// The new copy's hash: ties together the rows of one refresh.
+  refreshHash String
+  /// "new" | "dropped" | "changed" | "season"
+  kind        String
+  /// The station page slug (lib/station-pages.ts); null for "season".
+  slug        String?
+  name        String?
+  /// The change itself, as lib/eibi-changes.ts types it for the kind.
+  detail      Json
+
+  @@index([at])
+  @@index([slug, at])
+  @@index([kind, at])
 }

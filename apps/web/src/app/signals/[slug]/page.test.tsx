@@ -112,10 +112,14 @@ describe("sitemap", () => {
     expect(urls.every((u) => u.startsWith("https://www.skywavehf.com/"))).toBe(true);
   });
 
-  // Value: protects=#129 the sitemap lists /stations and each of this season's broadcaster pages once, but no /stations URL for a catalog station (it redirects to its /signals page, already listed); fails_when=a broadcaster page is missing, a DRM variant gets its own URL, or a redirecting URL is listed; why_new=#129 sitemap; seam=getSchedule mocked; no_claim=the live schedule
+  // Value: protects=#129 the sitemap lists /stations, its change log (#127) and each of this season's broadcaster pages once, but no /stations URL for a catalog station (it redirects to its /signals page, already listed); fails_when=a broadcaster page is missing, a DRM variant gets its own URL, or a redirecting URL is listed; why_new=#129 sitemap, #127 change log page; seam=getSchedule mocked; no_claim=the live schedule
   it("lists the broadcaster pages, never one that redirects", async () => {
     vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "www.skywavehf.com");
     const urls = (await sitemap()).map((e) => e.url).filter((u) => u.includes("/stations"));
-    expect(urls).toEqual(["https://www.skywavehf.com/stations", "https://www.skywavehf.com/stations/bbc"]);
+    expect(urls).toEqual([
+      "https://www.skywavehf.com/stations",
+      "https://www.skywavehf.com/stations/changes",
+      "https://www.skywavehf.com/stations/bbc",
+    ]);
   });
 });

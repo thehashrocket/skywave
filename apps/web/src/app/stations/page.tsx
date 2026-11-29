@@ -60,7 +60,8 @@ export default async function StationsIndex() {
         <h1 className="owners-title">Shortwave broadcasters</h1>
         <p className="owners-lede">
           {entries.size} stations in EiBi&rsquo;s {seasonName(schedule.season)} schedule. Each page has the
-          station&rsquo;s frequencies and times, what&rsquo;s on now, and Listen.
+          station&rsquo;s frequencies and times, what&rsquo;s on now, and Listen.{" "}
+          <Link href="/stations/changes">What changed lately</Link>
         </p>
         <nav aria-label="Jump to letter" className="station-letters">
           {letters.map((l) => (

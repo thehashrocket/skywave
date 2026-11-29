@@ -2,6 +2,14 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.64.24.0] - 2026-11-28 ([#127](https://github.com/thehashrocket/skywave/issues/127))
+
+### Added
+- **You can see what changed in the shortwave schedule.** `/stations/changes` lists the last 30 days of changes in EiBi's schedule, newest first: stations that are new or no longer listed, broadcasts that moved to another frequency or time, and broadcasts whose days, language, target area or end time changed, including a switch between analog and digital (DRM). Each station links to its page. A new season (late March and late October) shows as one line with counts instead of thousands of changes.
+- **Each station's page shows its own recent changes.** A "Recent changes" section lists what changed for that station in the last 30 days, also on the page of a station that's no longer on the air. If the list can't be read quickly the page shows without it, so the schedule and Listen never wait.
+- **The list starts empty.** Skywave can only compare a schedule with one it saw before, so the first refresh after this release stores a starting copy, and changes appear once EiBi next edits its file, usually within a few days. Changes are recorded only by the live site, so a preview's change list stays empty.
+- **A short or broken download of the schedule isn't recorded as changes.** If one refresh loses more than a fifth of the stations or broadcasts, Skywave keeps the last good copy and waits; the same file still arriving 48 hours later is taken as EiBi's real edit.
+
 ## [0.64.23.0] - 2026-11-28 ([#129](https://github.com/thehashrocket/skywave/issues/129))
 
 ### Added
