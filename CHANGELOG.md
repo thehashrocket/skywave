@@ -2,6 +2,18 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.64.23.0] - 2026-11-28 ([#129](https://github.com/thehashrocket/skywave/issues/129))
+
+### Added
+- **Every broadcaster in the shortwave schedule has its own page.** `/stations/bbc`, `/stations/radio-new-zealand-pacific` and so on list the station's frequencies this season with their UTC times, days and date windows, languages and target areas. Once the page knows the time, it marks what's on the air now and adds each window in your own time zone. Each page has a title, description and share card for search engines and link previews, and all of them are in the sitemap.
+- **Listen on a station page opens Skywave tuned to that frequency, ready to pick a receiver.** The main page shows a "Pick best for 9,410 kHz" button that picks the best receiver for that frequency, even if you have one pinned. Nothing plays until you press it. If that try plays nothing, the button stays for another try; it goes once sound starts or you move the dial. Digital (DRM) broadcasts are listed but say they can't be heard here, since the receivers can't decode them.
+- **An A to Z list of every broadcaster this season at `/stations`.** A time-signal or numbers station that already has a `/signals` page links there instead of getting a second page.
+- **Find a station's rows and the station name under the frequency readout link to the station's page** (in a new tab).
+- **A station that drops out of the schedule says so instead of disappearing.** Skywave now remembers every station the schedule has listed, from this release on, so a station page that has been live and goes off the air reads "Not on the air this season" with the season it was last listed, rather than "not found". Stations that dropped out before this release still give "not found". Most of these pages will first appear at the season change in late March 2027.
+
+### Changed
+- **A Pick best started from a station page is recorded as its own kind of run** for the receiver-ranking research, so those answers can be told apart from searches and browsing. Answers saved from this release on carry the next version of Pick best's context; the research queries need that version added after deploy.
+
 ## [0.64.22.0] - 2026-11-28 ([#97](https://github.com/thehashrocket/skywave/issues/97))
 
 ### Added

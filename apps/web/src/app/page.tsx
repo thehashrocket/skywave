@@ -394,7 +394,11 @@ export default function ListenPage() {
   // object each press, so it's the newest message again; the text follows the
   // list as it loads or fails. `from` names the control to press again: after
   // the error link, Listen would redial the receiver that just failed.
-  const [pageMessage, setPageMessage] = useState<{ from: "listen" | "link" | "search" | "browse" | "clock" } | null>(null);
+  const [pageMessage, setPageMessage] = useState<{ from: "listen" | "link" | "search" | "browse" | "station" | "clock" } | null>(null);
+  // A broadcaster page's Listen (#129) opened this page with `pick=1`: the status row
+  // offers Pick best for that frequency, whatever is pinned, until something plays or
+  // the dial moves. A link can't start audio, so it's the listener's click.
+  const [linkPick, setLinkPick] = useState<{ khz: number } | null>(null);
   // Why the service refused the listener's own switch, while the old station plays on (#144).
   const [refusedNote, setRefusedNote] = useState<string | null>(null);
   // Where focus goes when the error link starts a run and goes away.
@@ -468,6 +472,7 @@ export default function ListenPage() {
     setFreqKhz(startKhz);
     setMode(shared?.mode ?? linkCh?.mode ?? stationCh?.mode ?? t.mode);
     if (station) setScrollToSignals(true);
+    if (shared?.pick) setLinkPick({ khz: startKhz });
     // Header Listen ranks by the station's path only when the dial is on a frequency of
     // it: a catalog channel, its channel now, or (for a numbers station, whose
     // frequencies come from Priyom's schedule) the one the link gives. A station off the
@@ -769,6 +774,8 @@ export default function ListenPage() {
     listenedKhz?: number;
   } | null>(null);
   if (signalPick && !signalPick.khzs.some((k) => onKhz(freqKhz, k))) setSignalPick(null);
+  // The station-page offer stays until sound plays (owner, #129 ship review): a run that fails before any audio leaves it for another try.
+  if (linkPick && (playingAudio || !onKhz(freqKhz, linkPick.khz))) setLinkPick(null);
   // A shared link naming a station brings the page to the panel once, after the first render.
   const [scrollToSignals, setScrollToSignals] = useState(false);
   useEffect(() => {
@@ -804,7 +811,7 @@ export default function ListenPage() {
    * covers the frequency.
    */
   const startPickBest = useCallback(
-    (from: "listen" | "link" | "search" | "browse"): boolean => {
+    (from: "listen" | "link" | "search" | "browse" | "station"): boolean => {
       acted.current++;
       if (receivers) {
         const khz = latest.current.freqKhz;
@@ -816,6 +823,24 @@ export default function ListenPage() {
       return false;
     },
     [receivers, pickFrom],
+  );
+  /**
+   * Pick best for a frequency named elsewhere (a Find a station note, a station
+   * page's link), not wherever the dial has settled since (a refused retune
+   * moves it back): set before the run starts, as beacon Listen does, since its
+   * tunes read the dial from here.
+   */
+  const pickBestAt = useCallback(
+    (khz: number, m: Mode, from: "search" | "browse" | "station") => {
+      const k = clampKhz(khz);
+      latest.current = { freqKhz: k, mode: m };
+      setFreqKhz(k);
+      setMode(m);
+      // Nothing to try (no list, or nothing covers it): whatever plays is asked for
+      // the frequency instead, so the dial settles on what really plays, as beacon Listen does.
+      if (!startPickBest(from)) sendRetune({ freqKhz: k, mode: m });
+    },
+    [startPickBest, sendRetune],
   );
   // Beacon mode as last set; the strip can report it open again while open, which isn't a change.
   const beaconOn = useRef(false);
@@ -1304,7 +1329,7 @@ export default function ListenPage() {
           : `The receiver list is still loading. Press ${
               pageMessage.from === "link"
                 ? "Pick best receiver"
-                : pageMessage.from === "search" || pageMessage.from === "browse"
+                : pageMessage.from === "search" || pageMessage.from === "browse" || pageMessage.from === "station"
                   ? `Pick best for ${freqKhz.toLocaleString("en-US", { maximumFractionDigits: 2 })} kHz`
                   : "Listen"
             } again in a moment.`),
@@ -1959,6 +1984,19 @@ export default function ListenPage() {
             Tap to resume audio
           </button>
         )}
+        {/* A station page's Listen (#129): its frequency, ready for the click that picks a receiver. */}
+        {linkPick && !starting && !live && pickBest.settled && (
+          <button
+            type="button"
+            className="link-button status-pick"
+            onClick={(e) => {
+              if (e.detail > 1) return;
+              pickBestAt(linkPick.khz, mode, "station");
+            }}
+          >
+            Pick best for {linkPick.khz.toLocaleString("en-US", { maximumFractionDigits: 2 })} kHz
+          </button>
+        )}
         {/* Only once nothing else is handling the error: not during a run, nor its watch for a late refusal. */}
         {/* Only a receiver's own (coded) error: the service rejecting a tune, a down service or blocked audio isn't the receiver's fault. */}
         {/* Skywave being full (skywave_full) is coded but not the receiver's: every other receiver would be refused too (#146). */}
@@ -2083,18 +2121,7 @@ export default function ListenPage() {
         idle={!busy}
         reaches={status.state === "listening" && playingListed ? (khz) => covers(playingListed, khz) : undefined}
         onTune={(khz, m) => changeFreq(clampKhz(khz), m)}
-        onPickBest={(khz, m, from) => {
-          // Pick best for the row the note is about, not wherever the dial has
-          // settled since (a refused retune moves it back): set before the run
-          // starts, as beacon Listen does, since its tunes read the dial from here.
-          const k = clampKhz(khz);
-          latest.current = { freqKhz: k, mode: m };
-          setFreqKhz(k);
-          setMode(m);
-          // Nothing to try (no list, or nothing covers it): whatever plays is asked for
-          // the frequency instead, so the dial settles on what really plays, as beacon Listen does.
-          if (!startPickBest(from)) sendRetune({ freqKhz: k, mode: m });
-        }}
+        onPickBest={pickBestAt}
         receiverPlace={receiverPlace}
         onAreaRegion={setFinderRegion}
       />

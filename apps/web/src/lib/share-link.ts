@@ -8,6 +8,8 @@ import { findStation } from "@/lib/signal-stations";
  * receiver. Without rx, Listen picks the best receiver for the frequency.
  * `&sig=<slug>` names a signal station (#100): the page shows it in the
  * Signal stations panel, and Listen ranks receivers by its path.
+ * `&pick=1` (with `f`) offers Pick best for the frequency, whatever receiver
+ * is pinned: a station page's Listen (#129).
  * A link never starts audio: browsers only allow that after a click.
  */
 export type SharedTuning = {
@@ -16,6 +18,8 @@ export type SharedTuning = {
   receiver?: { host: string; port: number; secure: boolean };
   /** A signal station's slug, only when it's in the catalog. */
   signal?: string;
+  /** Offer Pick best for the linked frequency (#129); only with a frequency. */
+  pick?: true;
 };
 
 // Longer than any DNS name: refused rather than shown or dialed.
@@ -53,6 +57,7 @@ export function parseShareLink(search: string): SharedTuning | null {
   }
   const sig = q.get("sig")?.trim().toLowerCase();
   if (sig && findStation(sig)) out.signal = sig;
+  if (q.get("pick") === "1" && out.freqKhz !== undefined) out.pick = true;
   return out.freqKhz === undefined && out.mode === undefined && !out.receiver && !out.signal ? null : out;
 }
 
@@ -64,6 +69,7 @@ export function buildShareLink(
     mode: Mode;
     receiver?: { host: string; port: number; secure: boolean } | null;
     signal?: string | null;
+    pick?: boolean;
   },
 ): string {
   const q = new URLSearchParams();
@@ -74,5 +80,6 @@ export function buildShareLink(
     if (t.receiver.secure) q.set("tls", "1");
   }
   if (t.signal) q.set("sig", t.signal);
+  if (t.pick) q.set("pick", "1");
   return `${base}?${q.toString()}`;
 }

@@ -310,10 +310,11 @@ describe("EiBi schedule", () => {
     expect(languageNames("-TS")).toBe("Time signal");
     expect(languageNames("ZZZ")).toBe("");
     expect(stationLine([])).toBeNull();
-    expect(stationLine([b({ lang: "ZZZ" })])).toEqual({ text: "Radio X", all: "Radio X" });
+    expect(stationLine([b({ lang: "ZZZ" })])).toEqual({ text: "Radio X", all: "Radio X", station: "Radio X" });
     expect(stationLine([b({}), b({ station: "Radio Y", lang: "M" })])).toEqual({
       text: "Radio X · English +1 more",
       all: "Radio X · English\nRadio Y · Mandarin",
+      station: "Radio X",
     });
   });
 

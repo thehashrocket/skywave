@@ -8,7 +8,7 @@ import { receiverKey, type Receiver } from "./kiwi-list";
  */
 
 /** Which button started the run. "better" lists the offered receiver first by hand, not by rank. */
-export const PICK_SOURCES = ["beacon", "listen", "link", "drawer", "better", "search", "ghostnet", "browse", "signal"] as const;
+export const PICK_SOURCES = ["beacon", "listen", "link", "drawer", "better", "search", "ghostnet", "browse", "signal", "station"] as const;
 export type PickSource = (typeof PICK_SOURCES)[number];
 
 /**
@@ -53,10 +53,14 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * holds (GET /held, #155) after the others, so the order it walks can differ
  * from `ranked`, whose positions rankPos still counts; the context doesn't
  * say which were held. Otherwise the pick rules are those of 6: group 6 to 11.
- * The server still accepts 2 to 10 from tabs opened before those deploys.
+ * 12: a run can start from a broadcaster page's Listen (source "station",
+ * #129): the page opens tuned with `pick=1`, and its Pick best button starts
+ * the run, ranked by frequency as "search" is; the pick rules are again those
+ * of 6, so group 6 to 12.
+ * The server still accepts 2 to 11 from tabs opened before those deploys.
  * Raise it whenever what the page records, or when it records it, changes.
  */
-export const PICK_CONTEXT_VERSION = 11;
+export const PICK_CONTEXT_VERSION = 12;
 
 /** How many of the ranked list's receivers a report keeps, best first. */
 export const MAX_CANDIDATES = 10;

@@ -47,3 +47,26 @@ describe("signals/[slug]/opengraph-image.tsx", () => {
     }
   });
 });
+
+describe("stations/[slug]/opengraph-image.tsx", () => {
+  // Value: protects=#129 a broadcaster this season lists gets a 1200x630 PNG share card, and a slug it doesn't list (never seen, or off the air) is a 404, not an image; fails_when=the card throws, the size drifts, or any slug renders a card; why_new=#129 broadcaster card; seam=getSchedule and db mocked; no_claim=how each site crops it
+  it("builds a card for a listed broadcaster and 404s the rest", async () => {
+    vi.doMock("@/server/routers/stations", () => ({
+      getSchedule: async () => ({
+        season: "b26",
+        bundled: false,
+        targetNames: {},
+        broadcasts: [{ khz: 9410, start: 360, end: 420, days: "", station: "BBC", lang: "E", target: "Eu" }],
+      }),
+    }));
+    vi.doMock("@/server/db", () => ({
+      db: { seenStation: { findMany: async () => [{ slug: "radio-gone", name: "Radio Gone", lastSeason: "a26" }] } },
+    }));
+    const og = await import("./stations/[slug]/opengraph-image");
+    expect(og.size).toEqual({ width: 1200, height: 630 });
+    const res = await og.default({ params: Promise.resolve({ slug: "bbc" }) });
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+    expect((await og.default({ params: Promise.resolve({ slug: "radio-gone" }) })).status).toBe(404);
+  });
+});

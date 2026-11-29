@@ -60,7 +60,7 @@ model ReceptionReport {
   /// the server's clock (version 5: good to about 2 s; version 6: to the
   /// measurement's error, under 1.5 s on an ordinary visit).
   pickedAtMs   BigInt?
-  /// "beacon" | "listen" | "link" | "drawer" | "better" | "search" | "ghostnet" | "browse" | "signal"; text, like txKind.
+  /// "beacon" | "listen" | "link" | "drawer" | "better" | "search" | "ghostnet" | "browse" | "signal" | "station"; text, like txKind.
   pickSource   String?
   /// Place in the ranked list the run was given, from 0.
   rankPos      Int?
@@ -213,4 +213,23 @@ model PriyomFeed {
   /// The catalog stations' transmissions from that fetch (PriyomTx[], as
   /// lib/priyom-schedule.ts parses them), for the next fetch to compare with.
   transmissions Json
+}
+
+/// Every broadcaster a live refresh of EiBi's schedule has listed (#129), one
+/// row per station page slug (lib/station-pages.ts), so /stations/<slug> can
+/// say a station is off the air rather than 404 once it has been seen. Written
+/// after the response; never read by the schedule itself. #127 may build on it.
+model SeenStation {
+  slug         String   @id
+  /// The page's name when first seen.
+  name         String
+  /// EiBi seasons ("b26") it was first and last listed in.
+  firstSeason  String
+  /// When it was first seen at all.
+  firstSeenAt  DateTime
+  lastSeason   String
+  /// When it was first seen in lastSeason: a row changes only when its season
+  /// does, so this is not the latest sighting. Keeps an older fetch from
+  /// moving the season back.
+  lastSeasonAt DateTime
 }

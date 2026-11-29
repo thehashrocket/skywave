@@ -61,6 +61,18 @@ describe("signal station links (#100)", () => {
     expect(parseShareLink("?f=4625&sig=%3Cscript%3E")).toEqual({ freqKhz: 4625 });
   });
 
+  // Value: protects=#129 pick=1 (a station page's Listen) reads only as exactly "1" and only with a frequency to pick for, and a built link carries it back; fails_when=pick=0 or a bare pick offers Pick best, or Listen links lose it; why_new=#129 Listen links; seam=none; no_claim=none
+  it("reads and writes pick=1 only with a frequency", () => {
+    expect(parseShareLink("?f=9410&m=am&pick=1")).toEqual({ freqKhz: 9410, mode: "am", pick: true });
+    expect(parseShareLink("?f=9410&pick=0")).toEqual({ freqKhz: 9410 });
+    expect(parseShareLink("?f=9410&pick=yes")).toEqual({ freqKhz: 9410 });
+    expect(parseShareLink("?m=am&pick=1")).toEqual({ mode: "am" });
+    expect(parseShareLink("?pick=1")).toBeNull();
+    const url = buildShareLink("/", { freqKhz: 9410, mode: "am", pick: true });
+    expect(url).toBe("/?f=9410&m=am&pick=1");
+    expect(parseShareLink(url.slice(1))).toEqual({ freqKhz: 9410, mode: "am", pick: true });
+  });
+
   // Value: protects=a link built with a station carries sig and reads back the same; fails_when=Copy link drops the station; why_new=#100 share links; seam=none; no_claim=none
   it("round-trips sig", () => {
     const url = buildShareLink("https://skywave.example/", { freqKhz: 4625, mode: "usb", signal: "uvb-76" });

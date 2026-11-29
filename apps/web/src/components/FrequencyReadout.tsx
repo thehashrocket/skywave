@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { StationLine } from "@/lib/eibi";
 import { DIAL_MAX_KHZ, formatKhz, inTuneRange, stepKhz, TUNE_MIN_KHZ } from "@/lib/radio-types";
+import { stationPageHref } from "@/lib/station-pages";
 
 const RANGE_HINT = `Enter ${TUNE_MIN_KHZ.toLocaleString("en-US")} to ${DIAL_MAX_KHZ.toLocaleString("en-US")} kHz`;
 
@@ -246,7 +247,18 @@ export function FrequencyReadout({
         </p>
         {stationShown && (
           <p id="freq-station" className="readout-station">
-            <span className="readout-station-name">{listings[0]}</span>
+            <span className="readout-station-name">
+              {/* The listing links to its station's page (#129), in a new tab so listening goes on. */}
+              <a
+                className="readout-station-link"
+                href={stationPageHref(station.station)}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`${station.station}: station page (opens in a new tab)`}
+              >
+                {listings[0]}
+              </a>
+            </span>
             {listings.length > 1 && (
               <>
                 {" "}

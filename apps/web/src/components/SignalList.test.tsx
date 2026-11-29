@@ -199,11 +199,12 @@ describe("SignalList", () => {
       {
         stationAt: (khz) =>
           khz === 9_580
-            ? { text: "KBS World Radio · English", all: "KBS World Radio · English" }
+            ? { text: "KBS World Radio · English", all: "KBS World Radio · English", station: "KBS World Radio" }
             : khz === 6_070
               ? {
                   text: "CFRX · English +2 more",
                   all: "CFRX · English\nChina Radio Int. · Russian\nChannel 292 · German",
+                  station: "CFRX",
                 }
               : null,
       },

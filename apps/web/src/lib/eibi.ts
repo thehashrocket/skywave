@@ -384,8 +384,11 @@ export function shortLabel(broadcasts: readonly Broadcast[]): string | null {
   return broadcasts.length > 1 ? `${name} +${broadcasts.length - 1}` : name;
 }
 
-/** What's scheduled on a frequency, as a line of text and, for a tooltip, every broadcast. */
-export type StationLine = { text: string; all: string };
+/**
+ * What's scheduled on a frequency, as a line of text and, for a tooltip, every
+ * broadcast; `station` is the first one's name, for a link to its page (#129).
+ */
+export type StationLine = { text: string; all: string; station: string };
 
 /**
  * A line for what's scheduled on a frequency: the first broadcast, and how
@@ -398,6 +401,7 @@ export function stationLine(broadcasts: readonly Broadcast[]): StationLine | nul
   return {
     text: more > 0 ? `${describe(first)} +${more} more` : describe(first),
     all: broadcasts.map(describe).join("\n"),
+    station: first.station,
   };
 }
 

@@ -108,6 +108,71 @@ describe("scheduleSource", () => {
   });
 });
 
+describe("scheduleSource onFresh (#129)", () => {
+  function withHook(onFresh: (s: { season: string }, nowMs: number) => Promise<void>, fail = false) {
+    let clock = Date.parse("2026-11-10T12:00:00Z");
+    const fetchImpl = vi.fn(async () => (fail ? new Response("", { status: 503 }) : new Response(file("Fetched"))));
+    const tasks: Promise<unknown>[] = [];
+    const get = scheduleSource({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      now: () => clock,
+      defer: (t) => void tasks.push(t),
+      bundled: { season: "b26", csv: file("Bundled") },
+      onFresh,
+    });
+    return { get, tasks, advance: (ms: number) => (clock += ms) };
+  }
+
+  // Value: protects=#129 each live fetch is handed to onFresh exactly once, after the response (through defer), with its season, and a cached answer doesn't hand it over again; fails_when=the seen list is written on every page load, never, or before the response; why_new=#129 seen stations; seam=fetch, defer; no_claim=the database write
+  it("hands each live fetch over once, after the response", async () => {
+    const onFresh = vi.fn(async (_s: { season: string }, _nowMs: number) => {});
+    const { get, tasks, advance } = withHook(onFresh);
+    await get();
+    await get();
+    expect(tasks).toHaveLength(1);
+    await Promise.all(tasks);
+    expect(onFresh).toHaveBeenCalledTimes(1);
+    expect(onFresh.mock.calls[0]![0]).toMatchObject({ season: "b26" });
+    // A day later, the background refresh is a new fetch: handed over once more.
+    advance(25 * HOUR);
+    await get();
+    await Promise.all(tasks);
+    await settled();
+    expect(onFresh).toHaveBeenCalledTimes(2);
+  });
+
+  // Value: protects=#129 a failing or hanging seen-list write never fails, slows or blocks the schedule: get() answers, the failure is logged once; fails_when=a database outage breaks Find a station or the readout's names; why_new=#129 owner: must not slow or break the schedule path; seam=fetch, defer; no_claim=none
+  it("serves the schedule when onFresh fails or hangs", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const failing = withHook(async () => {
+        throw new Error("db down");
+      });
+      expect((await failing.get()).broadcasts[0]!.station).toBe("Fetched");
+      await Promise.all(failing.tasks);
+      expect(warn).toHaveBeenCalledWith("stations.seen: not recorded:", expect.any(Error));
+      const hanging = withHook(() => new Promise(() => {}));
+      expect((await hanging.get()).broadcasts[0]!.station).toBe("Fetched");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  // Value: protects=#129 the bundled copy (possibly an old season) is never recorded as seen; fails_when=a server that can't reach eibispace.de marks last season's stations as seen now; why_new=#129 seen stations; seam=fetch; no_claim=none
+  it("never hands over the bundled copy", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const onFresh = vi.fn(async () => {});
+      const { get, tasks } = withHook(onFresh, true);
+      expect((await get()).bundled).toBe(true);
+      await Promise.all(tasks);
+      expect(onFresh).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 describe("stations.schedule for the page (#72)", () => {
   // Value: protects=the page gets plain broadcasts with no country, site or listed rows, plus only the target names (station search), while the server keeps the sites; fails_when=site data leaks into the page payload or the server loses it; why_new=#72 D7/D13; station search re-check D5 added targetNames; seam=fetch; no_claim=compressed transfer size
   it("keeps sites on the server", async () => {
