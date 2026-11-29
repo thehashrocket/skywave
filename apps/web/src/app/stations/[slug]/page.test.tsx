@@ -31,7 +31,7 @@ const schedule = {
 };
 vi.mock("@/server/routers/stations", () => ({ getSchedule: async () => schedule }));
 const seen = { fail: false };
-const changes = { fail: false };
+const changes = { fail: false, hang: false };
 const DAY = 24 * 60 * 60_000;
 const changeRows = () => [
   {
@@ -77,6 +77,7 @@ vi.mock("@/server/db", () => ({
     eibiChange: {
       findMany: async () => {
         if (changes.fail) throw new Error("db down");
+        if (changes.hang) return new Promise(() => {});
         return changeRows();
       },
     },
@@ -91,6 +92,7 @@ afterEach(() => {
   cleanup();
   seen.fail = false;
   changes.fail = false;
+  changes.hang = false;
 });
 
 describe("/stations/[slug] (#129)", () => {
@@ -171,6 +173,19 @@ describe("schedule changes (#127)", () => {
     expect(screen.getByRole("region", { name: "Recent changes" }).textContent).toContain(
       "No longer in the schedule (was on 2 frequencies)",
     );
+  });
+
+  // Value: protects=#127 owner (ship review): a station page never waits on a slow change-log read; past a short budget it renders the schedule without the section; fails_when=the page awaits the read directly and hangs up to the 8 s read timeout while the database is slow; why_new=#127 red-team finding (live pages now read the database); seam=db mocked with a read that never settles; no_claim=real database latency
+  it("renders a station page without the section when the log is slow", async () => {
+    changes.hang = true;
+    // A fresh server: nothing cached from earlier renders.
+    vi.resetModules();
+    const { default: StationPage } = await import("./page");
+    const started = Date.now();
+    render(await StationPage(params("bbc")));
+    expect(Date.now() - started).toBeLessThan(2_000); // gstack-timing-ok: the read never settles, so only the page's own budget can end the wait
+    expect(screen.getByRole("heading", { level: 1, name: "BBC" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Recent changes" })).toBeNull();
   });
 
   // Value: protects=#127 the change list shows each refresh newest first, each station linked to its page; when the log can't be read the list says so and station pages render without the section; fails_when=refreshes are out of order, a link is wrong, or a database outage errors a page; why_new=#127 /stations/changes page; seam=db and getSchedule mocked; no_claim=layout

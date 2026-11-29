@@ -189,6 +189,23 @@ export const recentChanges = cache(
     }),
 );
 
+/** How long a station page waits for the log before rendering without it. */
+const STATION_PAGE_BUDGET_MS = 300;
+
+/**
+ * The log for a station page, or null when it isn't in hand within
+ * `budgetMs` (owner, #127 ship review): the schedule and Listen never wait on
+ * a slow database. The read carries on and fills the hourly cache for later
+ * requests.
+ */
+export async function changesWithin(budgetMs = STATION_PAGE_BUDGET_MS): Promise<ChangeSet | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), budgetMs);
+  });
+  return Promise.race([recentChanges(), late]).finally(() => clearTimeout(timer));
+}
+
 /** A station's own changes, newest first, at most `limit` entries. */
 export function changesFor(set: ChangeSet, slug: string, limit = 5): (ChangeEntry & StationChange)[] {
   return set.entries.filter((e): e is ChangeEntry & StationChange => e.kind !== "season" && e.slug === slug).slice(0, limit);

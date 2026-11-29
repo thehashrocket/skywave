@@ -5,7 +5,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { StationSchedule } from "@/components/StationSchedule";
 import { changeDate, stationChangeLines } from "@/lib/eibi-changes";
 import { offAirText, stationDescription, stationLede } from "@/lib/station-pages";
-import { changesFor, recentChanges } from "@/server/eibi-changes";
+import { changesFor, changesWithin } from "@/server/eibi-changes";
 import { stationPage } from "@/server/station-pages";
 
 /** The most change lines a station's page lists; the rest are on /stations/changes. */
@@ -42,7 +42,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  * /signals; a station EiBi listed before but not now says so instead of a
  * 404. In the /signals pages' frame (#103). Both kinds list the station's
  * changes in the last 30 days (#127), or nothing when there are none or the
- * log can't be read.
+ * log can't be read within a moment (changesWithin).
  */
 export default async function StationPage({ params }: Params) {
   const slug = (await params).slug;
@@ -50,7 +50,7 @@ export default async function StationPage({ params }: Params) {
   if (page.kind === "catalog") permanentRedirect(`/signals/${page.slug}`);
   if (page.kind === "missing") notFound();
   const name = page.kind === "live" ? page.group.name : page.name;
-  const changes = await recentChanges();
+  const changes = await changesWithin();
   const lines = (changes ? changesFor(changes, slug) : [])
     .flatMap((c) => stationChangeLines(c).map((text, i) => ({ key: `${c.at}-${c.refreshHash}-${i}`, date: changeDate(c.at), text })))
     .slice(0, MAX_LINES);
