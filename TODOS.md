@@ -137,6 +137,26 @@
 
 ## Web app
 
+### Flaky test: station changes page sometimes sees a third refresh section
+
+**What:** `apps/web/src/app/stations/[slug]/page.test.tsx:347`, "schedule changes (#127) > lists the changes by refresh, and renders without them when the log can't be read", failed once on branch `worktree-issue_200` (2026-11-29):
+
+```
+AssertionError: expected [ <section …(1)>…(2)</section>, …(2) ] to have a length of 2 but got 3
+ ❯ src/app/stations/[slug]/page.test.tsx:347:22
+    expect(sections).toHaveLength(2);
+```
+
+It failed 1 of 4 full `pnpm test:web` runs, the one that ran while the radio suite was also running. It passed 3 of 3 runs of the file alone and 2 of 2 later full runs. Suspected cause, not proven: the test before it (around line 334) leaves a read that never settles on purpose, and a late render from it may leave a third `region` in the DOM.
+
+**Why:** An intermittent red web lane fails CI or /ship on PRs that never touched the web app.
+
+**Context:** Look at whether the line-334 test's pending read or a late render survives `cleanup()` and `vi.resetModules()`. Check by running the file under load (`--sequence.shuffle`, or alongside `pnpm test:radio`).
+
+**Effort:** S
+**Priority:** P0
+**Depends on:** None
+
 ### Next-season preview: confirm HFCC's A27 zip address (#130 follow-up)
 
 **What:** When HFCC opens its A27 data page (`https://new.hfcc.org/data/a27/index.phtml`, likely early December 2026, as A26's opened on 8 Dec 2025), check the zip's real name against `hfccZipUrl` in `apps/web/src/lib/hfcc.ts` (`https://new.hfcc.org/data/a27/a27allx2.zip`) and that it holds `A27all00.TXT`, `site.txt`, `broadcas.txt` and `language.txt`. After the window opens on 28 February 2027, look for `stations.nextSeason: no a27 zip at` warnings in the Vercel logs, and open a few station pages (BBC's, VOA's) several times to see how often the section shows. Each server keeps its own copy and waits at most 3 s for HFCC when it has none (owner, #130), so a cold server behind a slow HFCC renders without it; the readout's "Next season" link, served by a warm server, can then land on a page with no section (#130 review, accepted). If either happens often, move the plans to a store all servers share (runtime cache or database).
