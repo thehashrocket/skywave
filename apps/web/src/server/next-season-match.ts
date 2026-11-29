@@ -249,6 +249,7 @@ export function matchNextSeason({
       sites: [hfcc.sites.get(h.loc)?.name ?? h.loc],
       drm: h.drm,
       broadcaster: hfcc.broadcasters.get(h.brc) ?? h.brc,
+      brc: h.brc,
     };
     filedDays.set(entry, hfccWeekdays(h.days));
     return entry;
@@ -257,7 +258,8 @@ export function matchNextSeason({
     const out = new Map<string, FiledEntry>();
     for (const i of indices) {
       const e = entryOf(rows[i]!);
-      const key = [e.khz, e.start, e.end, e.days, e.from ?? "", e.to ?? "", e.lang, e.drm, e.broadcaster].join("|");
+      // By code, never by name: HFCC gives one name to several codes.
+      const key = [e.khz, e.start, e.end, e.days, e.from ?? "", e.to ?? "", e.lang, e.drm, e.brc].join("|");
       const had = out.get(key);
       if (!had) out.set(key, e);
       else if (!had.sites.includes(e.sites[0]!)) had.sites.push(e.sites[0]!);
@@ -265,9 +267,7 @@ export function matchNextSeason({
     return [...out.values()].sort((a, b) => a.khz - b.khz || a.start - b.start);
   };
 
-  const sharedNames = new Set(
-    [...learners].filter(([, slugs]) => slugs.length > 1).map(([brc]) => hfcc.broadcasters.get(brc) ?? brc),
-  );
+  const sharedCodes = new Set([...learners].filter(([, slugs]) => slugs.length > 1).map(([brc]) => brc));
   const byStation = new Map<string, StationPlan>();
   for (const [slug, indices] of attributed) {
     const now = groups.get(slug)!.rows;
@@ -282,7 +282,7 @@ export function matchNextSeason({
       // The station's airtime is all still filed, and the filed slot adds none, unless it's
       // a shared code's (a relay's block holds other broadcasters' hours too).
       const kept = overlapping.every((r) => inside(r, maskOn(entries, e.khz, EDGE_SLACK_MIN)));
-      if (!kept || (!sharedNames.has(e.broadcaster) && !inside(e, maskOn(now, e.khz, EDGE_SLACK_MIN))))
+      if (!kept || (!sharedCodes.has(e.brc) && !inside(e, maskOn(now, e.khz, EDGE_SLACK_MIN))))
         return {
           ...e,
           change: "retimed",
@@ -303,7 +303,7 @@ export function matchNextSeason({
       );
       const daysKept = weekly.every((r) => insideWeek(r, filedWeek));
       const daysAdded =
-        weekly.length > 0 && !sharedNames.has(e.broadcaster) && !insideWeek(filed, weekMask(weekly, EDGE_SLACK_MIN));
+        weekly.length > 0 && !sharedCodes.has(e.brc) && !insideWeek(filed, weekMask(weekly, EDGE_SLACK_MIN));
       const datesCut = !!(e.from || e.to) && overlapping.some((r) => !r.from && !r.to);
       return { ...e, change: !daysKept || daysAdded || datesCut ? "days-dates" : "same" };
     });

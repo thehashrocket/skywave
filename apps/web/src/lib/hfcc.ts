@@ -257,6 +257,11 @@ export type FiledEntry = {
   drm: boolean;
   /** The broadcaster as HFCC names it. */
   broadcaster: string;
+  /**
+   * HFCC's broadcaster code (BRC): the filing's identity. Names aren't unique
+   * (LeSea Broadcasting has four codes), so entries merge and compare by this.
+   */
+  brc: string;
 };
 
 export type PlanEntry = FiledEntry & {

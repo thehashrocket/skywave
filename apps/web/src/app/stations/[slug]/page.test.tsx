@@ -45,6 +45,7 @@ const filed = (khz: number, change: PlanEntry["change"], over: Partial<PlanEntry
   sites: ["Woofferton"],
   drm: false,
   broadcaster: "BBC Worldservice",
+  brc: "BBC",
   change,
   ...over,
 });
@@ -63,7 +64,7 @@ const plans = (): NextSeasonPlans => ({
       },
     ],
   ]),
-  unmatched: [{ ...filed(7325, "same"), broadcaster: "New Voice Radio", sites: ["Nauen"] }],
+  unmatched: [{ ...filed(7325, "same"), broadcaster: "New Voice Radio", brc: "NEW", sites: ["Nauen"] }],
 });
 const seen = { fail: false };
 vi.mock("@/server/db", () => ({

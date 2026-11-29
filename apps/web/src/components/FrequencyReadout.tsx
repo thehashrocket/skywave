@@ -9,10 +9,10 @@ const RANGE_HINT = `Enter ${TUNE_MIN_KHZ.toLocaleString("en-US")} to ${DIAL_MAX_
 
 /**
  * How a station's filed plans compare with this season, counting slots that
- * change and slots with nothing filed alike (#130): "3 filed slots differ from this season".
+ * change and slots with nothing filed alike (#130, owner): "3 slots differ in the filed plans".
  */
 const differ = (n: number) =>
-  n ? `${n} filed slot${n === 1 ? "" : "s"} differ${n === 1 ? "s" : ""} from this season` : "filed as this season";
+  n ? `${n} slot${n === 1 ? "" : "s"} differ${n === 1 ? "s" : ""} in the filed plans` : "filed as this season";
 
 /** The longest entry the readout takes ("29,999.99 kHz" with room to spare). */
 const MAX_INPUT = 32;

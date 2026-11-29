@@ -180,6 +180,42 @@ describe("matchNextSeason (#130)", () => {
     expect(plans.unmatched.map((x) => x.khz)).toEqual([10000, 15000]);
   });
 
+  // Value: protects=#130 review (Codex blocker): filings are keyed by HFCC's code, not its name, which isn't unique (LeSea has four codes): a code two stations share never makes another code with the same name "shared", so that code's longer filing still reads as a change, and identical slots from two codes stay two; fails_when=matching keys by broadcaster name again and a real change hides behind a namesake's relay rule; why_new=#130 adversarial review; seam=hand-built tables; no_claim=which code HFCC files a station under
+  it("keys filings by HFCC code, not by a name codes share", () => {
+    const rows = [
+      // SHR: Alpha and Beta both learn it (shared).
+      h(6100, "0100-0130", "AAA", "SHR"),
+      h(6200, "0200-0300", "BBB", "SHR"),
+      // ONE: only Gamma learns it; its 0600-0900 filing outruns Gamma's 0600-0700 now.
+      h(7100, "0600-0900", "AAA", "ONE"),
+      // Two more codes of that name filing one slot no station learned: two filings, not one.
+      h(9900, "1200-1300", "FAR", "TWO"),
+      h(9900, "1200-1300", "FAR", "SIX"),
+    ];
+    const plans = matchNextSeason({
+      planSeason: "a27",
+      switchMs: SWITCH,
+      listed: [
+        e("Alpha", 6100, "0100-0130", "X-a"),
+        e("Beta", 6200, "0200-0300", "X-b"),
+        e("Gamma", 7100, "0600-0700", "X-a"),
+      ],
+      hfcc: {
+        ...hfccOf(rows),
+        broadcasters: new Map(["SHR", "ONE", "TWO", "SIX"].map((code) => [code, "Same Name Inc."])),
+      },
+      eibiSites,
+    });
+    expect(plans.byStation.get("gamma")!.entries.map((x) => [x.khz, x.brc, x.change])).toEqual([
+      [7100, "ONE", "retimed"],
+    ]);
+    expect(plans.byStation.get("alpha")!.entries.map((x) => [x.khz, x.brc])).toEqual([[6100, "SHR"]]);
+    expect(plans.unmatched.map((x) => [x.khz, x.brc, x.broadcaster])).toEqual([
+      [9900, "TWO", "Same Name Inc."],
+      [9900, "SIX", "Same Name Inc."],
+    ]);
+  });
+
   // Value: protects=#130 UTC windows across midnight overlap correctly (2130–0700 against 0600–0700, and against 2300–2400), which the evidence and the comparisons rely on; fails_when=a night slot never matches or always does; why_new=#130; seam=none; no_claim=none
   it("compares windows across midnight", () => {
     expect(timesOverlap({ start: 1290, end: 420 }, { start: 360, end: 420 })).toBe(true);

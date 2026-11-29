@@ -2535,7 +2535,7 @@ describe("ListenPage", () => {
     it("links the playing station's filed plans from the readout when the hints name it", () => {
       nextSeasonHints.current = { planSeason: "a27", switchMs: Date.parse("2027-03-28T00:00:00Z"), changes: { "kbs-world-radio": 2 } };
       const { unmount } = listeningOn(9_580);
-      const link = screen.getByRole("link", { name: /^Next season for KBS World Radio: 2 filed slots differ from this season/ });
+      const link = screen.getByRole("link", { name: /^Next season for KBS World Radio: 2 slots differ in the filed plans/ });
       expect(link.getAttribute("href")).toBe("/stations/kbs-world-radio#station-next-season");
       unmount();
       nextSeasonHints.current = { ...nextSeasonHints.current, changes: { "radio-one": 2 } };

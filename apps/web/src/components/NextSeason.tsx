@@ -22,9 +22,9 @@ const CHANGE_TAG: Record<PlanEntry["change"], string> = {
 };
 
 /** What merging made each entry unique by (server/next-season-match.ts), as a React key. */
-const entryKey = (e: FiledEntry) => [e.khz, e.start, e.end, e.days, e.from, e.to, e.lang, e.drm, e.broadcaster].join("|");
+const entryKey = (e: FiledEntry) => [e.khz, e.start, e.end, e.days, e.from, e.to, e.lang, e.drm, e.brc].join("|");
 
-const whenText =(e: Pick<FiledEntry, "days" | "from" | "to">) => [e.days, datesText(e)].filter(Boolean).join(", ");
+const whenText = (e: Pick<FiledEntry, "days" | "from" | "to">) => [e.days, datesText(e)].filter(Boolean).join(", ");
 
 function FiledRow({ entry, broadcaster }: { entry: FiledEntry | PlanEntry; broadcaster?: boolean }) {
   const when = whenText(entry);

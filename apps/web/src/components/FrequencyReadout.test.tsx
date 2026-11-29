@@ -325,13 +325,13 @@ describe("FrequencyReadout stepping", () => {
         nextSeason={{ href: "/stations/bbc#station-next-season", changes: 3 }}
       />,
     );
-    const link = screen.getByRole("link", { name: "Next season for BBC: 3 filed slots differ from this season (opens in a new tab)" });
+    const link = screen.getByRole("link", { name: "Next season for BBC: 3 slots differ in the filed plans (opens in a new tab)" });
     expect(link.textContent).toBe("Next season");
     expect(link.closest("#freq-station")).not.toBeNull();
     expect(link.getAttribute("href")).toBe("/stations/bbc#station-next-season");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("title")).toBe(
-      "Next season, as filed with HFCC: 3 filed slots differ from this season. Filed plans, not the live schedule (opens in a new tab)",
+      "Next season, as filed with HFCC: 3 slots differ in the filed plans. Filed plans, not the live schedule (opens in a new tab)",
     );
     rerender(
       <FrequencyReadout
