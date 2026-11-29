@@ -31,12 +31,53 @@ const schedule = {
 };
 vi.mock("@/server/routers/stations", () => ({ getSchedule: async () => schedule }));
 const seen = { fail: false };
+const changes = { fail: false };
+const DAY = 24 * 60 * 60_000;
+const changeRows = () => [
+  {
+    id: 2,
+    at: new Date(Date.now() - DAY),
+    season: "b26",
+    refreshHash: "h2",
+    kind: "changed",
+    slug: "bbc",
+    name: "BBC",
+    detail: { kind: "changed", changes: [{ kind: "moved", fromKhz: 9400, toKhz: 9410, start: 360, end: "420" }] },
+  },
+  {
+    id: 3,
+    at: new Date(Date.now() - DAY),
+    season: "b26",
+    refreshHash: "h2",
+    kind: "dropped",
+    slug: "radio-gone",
+    name: "Radio Gone",
+    detail: { kind: "dropped", slots: 2, freqs: [6000, 7000] },
+  },
+  {
+    id: 1,
+    at: new Date(Date.now() - 2 * DAY),
+    season: "b26",
+    refreshHash: "h1",
+    kind: "new",
+    slug: "radio-nacional-amazonia",
+    name: "Rádio Nacional Amazônia",
+    detail: { kind: "new", slots: 1, freqs: [11780] },
+  },
+];
 vi.mock("@/server/db", () => ({
   db: {
     seenStation: {
       findMany: async () => {
         if (seen.fail) throw new Error("db down");
         return [{ slug: "radio-gone", name: "Radio Gone", lastSeason: "a26" }];
+      },
+    },
+    eibiCopy: { findUnique: async () => ({ trackedSince: new Date(Date.now() - 10 * DAY) }) },
+    eibiChange: {
+      findMany: async () => {
+        if (changes.fail) throw new Error("db down");
+        return changeRows();
       },
     },
   },
@@ -49,6 +90,7 @@ const params = (slug: string) => ({ params: Promise.resolve({ slug }) });
 afterEach(() => {
   cleanup();
   seen.fail = false;
+  changes.fail = false;
 });
 
 describe("/stations/[slug] (#129)", () => {
@@ -113,5 +155,53 @@ describe("/stations (#129)", () => {
       ["WWV", "/signals/wwv"],
     ]);
     expect(screen.getByRole("navigation", { name: "Jump to letter" }).textContent).toBe("BRW");
+  });
+});
+
+describe("schedule changes (#127)", () => {
+  // Value: protects=#127 owner: a live station's page and an off-air one each list their own recent changes, dated, linking to the full list; fails_when=the section is missing or shows another station's change; why_new=#127 station page section (live and off-air); seam=db and getSchedule mocked; no_claim=layout
+  it("shows a station's own recent changes on its page", async () => {
+    render(await StationPage(params("bbc")));
+    const section = screen.getByRole("region", { name: "Recent changes" });
+    expect(section.textContent).toContain("Moved from 9400 to 9410 kHz, 0600–0700 UTC");
+    expect(section.textContent).not.toContain("No longer in the schedule");
+    expect(screen.getByRole("link", { name: "All schedule changes" }).getAttribute("href")).toBe("/stations/changes");
+    cleanup();
+    render(await StationPage(params("radio-gone")));
+    expect(screen.getByRole("region", { name: "Recent changes" }).textContent).toContain(
+      "No longer in the schedule (was on 2 frequencies)",
+    );
+  });
+
+  // Value: protects=#127 the change list shows each refresh newest first, each station linked to its page; when the log can't be read the list says so and station pages render without the section; fails_when=refreshes are out of order, a link is wrong, or a database outage errors a page; why_new=#127 /stations/changes page; seam=db and getSchedule mocked; no_claim=layout
+  it("lists the changes by refresh, and renders without them when the log can't be read", async () => {
+    vi.resetModules();
+    const { default: ScheduleChanges } = await import("../changes/page");
+    render(await ScheduleChanges());
+    const sections = screen.getAllByRole("region");
+    expect(sections).toHaveLength(2);
+    expect(sections[0]!.textContent).toContain("BBC");
+    expect(sections[1]!.textContent).toContain("Rádio Nacional Amazônia");
+    expect(screen.getByRole("link", { name: "BBC" }).getAttribute("href")).toBe("/stations/bbc");
+    expect(screen.getByRole("link", { name: "Radio Gone" }).getAttribute("href")).toBe("/stations/radio-gone");
+    expect(screen.getByText("New in the schedule, on 1 frequency")).toBeTruthy();
+    cleanup();
+
+    changes.fail = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // A fresh server: the log an earlier render loaded is held for an hour.
+      vi.resetModules();
+      const { default: ScheduleChanges } = await import("../changes/page");
+      const { default: StationPage } = await import("./page");
+      render(await ScheduleChanges());
+      expect(screen.getByText(/can.t be loaded right now/)).toBeTruthy();
+      cleanup();
+      render(await StationPage(params("bbc")));
+      expect(screen.getByRole("heading", { level: 1, name: "BBC" })).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Recent changes" })).toBeNull();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

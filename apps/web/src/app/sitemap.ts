@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 /**
  * The pages search engines should find (#103): the main page, the owners
  * page, the signal stations index and each station's page, then the
- * broadcasters index and each broadcaster's page this season (#129; catalog
+ * broadcasters index, its change log (#127) and each broadcaster's page this season (#129; catalog
  * stations are already listed at /signals), all on the site's own address
  * (siteUrl), never one that redirects.
  */
@@ -28,6 +28,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: s.schedule.kind === "defunct" ? 0.4 : 0.7,
     })),
     { url: at("/stations"), changeFrequency: "weekly", priority: 0.6 },
+    { url: at("/stations/changes"), changeFrequency: "daily", priority: 0.4 },
     ...groups.map((g) => ({ url: at(`/stations/${g.slug}`), changeFrequency: "weekly" as const, priority: 0.5 })),
   ];
 }

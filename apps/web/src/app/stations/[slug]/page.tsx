@@ -3,8 +3,13 @@ import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { SiteFooter } from "@/components/SiteFooter";
 import { StationSchedule } from "@/components/StationSchedule";
+import { changeDate, stationChangeLines } from "@/lib/eibi-changes";
 import { offAirText, stationDescription, stationLede } from "@/lib/station-pages";
+import { changesFor, recentChanges } from "@/server/eibi-changes";
 import { stationPage } from "@/server/station-pages";
+
+/** The most change lines a station's page lists; the rest are on /stations/changes. */
+const MAX_LINES = 8;
 
 // Rendered on request from the server's schedule (#129), which it keeps a day
 // in memory (getSchedule), so a page costs no fetch; its fetch is no-store, so
@@ -35,7 +40,9 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  * frequency, its UTC window (and the visitor's time), languages and target
  * areas, which are on now, and Listen. A catalog station's page is at
  * /signals; a station EiBi listed before but not now says so instead of a
- * 404. In the /signals pages' frame (#103).
+ * 404. In the /signals pages' frame (#103). Both kinds list the station's
+ * changes in the last 30 days (#127), or nothing when there are none or the
+ * log can't be read.
  */
 export default async function StationPage({ params }: Params) {
   const slug = (await params).slug;
@@ -43,6 +50,10 @@ export default async function StationPage({ params }: Params) {
   if (page.kind === "catalog") permanentRedirect(`/signals/${page.slug}`);
   if (page.kind === "missing") notFound();
   const name = page.kind === "live" ? page.group.name : page.name;
+  const changes = await recentChanges();
+  const lines = (changes ? changesFor(changes, slug) : [])
+    .flatMap((c) => stationChangeLines(c).map((text, i) => ({ key: `${c.at}-${c.refreshHash}-${i}`, date: changeDate(c.at), text })))
+    .slice(0, MAX_LINES);
   return (
     <main className="console">
       <header className="console-header">
@@ -74,6 +85,22 @@ export default async function StationPage({ params }: Params) {
               </p>
             </section>
           </>
+        )}
+        {lines.length > 0 && (
+          <section aria-labelledby="station-changes">
+            <h2 id="station-changes">Recent changes</h2>
+            <ul className="schedule-changes">
+              {lines.map(({ key, date, text }) => (
+                <li key={key}>
+                  <span className="signal-note">{date}</span> {text}
+                </li>
+              ))}
+            </ul>
+            <p className="signal-note">
+              What changed in EiBi&rsquo;s schedule for this station in the last 30 days.{" "}
+              <Link href="/stations/changes">All schedule changes</Link>
+            </p>
+          </section>
         )}
         <section aria-labelledby="station-source">
           <h2 id="station-source">Where this comes from</h2>
