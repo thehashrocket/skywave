@@ -142,6 +142,27 @@ describe("nextSeasonSource (#130)", () => {
     }
   });
 
+  // Value: protects=#130 final review (Codex): a fresh server reads the EiBi schedule while it waits for HFCC, not after, so its first request waits for the slower of the two (EiBi's own fetch, as station pages already do) rather than both in turn; fails_when=the schedule read starts only after the HFCC wait, stacking up to 3 s on EiBi's up to 10 s; why_new=the reads ran one after the other; seam=fetch, clock, defer and schedule injected; no_claim=real latencies
+  it("reads the schedule while it waits for HFCC", async () => {
+    let release!: () => void;
+    const tasks: Promise<unknown>[] = [];
+    const schedule = vi.fn(async () => ({ season: "b26", listed }));
+    const get = nextSeasonSource({
+      fetchImpl: (() =>
+        new Promise<Response>((resolve) => (release = () => resolve(new Response(new Uint8Array(zip)))))) as typeof fetch,
+      now: () => IN_WINDOW,
+      defer: (task) => tasks.push(task),
+      schedule,
+      sites: () => sites,
+    });
+    const first = get();
+    await Promise.resolve();
+    expect(schedule).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all(tasks);
+    expect((await first)?.planSeason).toBe("a27");
+  });
+
   // Value: protects=#130 owner: a slow HFCC costs a cold server's page at most 3 s: it then renders without plans while the fetch runs on in the background, and a later request has them; a server holding a copy never waits; fails_when=a station page hangs on a slow HFCC, or the slow fetch is dropped; why_new=#130 owner: wait up to 3 s cold; seam=fetch, clock and defer injected, fake timers; no_claim=Vercel keeping the background task alive (after())
   it("stops waiting for a slow HFCC after three seconds", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

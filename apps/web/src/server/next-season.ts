@@ -142,6 +142,12 @@ export function nextSeasonSource({
     // A failure is for the season it fetched: a new window asks at once.
     const backingOff = failure?.season === window.season && t - failure.at < failure.retryMs;
     if (stale && !backingOff && !inflight) startFetch(window.season);
+    // The schedule is read alongside the HFCC wait, never after it: on a fresh server it waits
+    // for eibispace.de too, and one after the other they'd add up (final review, Codex).
+    const scheduled = schedule().then(
+      (current) => ({ current }),
+      (error: unknown) => ({ error }),
+    );
     // A server with nothing yet gives HFCC a moment, once (owner, #130: up to COLD_WAIT_MS,
     // a normal fetch and parse take 1-2 s): only the first such request waits; requests
     // during that wait, and every retry after a failure, render at once without the
@@ -154,7 +160,9 @@ export function nextSeasonSource({
     const copy = held as Held | null;
     if (!copy || copy.data.season !== window.season) return null;
     try {
-      const current = await schedule();
+      const read = await scheduled;
+      if ("error" in read) throw read.error;
+      const { current } = read;
       // Only against the live schedule: the copy bundled with the app (a fresh server's
       // first request, or eibispace.de down) can be weeks old, or another season's.
       if (current.bundled || current.season !== seasonFor(t)) return null;
