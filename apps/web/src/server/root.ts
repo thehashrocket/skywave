@@ -1,4 +1,5 @@
 import { beaconsRouter } from "./routers/beacons";
+import { nextSeasonRouter } from "./routers/next-season";
 import { presetsRouter } from "./routers/presets";
 import { receiversRouter } from "./routers/receivers";
 import { reportsRouter } from "./routers/reports";
@@ -8,6 +9,7 @@ import { router } from "./trpc";
 
 export const appRouter = router({
   beacons: beaconsRouter,
+  nextSeason: nextSeasonRouter,
   presets: presetsRouter,
   receivers: receiversRouter,
   reports: reportsRouter,

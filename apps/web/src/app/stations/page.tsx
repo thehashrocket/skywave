@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { switchDate } from "@/components/NextSeason";
 import { SiteFooter } from "@/components/SiteFooter";
 import { groupStations, indexLetter, seasonName } from "@/lib/station-pages";
 import { fold } from "@/lib/station-search";
+import { getNextSeason } from "@/server/next-season";
 import { getSchedule } from "@/server/routers/stations";
 
 // From the server's schedule on request, like the station pages.
@@ -30,7 +32,7 @@ const anchor = (letter: string) => `letter-${letter === "#" ? "other" : letter}`
  * listed; their own pages say so.
  */
 export default async function StationsIndex() {
-  const schedule = await getSchedule();
+  const [schedule, plans] = await Promise.all([getSchedule(), getNextSeason()]);
   // A catalog station EiBi lists under several names ("WWV Colorado (m.ann.)"...) is one entry, by its own name.
   const entries = new Map<string, Entry>();
   for (const g of groupStations(schedule.broadcasts).values()) {
@@ -63,6 +65,12 @@ export default async function StationsIndex() {
           station&rsquo;s frequencies and times, what&rsquo;s on now, and Listen.{" "}
           <Link href="/stations/changes">What changed lately</Link>
         </p>
+        {plans && (
+          <p className="signal-note">
+            Next season ({seasonName(plans.planSeason)}) starts {switchDate(plans.switchMs)}. Where skywave could
+            tie a station to its filings with HFCC, its page shows them. <Link href="/stations/next-season">Filings not tied to a station</Link>
+          </p>
+        )}
         <nav aria-label="Jump to letter" className="station-letters">
           {letters.map((l) => (
             <a key={l} href={`#${anchor(l)}`}>

@@ -2,6 +2,13 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.64.25.0] - 2026-11-28 ([#130](https://github.com/thehashrocket/skywave/issues/130))
+
+### Added
+- **In the four weeks before each season change, a station's page shows what it has filed for next season.** Broadcasters file their plans for each season with the High Frequency Coordination Conference (HFCC) months ahead, while the shortwave schedule Skywave uses only switches once the season starts. A "Next season (filed plans)" section now lists each filed slot with its frequency, UTC times, days and dates, languages and transmitter site, and tags how it differs from this season. A slot can be filed on a new frequency, at a new time, with other times, or on other days or dates. This season's slots with nothing filed are listed too, as maybe dropping out. The section says plainly that these are filed plans, not the live schedule, has no Listen (the season hasn't started), and credits HFCC. The first preview appears on 28 February 2027.
+- **Filings Skywave can't tie to a station are listed at `/stations/next-season`,** by frequency, with the broadcaster's name as HFCC gives it. New broadcasters, relays and stations that move every slot show up here. The broadcaster list links to it while plans are in.
+- **The station name under the frequency readout gets a "Next season" link while plans are in,** opening that station's plans in a new tab and saying how many slots differ in the filed plans. It sits on the same line, so the readout keeps its height.
+
 ## [0.64.24.0] - 2026-11-28 ([#127](https://github.com/thehashrocket/skywave/issues/127))
 
 ### Added

@@ -313,4 +313,36 @@ describe("FrequencyReadout stepping", () => {
     rerender(<FrequencyReadout freqKhz={10_000} onChange={() => {}} station={line("WWV", "WWV · Time signal")} />);
     expect(screen.getByRole("link", { name: "WWV · Time signal" }).getAttribute("href")).toBe("/signals/wwv");
   });
+
+  // Value: protects=#130 owner: in the weeks before a change, the station line links that station's filed plans for next season, on the same line (no new line, so the readout keeps its height), in a new tab, named for screen readers with the station and how many slots differ (not only in a title), its tooltip saying it's filed plans, not the live schedule; without plans there's no link; fails_when=the hint adds a line, interrupts listening, is named only "Next season" to a screen reader, or shows out of season; why_new=#130 readout hint; seam=none; no_claim=width when the name is long (CSS)
+  it("links next season's filed plans on the station line", () => {
+    const station = { text: "BBC · English", all: "BBC · English", station: "BBC" };
+    const { rerender } = render(
+      <FrequencyReadout
+        freqKhz={9_410}
+        onChange={() => {}}
+        station={station}
+        nextSeason={{ href: "/stations/bbc#station-next-season", changes: 3 }}
+      />,
+    );
+    const link = screen.getByRole("link", { name: "Next season for BBC: 3 slots differ in the filed plans (opens in a new tab)" });
+    expect(link.textContent).toBe("Next season");
+    expect(link.closest("#freq-station")).not.toBeNull();
+    expect(link.getAttribute("href")).toBe("/stations/bbc#station-next-season");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("title")).toBe(
+      "Next season, as filed with HFCC: 3 slots differ in the filed plans. Filed plans, not the live schedule (opens in a new tab)",
+    );
+    rerender(
+      <FrequencyReadout
+        freqKhz={9_410}
+        onChange={() => {}}
+        station={station}
+        nextSeason={{ href: "/stations/bbc#station-next-season", changes: 0 }}
+      />,
+    );
+    expect(screen.getByRole("link", { name: /^Next season for BBC: filed as this season/ })).toBeTruthy();
+    rerender(<FrequencyReadout freqKhz={9_410} onChange={() => {}} station={station} nextSeason={null} />);
+    expect(screen.queryByRole("link", { name: /^Next season/ })).toBeNull();
+  });
 });

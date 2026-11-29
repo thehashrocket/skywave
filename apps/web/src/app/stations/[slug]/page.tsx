@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
+import { HfccCredit, NextSeasonPlan } from "@/components/NextSeason";
 import { SiteFooter } from "@/components/SiteFooter";
 import { StationSchedule } from "@/components/StationSchedule";
 import { changeDate, stationChangeLines } from "@/lib/eibi-changes";
 import { offAirText, stationDescription, stationLede } from "@/lib/station-pages";
 import { changesFor, changesWithin } from "@/server/eibi-changes";
+import { getNextSeason } from "@/server/next-season";
 import { stationPage } from "@/server/station-pages";
 
 /** The most change lines a station's page lists; the rest are on /stations/changes. */
@@ -46,10 +48,14 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  */
 export default async function StationPage({ params }: Params) {
   const slug = (await params).slug;
-  const page = await stationPage(slug);
+  // Next season's plans (#130) are read alongside the schedule, not after it: on a fresh
+  // server each can wait on its own site (eibispace.de, then HFCC's 3 s once), and one after
+  // the other they'd add up (final review, Codex).
+  const [page, nextSeason] = await Promise.all([stationPage(slug), getNextSeason()]);
   if (page.kind === "catalog") permanentRedirect(`/signals/${page.slug}`);
   if (page.kind === "missing") notFound();
   const name = page.kind === "live" ? page.group.name : page.name;
+  const plan = page.kind === "live" ? nextSeason?.byStation.get(slug) : undefined;
   const changes = await changesWithin();
   const lines = (changes ? changesFor(changes, slug) : [])
     .flatMap((c) => stationChangeLines(c).map((text, i) => ({ key: `${c.at}-${c.refreshHash}-${i}`, date: changeDate(c.at), text })))
@@ -84,6 +90,7 @@ export default async function StationPage({ params }: Params) {
                 the receiver it picks.
               </p>
             </section>
+            {plan && <NextSeasonPlan plan={plan} />}
           </>
         )}
         {lines.length > 0 && (
@@ -112,6 +119,11 @@ export default async function StationPage({ params }: Params) {
             , a free list of shortwave broadcasts updated every few days.{" "}
             <Link href="/stations">All broadcasters</Link>
           </p>
+          {plan && (
+            <p>
+              <HfccCredit /> <Link href="/stations/next-season">Filings not tied to a station</Link>
+            </p>
+          )}
         </section>
       </article>
       <SiteFooter />

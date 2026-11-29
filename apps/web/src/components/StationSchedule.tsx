@@ -2,27 +2,18 @@
 
 import Link from "next/link";
 import { languageNames, onAirAt } from "@/lib/eibi";
-import { localWindow, rowKey, stationListenHref, utcWindow, type StationRow } from "@/lib/station-pages";
+import {
+  datesText,
+  khzText,
+  localWindow,
+  rowKey,
+  stationListenHref,
+  utcWindow,
+  type StationRow,
+} from "@/lib/station-pages";
 import { useServerTick } from "@/lib/use-server-tick";
 
 const MINUTE = 60_000;
-
-const khzText = (khz: number) => `${khz.toLocaleString("en-US", { maximumFractionDigits: 2 })} kHz`;
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** EiBi's "DDMM" as "1 Nov"; as given if it isn't one. */
-const dayMonth = (ddmm: string) => {
-  const month = MONTHS[Number(ddmm.slice(2)) - 1];
-  return month ? `${Number(ddmm.slice(0, 2))} ${month}` : ddmm;
-};
-
-/** A row's date window, as "1 Nov to 31 Mar", "from 15 Dec" or "until 31 Mar"; blank for none. */
-function datesText(row: StationRow): string {
-  if (row.from && row.to) return `${dayMonth(row.from)} to ${dayMonth(row.to)}`;
-  if (row.from) return `from ${dayMonth(row.from)}`;
-  if (row.to) return `until ${dayMonth(row.to)}`;
-  return "";
-}
 
 /**
  * A broadcaster page's schedule (#129): each frequency and UTC window with

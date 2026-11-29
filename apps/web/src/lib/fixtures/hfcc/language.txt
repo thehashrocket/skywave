@@ -1,0 +1,44 @@
+﻿;         23-JAN-2014  Reference Table Language
+;
+;based on ISO 639-3 - Where two codes  are given, bibliographic and terminology,
+;the bibliographic code is used.
+;
+;23-Jan-2014: change Tez Teochow to Czu Teochow
+;21-JAN-2014: change Yue to Cantonese
+;21-JAN-2014: Change Chn to Standart Chinese
+;21-JAN-2014: add Tez Teochow
+;
+Amh Amharic                                                                                             
+Ara Arabic                                                                                              
+Ben Bengali                                                                                             
+Bod Tibetan                                                                                             
+Cmn Mandarin Chinese                                                                                    
+Deu German                                                                                              
+Eng English                                                                                             
+Fas Persian                                                                                             
+Fra French                                                                                              
+Ful Fulah                                                                                               
+Hau Hausa                                                                                               
+Hin Hindi                                                                                               
+Ind Indonesian                                                                                          
+Jpn Japanese                                                                                            
+Kin Kinyarwanda                                                                                         
+Kor Korean                                                                                              
+Man Mandingo                                                                                            
+Mul Multiple languages                                                                                  
+Mya Burmese                                                                                             
+Nld Dutch                                                                                               
+Nor Norwegian                                                                                           
+Orm Oromo                                                                                               
+Prs Dari                                                                                                
+Pst Central Pashto                                                                                      
+Pus Pushto                                                                                              
+Rus Russian                                                                                             
+Som Somali                                                                                              
+Spa Spanish                                                                                             
+Swa Swahili (macrolanguage)                                                                             
+Tha Thai                                                                                                
+Tir Tigrinya                                                                                            
+Urd Urdu                                                                                                
+Vie Vietnamese                                                                                          
+Zho Chinese                                                                                             

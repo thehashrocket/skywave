@@ -71,7 +71,8 @@ import { signalAsk, signalGroupAsk, type BeaconPick, type GroupAnswer, type Outc
 import { useRadio } from "@/lib/use-radio";
 import { useReceptionPrompt } from "@/lib/use-reception-prompt";
 import { useSubmitGroupReport, useSubmitReport } from "@/lib/use-submit-report";
-import { useSchedule } from "@/lib/use-schedule";
+import { useNextSeasonHints, useSchedule } from "@/lib/use-schedule";
+import { stationSlug } from "@/lib/station-pages";
 import { useSolarClock } from "@/lib/use-solar-clock";
 import { bandAt, DEFAULT_SPAN, nextView, spanKhz, type SpanStep, type WideView } from "@/lib/wide-view";
 
@@ -1449,6 +1450,16 @@ export default function ListenPage() {
     () => (schedule && clock !== null ? stationLine(scheduledOn(schedule, freqKhz, clock, audioRegion)) : null),
     [schedule, clock, freqKhz, audioRegion],
   );
+  // In the weeks before a season change, the readout links the named station's filed plans (#130).
+  const nextSeasonHints = useNextSeasonHints(clock).data;
+  const nextSeason = useMemo(() => {
+    // Hints held from before a season change describe a season that has started: no link.
+    if (!stationNow || !nextSeasonHints || clock === null || clock >= nextSeasonHints.switchMs) return null;
+    const slug = stationSlug(stationNow.station);
+    return Object.hasOwn(nextSeasonHints.changes, slug)
+      ? { href: `/stations/${slug}#station-next-season`, changes: nextSeasonHints.changes[slug]! }
+      : null;
+  }, [stationNow, nextSeasonHints, clock]);
   const stationAt = useCallback(
     (khz: number) => (schedule && clock !== null ? stationLine(scheduledOn(schedule, khz, clock, audioRegion)) : null),
     [schedule, clock, audioRegion],
@@ -1839,7 +1850,13 @@ export default function ListenPage() {
         {/* Copy link shares what the readout shows, so it sits under the station line, on a line of its own:
             a station arriving or "+N more" opening only pushes it down, and its text can't move the digits. */}
         <div className="readout-col">
-          <FrequencyReadout freqKhz={freqKhz} onChange={(k) => changeFreq(k)} step={wheelStep} station={stationNow} />
+          <FrequencyReadout
+            freqKhz={freqKhz}
+            onChange={(k) => changeFreq(k)}
+            step={wheelStep}
+            station={stationNow}
+            nextSeason={nextSeason}
+          />
           <button type="button" className="link-button readout-copy" onClick={copyLink}>
             {copied ? "Link copied" : "Copy link"}
           </button>

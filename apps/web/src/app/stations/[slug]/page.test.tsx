@@ -2,6 +2,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Broadcast } from "@/lib/eibi";
+import type { PlanEntry } from "@/lib/hfcc";
+import type { NextSeasonPlans } from "@/server/next-season-match";
 
 // The live table needs the server clock; its own test covers it.
 vi.mock("@/components/StationSchedule", () => ({
@@ -29,7 +31,54 @@ const schedule = {
     row("Rádio Nacional Amazônia", { khz: 11780, lang: "P" }),
   ],
 };
-vi.mock("@/server/routers/stations", () => ({ getSchedule: async () => schedule }));
+// A test can hold the schedule back to see what the page asks for meanwhile.
+const scheduleGate: { wait: Promise<void> | null } = { wait: null };
+vi.mock("@/server/routers/stations", () => ({
+  getSchedule: async () => {
+    await scheduleGate.wait;
+    return schedule;
+  },
+}));
+// Next season's filed plans (#130): none unless a test sets them.
+const nextSeason: { current: NextSeasonPlans | null } = { current: null };
+const nextSeasonCalls = { count: 0 };
+vi.mock("@/server/next-season", () => ({
+  getNextSeason: async () => {
+    nextSeasonCalls.count++;
+    return nextSeason.current;
+  },
+}));
+const A27 = Date.parse("2027-03-28T00:00:00Z");
+const filed = (khz: number, change: PlanEntry["change"], over: Partial<PlanEntry> = {}): PlanEntry => ({
+  khz,
+  start: 360,
+  end: 420,
+  days: "",
+  lang: "English",
+  sites: ["Woofferton"],
+  drm: false,
+  broadcaster: "BBC Worldservice",
+  brc: "BBC",
+  change,
+  ...over,
+});
+const plans = (): NextSeasonPlans => ({
+  planSeason: "a27",
+  switchMs: A27,
+  byStation: new Map([
+    [
+      "bbc",
+      {
+        planSeason: "a27",
+        switchMs: A27,
+        entries: [filed(9410, "retimed", { start: 300, was: [{ start: 360, end: 420 }] }), filed(12095, "new-frequency")],
+        notFiled: [{ khz: 5875, start: 360, end: 420, days: "", lang: "F", targets: ["Eu"], drm: false, mode: "am" }],
+        changes: 3,
+      },
+    ],
+  ]),
+  unmatched: [{ ...filed(7325, "same"), broadcaster: "New Voice Radio", brc: "NEW", sites: ["Nauen"] }],
+});
 const seen = { fail: false };
 const changes = { fail: false, hang: false };
 const DAY = 24 * 60 * 60_000;
@@ -89,11 +138,15 @@ vi.mock("@/server/db", () => ({
 
 const { default: StationPage, generateMetadata } = await import("./page");
 const { default: StationsIndex } = await import("../page");
+const { default: NextSeasonIndex } = await import("../next-season/page");
 
 const params = (slug: string) => ({ params: Promise.resolve({ slug }) });
 afterEach(() => {
   cleanup();
   seen.fail = false;
+  nextSeason.current = null;
+  nextSeasonCalls.count = 0;
+  scheduleGate.wait = null;
   changes.fail = false;
   changes.hang = false;
   extraRows.length = 0;
@@ -161,6 +214,99 @@ describe("/stations (#129)", () => {
       ["WWV", "/signals/wwv"],
     ]);
     expect(screen.getByRole("navigation", { name: "Jump to letter" }).textContent).toBe("BRW");
+  });
+});
+
+describe("next season's filed plans (#130)", () => {
+  // Value: protects=#130 final review (Codex): a station page asks for next season's plans while its schedule is still loading, so on a fresh server the EiBi and HFCC waits overlap instead of adding up; fails_when=the page reads the schedule first and only then the plans; why_new=the page awaited them one after the other; seam=getSchedule and getNextSeason mocked; no_claim=real latencies
+  it("asks for the plans while the schedule loads", async () => {
+    let release!: () => void;
+    scheduleGate.wait = new Promise((resolve) => (release = resolve));
+    const rendering = StationPage(params("bbc"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(nextSeasonCalls.count).toBe(1);
+    release();
+    render(await rendering);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("BBC");
+  });
+
+  // Value: protects=#130 acceptance: in the weeks before a change, a station page shows its filed plans in their own section after the live schedule, labelled as filed plans and not the live schedule, with what changes, slots with nothing filed worded as uncertain, no Listen, and HFCC credited; fails_when=plans read as the live schedule, offer Listen for a season not started, or go uncredited; why_new=#130; seam=getNextSeason mocked; no_claim=layout
+  it("shows a station's plans apart from its live schedule", async () => {
+    nextSeason.current = plans();
+    render(await StationPage(params("bbc")));
+    const section = document.getElementById("station-next-season")!;
+    const order = [...document.querySelectorAll("h2")].map((h) => h.textContent);
+    // BBC also has a recent schedule change (#127), listed after the plans.
+    expect(order).toEqual([
+      "When and where to tune",
+      "Next season (filed plans)",
+      "Recent changes",
+      "Where this comes from",
+    ]);
+    expect(section.textContent).toMatch(/Filed plans, not the live schedule: .* summer 2027, which starts 28 March 2027\./);
+    const rows = [...section.querySelectorAll("tbody tr")].map((tr) => tr.textContent);
+    expect(rows[0]).toBe("9,410 kHz Filed times differ0500–0700 UTC (now 0600–0700 UTC)EnglishWoofferton");
+    expect(rows[1]).toBe("12,095 kHz Filed on a new frequency0600–0700 UTCEnglishWoofferton");
+    expect(screen.getByRole("heading", { name: "This season’s slots with nothing filed" })).toBeTruthy();
+    expect(rows[2]).toBe("5,875 kHz0600–0700 UTCFrench");
+    expect(section.textContent).toMatch(/may be dropping out, or be filed under a name skywave couldn’t tie/);
+    expect(section.querySelectorAll("a")).toHaveLength(0);
+    expect(screen.getByRole("link", { name: "hfcc.org" }).getAttribute("href")).toBe("https://new.hfcc.org/data/");
+    expect(screen.getByRole("link", { name: "Filings not tied to a station" }).getAttribute("href")).toBe(
+      "/stations/next-season",
+    );
+  });
+
+  // Value: protects=#130 a station whose filed plans match this season says so, and only then; a slot filed on other days or for part of the season shows its tag, its days and its date window, and a DRM slot says DRM; fails_when=the page says the plans match while listing changes, or a days-or-dates change reads as unchanged; why_new=the test above has changes only and no days, dates or DRM; seam=getNextSeason mocked; no_claim=layout
+  it("says when the plans match, and shows a change of days or dates", async () => {
+    const one = (entries: PlanEntry[], changes: number): NextSeasonPlans => ({
+      ...plans(),
+      byStation: new Map([["bbc", { planSeason: "a27", switchMs: A27, entries, notFiled: [], changes }]]),
+    });
+    const match = "The filed plans match this season’s schedule.";
+    nextSeason.current = one([filed(9410, "same", { start: 360 })], 0);
+    render(await StationPage(params("bbc")));
+    expect(screen.getByText(match)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "This season’s slots with nothing filed" })).toBeNull();
+    cleanup();
+    nextSeason.current = one([filed(9410, "days-dates", { days: "Mon–Fri", to: "0507", drm: true })], 1);
+    render(await StationPage(params("bbc")));
+    expect(screen.queryByText(match)).toBeNull();
+    const row = document.querySelector("#station-next-season tbody tr")!;
+    expect(row.textContent).toBe("9,410 kHz DRM Filed days or dates differ0600–0700 UTC Mon–Fri, until 5 JulEnglishWoofferton");
+  });
+
+  // Value: protects=#130 outside the window (or before HFCC's file is in) a station page has no plans section and no HFCC credit, and a station without a plan in the window has none either; fails_when=an empty or stale preview shows; why_new=#130; seam=getNextSeason mocked; no_claim=none
+  it("shows no plans without them", async () => {
+    render(await StationPage(params("bbc")));
+    expect(document.getElementById("station-next-season")).toBeNull();
+    expect(screen.queryByRole("link", { name: "hfcc.org" })).toBeNull();
+    cleanup();
+    nextSeason.current = plans();
+    render(await StationPage(params("radio-nacional-amazonia")));
+    expect(document.getElementById("station-next-season")).toBeNull();
+  });
+
+  // Value: protects=#130 issue: filings tied to no station are listed by frequency as HFCC gives them (broadcaster, site, times, language) on their own page, linked from the index while there are plans; outside the window that page says why it's empty; fails_when=unmatched filings vanish, or the page errors or shows stale plans out of season; why_new=#130 owner: index page of filings; seam=getNextSeason mocked; no_claim=layout
+  it("lists filings tied to no station", async () => {
+    render(await NextSeasonIndex());
+    expect(
+      screen.getByText(/Nothing to show now\. Skywave shows next season’s filed plans in the 4 weeks before each season change/),
+    ).toBeTruthy();
+    expect(document.querySelector("table")).toBeNull();
+    cleanup();
+    nextSeason.current = plans();
+    render(await NextSeasonIndex());
+    expect(screen.getByText(/^1 filed slot for summer 2027, which starts 28 March 2027/)).toBeTruthy();
+    expect([...document.querySelectorAll("tbody tr")].map((tr) => tr.textContent)).toEqual([
+      "7,325 kHz0600–0700 UTCNew Voice RadioEnglishNauen",
+    ]);
+    cleanup();
+    render(await StationsIndex());
+    expect(screen.getByRole("link", { name: "Filings not tied to a station" }).getAttribute("href")).toBe(
+      "/stations/next-season",
+    );
   });
 });
 
