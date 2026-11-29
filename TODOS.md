@@ -160,6 +160,11 @@ A third check, the reverse. A station that alone learned a code takes all of it 
 
 A fourth check, on sites. Matching ties HFCC's sites to EiBi's by coordinates from the site table (`getSites` in `apps/web/src/server/routers/stations.ts`), which serves the copy bundled with the app until its background refresh lands, and through an EiBi outage. A site EiBi added or moved since that copy can leave a station without its plan until then (#130 final review, Codex; owner: PR note plus this TODO). If a station's plan is missing on a fresh server and appears later, give the site source a bundled flag and show no preview until the live table is in, as the schedule already does.
 
+Three more heuristic edges from the final review (Codex; owner: PR note plus this TODO), to retune with the rest on A27 data:
+- Evidence slots are keyed on frequency, times and site, not days or dates (`next-season-match.ts`, the `slot` key), so two EiBi slots that differ only in days count as one, which lowers the evidence a station needs.
+- A station that alone learned a code takes every row of that code on its frequencies at any time or site (`onFreqNow`), so a relay's other customers' hours on that frequency show as its own. Restrict those rows to the station's times and sites.
+- A dated EiBi slot isn't compared on dates (`seasonLong` gates the weekday and dates checks), so a December-only slot against a filing for January only reads "same".
+
 **Effort:** S
 **Priority:** P3
 **Depends on:** HFCC's A27 data
