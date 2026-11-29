@@ -317,18 +317,6 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Priority:** P1
 **Depends on:** The #129 deploy
 
-### Check the seen-stations list fills after the #129 deploy
-
-**What:** A day after the #129 deploy, check that the `SeenStation` table has rows (about one per broadcaster in EiBi's schedule, a few thousand) with this season in `lastSeason`.
-
-**Why:** The off-air pages depend on every live schedule refresh saving the listed stations, and a failed save only logs a warning (`stations.seen: not recorded:`). The wiring is tested with the database mocked, so this is the first check against the real database; a failure would otherwise surface only at the March 2027 season change, as 404s.
-
-**Context:** `apps/web/src/server/station-pages.ts` (`recordSeenStations`), `apps/web/src/server/routers/stations.ts` (`getSchedule`'s `onFresh`).
-
-**Effort:** XS
-**Priority:** P2
-**Depends on:** The #129 deploy
-
 ### Rank receivers for a broadcaster by transmitter site (#72)
 
 **What:** Order Pick best's receivers for an EiBi broadcast by where they sit relative to its transmitter site, the way `rankForBeacon` does for beacons (`apps/web/src/lib/beacon-rank.ts:67`): past the skip zone, within one or two hops, sunlit midpoint.
@@ -600,6 +588,19 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Depends on:** None
 
 ## Completed
+
+### Check the seen-stations list fills after the #129 deploy
+
+**What:** A day after the #129 deploy, check that the `SeenStation` table has rows (about one per broadcaster in EiBi's schedule, about 520; the live b26 schedule lists 533, less those with a /signals page) with this season in `lastSeason`.
+
+**Why:** The off-air pages depend on every live schedule refresh saving the listed stations, and a failed save only logs a warning (`stations.seen: not recorded:`). The wiring is tested with the database mocked, so this is the first check against the real database; a failure would otherwise surface only at the March 2027 season change, as 404s.
+
+**Context:** `apps/web/src/server/station-pages.ts` (`recordSeenStations`), `apps/web/src/server/routers/stations.ts` (`getSchedule`'s `onFresh`).
+
+**Effort:** XS
+**Priority:** P2
+**Depends on:** The #129 deploy
+**Completed:** 2026-11-29. Production saved all 520 rows: one batch, `lastSeason` b26, `firstSeenAt` 2026-11-29 01:58:38.226 UTC, 4 s after the #129 production deploy went live (01:58:34) and during its first requests; no preview was built near then (last #129 preview 01:28). No `stations.seen: not recorded` warning in production logs since the deploy. A row's time is the only way to tell which deploy wrote it, since previews share the database and a row changes only when its season does. The next real test is the March 2027 season change (a27).
 
 ### /owners: tell receiver owners that /held shows where Skywave plays (#155 follow-up)
 
