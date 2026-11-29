@@ -7,6 +7,11 @@ Notable changes to skywave, newest first. Versions come from `VERSION` (four par
 ### Changed
 - **Checked that the live site remembers every broadcaster, so a station that goes off the air keeps its page.** All 520 stations in this season's schedule were saved by the live site within seconds of the station pages going live in 0.64.23.0, and no save has failed since. Nothing changes on the site itself.
 
+## [0.64.25.1] - 2026-11-28 ([#61](https://github.com/thehashrocket/skywave/issues/61))
+
+### Changed
+- **The database notes on how Pick best chose a receiver now cover station pages.** The note on each answer's context version says versions 2 to 12, so it includes the version that started recording Pick best runs from a broadcaster page's Listen. Nothing a listener sees changes.
+
 ## [0.64.25.0] - 2026-11-28 ([#130](https://github.com/thehashrocket/skywave/issues/130))
 
 ### Added
