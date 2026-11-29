@@ -52,16 +52,19 @@
 **Priority:** P3
 **Depends on:** A few daily load reports after the badp remap ships. Compare only reports from after that deploy: `badp=1` (about 205 a day) moves from `password` into `busy` then, and `badp=5` moves out of `busy` into `same_source`, so `busy` changes from the labels alone (`deploy/README.md`, Receiver log).
 
-### record_window.py: stop retrying receivers that answer badp=1 or same_source
+### record_window.py: follow-ups from the #200 reviews
 
-**What:** In `apps/radio/scripts/record_window.py`, give up on a receiver (as for `REFUSALS`) when its `KiwiError` is `same_source` (a Kiwi's `badp=5`: one connection per address) or is `busy` with `detail == "badp=1"` (no free channel without a password), instead of retrying it every `RETRY_S` until the window ends. A `busy` from `too_busy=N` is still retried.
+**What:** In `apps/radio/scripts/record_window.py`:
+- Give up on the other answers that never clear within a window instead of retrying them every `RETRY_S`: `redirect` (`kiwi.py`, "redirected to … use that address instead"), `invalid` (an address we can't dial) and `bad_rate` (an unsupported sample rate).
+- Bound `same_source` (`badp=5`) retries instead of the window-wide `connected` latch. Today a receiver that dropped us after the handshake but before any audio gives up on its first `badp=5`, which may be our own dead connection. One that has sent audio retries every 20 s until the window ends, even against a real second listener on our address. For example, give up after 3 in a row.
+- Stop the run on a local write failure (full disk, missing `--out-dir`) instead of treating the `OSError` as a network drop and redialing every receiver every 20 s. Also keep a cleanup `OSError` in `record_segment`'s `finally` from hiding the `KiwiError` that was already being raised.
 
-**Why:** Since the badp remap (#144), `badp=1` is `busy`, not `password`, so the script no longer gives up on it, and `badp=5` is `same_source`; the script retries anything not in `REFUSALS`. `badp=1` is also what a receiver that takes nobody without a password sends, forever, so the script would redial it every 20 s for a whole window. The owner chose to give up on both, as the script did for `badp=1` before (2026-11-27). Moved out of the #144 PR by the owner (2026-11-27): the pre-gate needs a test lane for the script, and an empty-lane declaration (`"apps/radio/scripts/record_window.py": []` in `.gstack/pregate.json`) only counts once it is on main.
+**Why:** The #200 reviews (Red Team, Claude adversarial and Codex) found these edge cases. None leaves a channel open, and all end with the window. The owner chose to ship #200 with them noted and follow up here (2026-11-29).
 
-**Context:** Land the `.gstack/pregate.json` declaration in its own PR first, or add a test that names the script, then make the one-line change.
+**Context:** `refused(e, connected)` and `record_segment(..., on_connect)` in the script; `tests/test_record_window.py` has the `dial` and `segment` fixtures to extend.
 
 **Effort:** S
-**Priority:** P4
+**Priority:** P3
 **Depends on:** None
 
 ### Receiver log: review notes from #144
