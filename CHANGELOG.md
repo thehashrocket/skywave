@@ -14,6 +14,16 @@ Notable changes to skywave, newest first. Versions come from `VERSION` (four par
 ### Changed
 - **A Pick best started from a station page is recorded as its own kind of run** for the receiver-ranking research, so those answers can be told apart from searches and browsing. Answers saved from this release on carry the next version of Pick best's context; the research queries need that version added after deploy.
 
+## [0.64.22.0] - 2026-11-28 ([#97](https://github.com/thehashrocket/skywave/issues/97))
+
+### Added
+- **You can move your saved frequencies to another browser or device.** On the public site, Saved frequencies has Export file, Import file and Copy link. Export downloads `skywave-presets.json`; Import reads one back, skips frequencies you already have (same frequency and mode), stops at the 200-preset limit and says how many were added, already saved, rejected or didn't fit. A file that isn't a presets file, or is from a version the page can't read, adds nothing. The shared presets stay read-only.
+- **A share link carries your list, and nothing is added until you say so.** Opening a link shows "Add N presets?" with the list, and adds them only when you press Add (Cancel or Esc adds nothing). The list rides after the `#` in the address, which browsers never send to Skywave's server, and the page clears it from the address bar as soon as it opens; Vercel Web Analytics is also told to drop it. A link pasted into an open tab works too. A link holds up to 200 presets and about 16,000 characters; past that, Copy link asks you to use the file.
+- **Links leave out when each preset was saved; the file keeps it.** A link goes to other people, and the minute you saved each frequency says when you listen.
+- **Tabs stay in step.** A save, delete or import in one tab shows in your other Skywave tabs, so an older tab can't write its list over an import, and Export and Copy link include presets another tab saved.
+- **A link that can't be read says so and can still be copied.** It's cleared from the address bar like any other, with a Copy the link button to try it in another browser. A crafted link that would expand past 1 MB is dropped before it can freeze the tab.
+- **Where the browser blocks storage, an import keeps what you saved this visit** and says the result won't last after a reload, instead of replacing the list or claiming it was kept.
+
 ## [0.64.21.0] - 2026-11-28 ([#144](https://github.com/thehashrocket/skywave/issues/144))
 
 ### Changed
