@@ -175,6 +175,12 @@ describe("unbatched tRPC paths", () => {
     const { UNBATCHED_PATHS } = await import("@/lib/unbatched");
     for (const path of UNBATCHED_PATHS) expect(Object.keys(appRouter._def.procedures)).toContain(path);
   });
+
+  // Value: protects=#130 final review: the next-season hints, which can wait on HFCC and eibispace.de on a fresh server, go on their own request, so the listening page's quick batched queries (beacon status, last heard) aren't held up behind them; fails_when=nextSeason.hints rejoins the batch; why_new=Red Team found it batched twice; seam=none; no_claim=network behaviour of httpLink
+  it("sends the next-season hints on their own", async () => {
+    const { UNBATCHED_PATHS } = await import("@/lib/unbatched");
+    expect(UNBATCHED_PATHS.has("nextSeason.hints")).toBe(true);
+  });
 });
 
 describe("receivers.list", () => {

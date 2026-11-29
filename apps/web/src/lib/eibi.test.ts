@@ -386,6 +386,15 @@ describe("seasonLong (#130)", () => {
     expect(seasonLong({ from: "1511" }, "b26")).toBe(false);
     expect(seasonLong({ to: "3103" }, "b26")).toBe(false);
   });
+
+  // Value: protects=#130 final review: a season's first week runs past a month's end (A27 begins Sun 28 Mar 2027, B27 Sun 31 Oct 2027), so "0104" in A27 and "0111" in B27 are first-week starts; fails_when=the B27 preview (Oct 2027) reads April-dated A27 rows as windows and calls a change of days "same"; why_new=the first check compared the day of the month only; seam=none; no_claim=none
+  it("counts a first week that crosses into the next month", () => {
+    expect(seasonLong({ from: "0104", to: "3010" }, "a27")).toBe(true);
+    expect(seasonLong({ from: "0111" }, "b27")).toBe(true);
+    expect(seasonLong({ from: "0711" }, "b27")).toBe(true);
+    expect(seasonLong({ from: "1504" }, "a27")).toBe(false);
+    expect(seasonLong({ from: "2703" }, "a27")).toBe(false);
+  });
 });
 
 describe("onAirAt with bounds (#148)", () => {

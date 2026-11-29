@@ -126,9 +126,13 @@ function endsSeason(ddmm: string, season: string): boolean {
  */
 export function seasonLong(row: { from?: string; to?: string }, season: string): boolean {
   const start = new Date(seasonStartMs(season));
+  const startDay = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate());
+  // By date, across a month's or year's end: A27 begins 28 Mar, so "0104" is its fifth day.
   const startsIt = (ddmm: string) => {
-    const lag = Number(ddmm.slice(0, 2)) - start.getUTCDate();
-    return Number(ddmm.slice(2)) === start.getUTCMonth() + 1 && lag >= 0 && lag <= 7;
+    const month = Number(ddmm.slice(2)) - 1;
+    const year = start.getUTCFullYear() + (month < start.getUTCMonth() ? 1 : 0);
+    const lag = (Date.UTC(year, month, Number(ddmm.slice(0, 2))) - startDay) / DAY;
+    return lag >= 0 && lag <= 7;
   };
   return (!row.from || startsIt(row.from)) && (!row.to || endsSeason(row.to, season));
 }
