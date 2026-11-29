@@ -134,6 +134,18 @@
 
 ## Web app
 
+### Next-season preview: confirm HFCC's A27 zip address (#130 follow-up)
+
+**What:** When HFCC opens its A27 data page (`https://new.hfcc.org/data/a27/index.phtml`, likely early December 2026, as A26's opened on 8 Dec 2025), check the zip's real name against `hfccZipUrl` in `apps/web/src/lib/hfcc.ts` (`https://new.hfcc.org/data/a27/a27allx2.zip`) and that it holds `A27all00.TXT`, `site.txt`, `broadcas.txt` and `language.txt`. After the window opens on 28 February 2027, look for `stations.nextSeason: no a27 zip at` warnings in the Vercel logs, and open a few station pages (BBC's, VOA's) several times to see how often the section shows. Each server keeps its own copy and waits at most 3 s for HFCC when it has none (owner, #130), so a cold server behind a slow HFCC renders without it; the readout's "Next season" link, served by a warm server, can then land on a page with no section (#130 review, accepted). If either happens often, move the plans to a store all servers share (runtime cache or database).
+
+**Why:** The address is inferred from the A26 and B26 zips; A27's wasn't published when #130 was built. A wrong address shows no preview for the four weeks it exists. A 404 in the window logs a warning naming the address, not an info line, but nobody reads logs unprompted.
+
+**Context:** The preview only runs in the 28 days before a season change (`previewWindow` in `apps/web/src/lib/eibi.ts`), so a broken address can't show before then.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** HFCC opening A27 data
+
 ### Signal stations: verify the seed catalog before the panel ships (#98 follow-up)
 
 **What:** Check these entries in `apps/web/src/lib/signal-stations.ts` against Priyom (priyom.org) or the operators, and fix any that are wrong. Done in v0.58.2.1: CHU's end date (2026-06-22, not 2023-10-09, which was CBC's time signal), The Pip's and Squeaky Wheel's mode (USB on Priyom) and Squeaky Wheel's channels (Priyom confirms 5367/3363.5; VE3SUN's 3829.18/3830.45 is stale). Still open: (3) their day/night switch times: since v0.64.2.0 `dayNight` follows EiBi's month-window hours (#168), and the sun at the transmitter only when EiBi has none, so check a dawn and a dusk on a live Kiwi against EiBi's times; (5) the credit line the panel shows for Priyom (CC BY-NC-SA 4.0), which the numbers-station entries come from; (6) how long numbers-station transmissions last: `PRIYOM_ON_AIR_MS` in `apps/web/src/lib/priyom-schedule.ts` counts a transmission as on air for 10 minutes after its listed start, an estimate, since Priyom gives no end time (its pages bound it only from above: E07, V07 and M12 repeat every 20 minutes). Listen by ear to a few E11, E07, S06 and M12 slots on a Kiwi, note when each ends, and set the window to the shortest typical length so Listen never lands after a message has ended.
