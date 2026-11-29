@@ -169,6 +169,41 @@ describe("matchNextSeason (#130)", () => {
     ]);
   });
 
+  // Value: protects=#130 final review (Codex): a station learns a code only from a filing on a weekday it airs that slot, so a broadcaster leasing the same frequency, site and hours on other days isn't shown as the station's plans; a slot past midnight shares the next day (Saturday 2300–0100 meets a Sunday 0000–0100 filing); a dated slot (a December special) teaches nothing; fails_when=a weekend station's page lists a weekday leaseholder's filings as its own, or a night slot never matches its own code; why_new=evidence checked only frequency, site and hours; seam=hand-built tables; no_claim=filings for part of next season (their dates can't be compared with this season's)
+  it("learns nothing from the same hours on other days", () => {
+    const plans = match(
+      [
+        { ...e("Weekend Radio", 7300, "0600-0700", "X-b"), days: "Sa,Su" },
+        { ...e("Night Owl", 7400, "2300-0100", "X-b"), days: "Sa" },
+        { ...e("Holiday Radio", 7500, "0600-0700", "X-b"), from: "0112", to: "3112" },
+      ],
+      [
+        // HFCC's days count from Sunday: "23456" is Monday to Friday, "1" Sunday.
+        h(7300, "0600-0700", "BBB", "WKD", { days: "23456" }),
+        h(7400, "0000-0100", "BBB", "OWL", { days: "1" }),
+        h(7500, "0600-0700", "BBB", "HOL"),
+      ],
+    );
+    expect([...plans.byStation.keys()]).toEqual(["night-owl"]);
+    expect(plans.unmatched.map((x) => [x.khz, x.broadcaster])).toEqual([
+      [7300, "WKD"],
+      [7500, "HOL"],
+    ]);
+  });
+
+  // Value: protects=#130 final review (Codex): HFCC's end date is the last day on the air, so a filing of exactly 28 days (1 to 28 of a month) is the season's, not a one-off; 27 days is still a one-off; fails_when=a month-long filing vanishes from station plans and the unmatched list; why_new=the one-off cut compared the dates' gap, a day short; seam=hand-built tables; no_claim=none
+  it("counts a filing's last day when telling a one-off", () => {
+    const from = SWITCH + 100 * 86_400_000;
+    const plans = match(
+      [],
+      [
+        h(7600, "0600-0700", "FAR", "ONE", { fromMs: from, toMs: from + 27 * 86_400_000 }),
+        h(7700, "0600-0700", "FAR", "ONE", { fromMs: from, toMs: from + 26 * 86_400_000 }),
+      ],
+    );
+    expect(plans.unmatched.map((x) => x.khz)).toEqual([7600]);
+  });
+
   // Value: protects=#130 a catalog station (WWV), whose page is /signals and has no plans section, never gets a plan or a readout hint; its filings stay in the unmatched list; fails_when=the catalog skip goes and the readout links WWV to a /stations page that redirects away from the plans; why_new=every other case uses EiBi-only stations; seam=none; no_claim=which names count as catalog (signal-stations.ts)
   it("gives a catalog station no plan", () => {
     const plans = match(

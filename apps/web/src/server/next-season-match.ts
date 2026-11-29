@@ -22,8 +22,11 @@ import { groupName, groupStations, rowKey, stationSlug, type StationRow } from "
  * HFCC names broadcasters by its own codes (BRC), not EiBi's station names, so
  * a station's code is learned from evidence: a filed row on a frequency the
  * station uses now (within MATCH_KHZ), from the same site (HFCC's and EiBi's
- * coordinates within SITE_KM), at an overlapping time. Time matters: a site
- * rents one frequency to different broadcasters at different hours.
+ * coordinates within SITE_KM), at an overlapping time on a shared weekday.
+ * Time matters: a site rents one frequency to different broadcasters at
+ * different hours, or on different days. Only this season's weekly,
+ * season-long slots teach; HFCC's dates are next season's, so a filing's
+ * date window can't be checked against them.
  *
  * - A station learns a code from at least min(3, 20% of its slots) slots of
  *   evidence, so one coincidence can't hand a big station someone else's code.
@@ -48,10 +51,11 @@ const EVIDENCE_CAP = 3;
 const EDGE_SLACK_MIN = 15;
 /** A code one station learned is wholly its own when this share of its rows are on the station's frequencies now. */
 const OWN_CODE_SHARE = 0.5;
-/** A filed row shorter than this is a one-off (a holiday special), not the season's schedule. */
-const ONE_OFF_MS = 28 * 86_400_000;
+const DAY_MS = 86_400_000;
+/** A filed row on the air fewer days than this is a one-off (a holiday special), not the season's schedule. */
+const ONE_OFF_MS = 28 * DAY_MS;
 /** HFCC's dates for a whole-season row are a few days off the change days. */
-const SEASON_SLACK_MS = 7 * 86_400_000;
+const SEASON_SLACK_MS = 7 * DAY_MS;
 
 export type NextSeasonPlans = {
   planSeason: string;
@@ -117,6 +121,12 @@ function weekSpans({ start, end, days }: WeeklySlot, slack = 0): [number, number
     return length + 2 * slack >= 1440 ? [base, base + 1440] : [base + start - slack, base + start + length + slack];
   });
 }
+/** Whether two weekly slots share a minute of the week (a slot past midnight runs into the next day, Sunday into Monday). */
+function weeksOverlap(a: WeeklySlot, b: WeeklySlot): boolean {
+  return weekSpans(a).some(([a0, a1]) =>
+    weekSpans(b).some(([b0, b1]) => [-WEEK, 0, WEEK].some((shift) => a0 < b1 + shift && b0 + shift < a1)),
+  );
+}
 const insideWeek = (s: WeeklySlot, mask: Uint8Array) =>
   weekSpans(s).every(([from, to]) => {
     for (let m = from; m < to; m++) if (!mask[m % WEEK]) return false;
@@ -158,8 +168,12 @@ export function matchNextSeason({
   eibiSites: SiteTable;
 }): NextSeasonPlans {
   const seasonEnd = seasonStartMs(seasonAfter(planSeason));
-  // The season's own rows: not one-offs, not ended before it starts.
-  const rows = hfcc.rows.filter((h) => h.toMs - h.fromMs >= ONE_OFF_MS && h.toMs >= switchMs && h.fromMs < seasonEnd);
+  // The season's own rows: not one-offs, not ended before it starts. HFCC's end date is the
+  // last day on the air, so a row runs a day longer than its dates are apart.
+  const rows = hfcc.rows.filter(
+    (h) => h.toMs + DAY_MS - h.fromMs >= ONE_OFF_MS && h.toMs >= switchMs && h.fromMs < seasonEnd,
+  );
+  const filedWeekdays = rows.map((h) => hfccWeekdays(h.days));
   // Filed rows by whole kHz, so each EiBi row looks at a few candidates, not thousands.
   const byKhz = new Map<number, number[]>();
   rows.forEach((h, i) => push(byKhz, Math.round(h.khz), i));
@@ -188,14 +202,19 @@ export function matchNextSeason({
     const slug = stationSlug(b.station);
     if (groups.get(slug)?.catalog) continue;
     push(listedBySlug, slug, b);
-    if (!b.site) continue;
+    // Only a weekly, season-long slot teaches: a dated one (a December special) or one on
+    // a pattern of days ("2.Su") says nothing about who files that airtime next season.
+    const days = b.from || b.to ? null : weekdaySet(b.days);
+    if (!b.site || !days) continue;
     let l = learning.get(slug);
     if (!l) learning.set(slug, (l = { slots: new Set(), evidence: new Map(), direct: new Set() }));
     const slot = `${b.khz}|${b.start}|${b.end}|${b.site}`;
     l.slots.add(slot);
     for (const i of candidatesNear(b.khz)) {
       const h = rows[i]!;
-      if (!timesOverlap(h, b) || !sameSite(h.loc, b.site)) continue;
+      // The same hours on other days are someone else's: a site leases one frequency by the day too.
+      if (!timesOverlap(h, b) || !weeksOverlap({ ...h, days: filedWeekdays[i]! }, { ...b, days })) continue;
+      if (!sameSite(h.loc, b.site)) continue;
       l.direct.add(i);
       const slots = l.evidence.get(h.brc) ?? new Set();
       slots.add(slot);
