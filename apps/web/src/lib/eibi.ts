@@ -119,6 +119,21 @@ function endsSeason(ddmm: string, season: string): boolean {
 }
 
 /**
+ * Whether a row runs the whole season despite its dates (#130): no start date
+ * or one in the season's first week ("2810" in B26, which began 25 Oct), and
+ * no end date or one on the season's last day ("2703"). EiBi dates many
+ * season-long rows that way; only a real window (a month, an event) isn't.
+ */
+export function seasonLong(row: { from?: string; to?: string }, season: string): boolean {
+  const start = new Date(seasonStartMs(season));
+  const startsIt = (ddmm: string) => {
+    const lag = Number(ddmm.slice(0, 2)) - start.getUTCDate();
+    return Number(ddmm.slice(2)) === start.getUTCMonth() + 1 && lag >= 0 && lag <= 7;
+  };
+  return (!row.from || startsIt(row.from)) && (!row.to || endsSeason(row.to, season));
+}
+
+/**
  * A season's CSV (sked-a26.csv, sked-b26.csv...) as broadcasts sorted by
  * frequency. Drops inactive entries, ones for the other season, and
  * alternative or spurious frequencies. Throws if the text isn't the

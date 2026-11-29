@@ -1,4 +1,12 @@
-import { MATCH_KHZ, seasonAfter, seasonStartMs, weekdaySet, type ListedBroadcast } from "@/lib/eibi";
+import {
+  MATCH_KHZ,
+  seasonAfter,
+  seasonFor,
+  seasonLong,
+  seasonStartMs,
+  weekdaySet,
+  type ListedBroadcast,
+} from "@/lib/eibi";
 import type { SiteTable } from "@/lib/eibi-sites";
 import { distanceKm } from "@/lib/great-circle";
 import {
@@ -168,6 +176,8 @@ export function matchNextSeason({
   eibiSites: SiteTable;
 }): NextSeasonPlans {
   const seasonEnd = seasonStartMs(seasonAfter(planSeason));
+  // This season, whose EiBi rows are compared: a row dated to its own first and last days runs all of it.
+  const thisSeason = seasonFor(switchMs - 1);
   // The season's own rows: not one-offs, not ended before it starts. HFCC's end date is the
   // last day on the air, so a row runs a day longer than its dates are apart.
   const rows = hfcc.rows.filter(
@@ -306,11 +316,11 @@ export function matchNextSeason({
           was: [...new Map(overlapping.map((r) => [`${r.start}|${r.end}`, { start: r.start, end: r.end }])).values()],
         };
       // Same times. The same weekdays too, compared the same way by minute of the week
-      // against this season's weekly, season-long rows (EiBi's dated or one-day rows,
-      // "31Dec", "2.Su", are no pattern to compare); and not a filing for part of the
+      // against this season's weekly, season-long rows (EiBi's windowed or one-day rows,
+      // "0112;3112", "2.Su", are no pattern to compare); and not a filing for part of the
       // season where the station now runs all of it. Else the days or dates change.
       const weekly = overlapping.flatMap((r) => {
-        const days = r.from || r.to ? null : weekdaySet(r.days);
+        const days = seasonLong(r, thisSeason) ? weekdaySet(r.days) : null;
         return days ? [{ ...r, days }] : [];
       });
       const filed = { ...e, days: filedDays.get(e)! };
@@ -321,12 +331,13 @@ export function matchNextSeason({
       const daysKept = weekly.every((r) => insideWeek(r, filedWeek));
       const daysAdded =
         weekly.length > 0 && !sharedCodes.has(e.brc) && !insideWeek(filed, weekMask(weekly, EDGE_SLACK_MIN));
-      const datesCut = !!(e.from || e.to) && overlapping.some((r) => !r.from && !r.to);
+      const datesCut = !!(e.from || e.to) && overlapping.some((r) => seasonLong(r, thisSeason));
       return { ...e, change: !daysKept || daysAdded || datesCut ? "days-dates" : "same" };
     });
     // Not filed: a row with no filed minute on its frequency, from a site the station files
     // from (a site that files nothing, Taiwan's or a jammer's, says nothing either way). A
-    // row that ends on its own date (a month window, an event) isn't expected next season.
+    // row that ends on its own date (a month window, an event) isn't expected next season;
+    // one ending on the season's last day runs the season out, so it is.
     const filedLocs = [...new Set([...indices].map((i) => rows[i]!.loc))];
     const filesFrom = (site: string | undefined) => !!site && filedLocs.some((loc) => sameSite(loc, site));
     const eligible = new Set(
@@ -335,7 +346,8 @@ export function matchNextSeason({
         .map((b) => rowKey({ ...b, drm: groupName(b.station).drm })),
     );
     const notFiled = now.filter(
-      (r: StationRow) => !r.to && eligible.has(rowKey(r)) && !touches(r, maskOn(entries, r.khz)),
+      (r: StationRow) =>
+        seasonLong({ to: r.to }, thisSeason) && eligible.has(rowKey(r)) && !touches(r, maskOn(entries, r.khz)),
     );
     byStation.set(slug, {
       planSeason,

@@ -190,6 +190,32 @@ describe("matchNextSeason (#130)", () => {
     expect(plans.unmatched.map((x) => [x.khz, x.broadcaster])).toEqual([[7300, "WKD"]]);
   });
 
+  // Value: protects=#130 final review: a slot EiBi dates to the season's own first week and last day ("2810;2703" in B26) runs the season out, so it is listed when nothing is filed for it, its weekdays are compared, and a filing for part of next season against it reads as a change of dates; a real window ("0112;3112") still isn't expected next season; fails_when=a dropped season-long slot goes unlisted, or its change of days or dates reads "same"; why_new=the three checks took any end date as a window; seam=hand-built tables; no_claim=none
+  it("counts a slot dated to the season's ends as the whole season", () => {
+    const season = { from: "2810", to: "2703" };
+    const plans = match(
+      [
+        { ...e("Radio One", 6000, "0600-0700", "X-a"), ...season },
+        { ...e("Radio One", 7000, "0600-0700", "X-a"), ...season },
+        { ...e("Radio One", 8000, "0600-0700", "X-a"), ...season },
+        { ...e("Radio One", 5000, "0600-0700", "X-a"), ...season },
+        { ...e("Radio One", 4000, "0600-0700", "X-a"), from: "0112", to: "3112" },
+      ],
+      [
+        h(6000, "0600-0700", "AAA", "ONE"),
+        h(7000, "0600-0700", "AAA", "ONE", { days: "246" }),
+        h(8000, "0600-0700", "AAA", "ONE", { toMs: SWITCH + 40 * 86_400_000 }),
+      ],
+    );
+    const plan = plans.byStation.get("radio-one")!;
+    expect(plan.entries.map((x) => [x.khz, x.change])).toEqual([
+      [6000, "same"],
+      [7000, "days-dates"],
+      [8000, "days-dates"],
+    ]);
+    expect(plan.notFiled.map((r) => r.khz)).toEqual([5000]);
+  });
+
   // Value: protects=#130 final review (Codex): HFCC's end date is the last day on the air, so a filing of exactly 28 days (1 to 28 of a month) is the season's, not a one-off; 27 days is still a one-off; fails_when=a month-long filing vanishes from station plans and the unmatched list; why_new=the one-off cut compared the dates' gap, a day short; seam=hand-built tables; no_claim=none
   it("counts a filing's last day when telling a one-off", () => {
     const from = SWITCH + 100 * 86_400_000;

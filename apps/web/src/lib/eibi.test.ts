@@ -13,6 +13,7 @@ import {
   scheduledBetween,
   scheduledOn,
   seasonFor,
+  seasonLong,
   seasonStartMs,
   shortLabel,
   speaks,
@@ -372,6 +373,18 @@ describe("EiBi schedule", () => {
       ["toString", "string", true],
     ]);
     expect(languageNames("constructor,E")).toBe("English");
+  });
+});
+
+describe("seasonLong (#130)", () => {
+  // Value: protects=#130 final review: a row EiBi dates to its season's first week and last day runs the whole season (B26 began 25 Oct and ends 27 Mar), while a month window or a start weeks in doesn't; fails_when=a season-long row is taken for a window, or a December window for the season; why_new=the next-season checks took any date as a window; seam=none; no_claim=EiBi's slips (a wrong month)
+  it("tells a season-long row from a window", () => {
+    expect(seasonLong({}, "b26")).toBe(true);
+    expect(seasonLong({ from: "2810", to: "2703" }, "b26")).toBe(true);
+    expect(seasonLong({ to: "2603" }, "b26")).toBe(true);
+    expect(seasonLong({ from: "0112", to: "3112" }, "b26")).toBe(false);
+    expect(seasonLong({ from: "1511" }, "b26")).toBe(false);
+    expect(seasonLong({ to: "3103" }, "b26")).toBe(false);
   });
 });
 
