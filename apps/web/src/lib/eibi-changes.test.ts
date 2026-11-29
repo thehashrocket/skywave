@@ -123,6 +123,32 @@ describe("diffSchedules (#127)", () => {
     const d = diff([b("BBC"), b("Radio Y")], [b("BBC", { khz: 9420 }), b("Radio Z")]);
     expect(describeDiff(d)).toBe("1 new, 1 dropped, 1 changed: BBC (1 moved); Radio Y dropped; Radio Z new");
   });
+
+  // Value: protects=#127 a big refresh's log line names the first ten stations (by slug) and counts the rest, so one line stays one line; fails_when=the LOGGED_STATIONS cut or its "and N more" count is dropped or off by one; why_new=the summary test has three stations only; seam=none; no_claim=what the log store does with long lines
+  it("names ten stations in the log line and counts the rest", () => {
+    const eleven = "ABCDEFGHIJK".split("").map((c, i) => b(`Radio ${c}`, { khz: 6000 + i }));
+    const line = describeDiff(diff([], eleven));
+    expect(line.startsWith("11 new, 0 dropped, 0 changed: Radio A new; ")).toBe(true);
+    expect(line.endsWith("; Radio J new; and 1 more")).toBe(true);
+    expect(line).not.toContain("Radio K");
+  });
+
+  // Value: protects=#127 a station's changes read in the order of its schedule now: by the frequency and start each change is at after it (a move's new frequency, a retime's new start), whatever kind it is; fails_when=the final sort is dropped (changes come out grouped by kind) or sorts on where a change came from; why_new=every other diff test yields one or two changes, never an order across kinds; seam=none; no_claim=none
+  it("orders a station's changes by where each one is now", () => {
+    const prev = [b("BBC"), b("BBC", { khz: 15000, start: 120, end: 180 })];
+    const next = [
+      b("BBC", { start: 900, end: 960 }),
+      b("BBC", { start: 600, end: 660 }),
+      b("BBC", { khz: 6000, start: 120, end: 180 }),
+      b("BBC", { khz: 5000, start: 60, end: 120 }),
+    ];
+    expect(stationChangeLines({ kind: "changed", changes: changesOf(diff(prev, next)) })).toEqual([
+      "Added 5000 kHz, 0100–0200 UTC",
+      "Moved from 15000 to 6000 kHz, 0200–0300 UTC",
+      "9410 kHz moved from 0600–0700 UTC to 1000–1100 UTC",
+      "Added 9410 kHz, 1500–1600 UTC",
+    ]);
+  });
 });
 
 describe("looksTruncated (#127)", () => {

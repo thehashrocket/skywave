@@ -33,7 +33,10 @@ vi.mock("@/server/routers/stations", () => ({ getSchedule: async () => schedule 
 const seen = { fail: false };
 const changes = { fail: false, hang: false };
 const DAY = 24 * 60 * 60_000;
+/** Rows a test adds ahead of the shared ones (newest first, as the read returns them). */
+const extraRows: object[] = [];
 const changeRows = () => [
+  ...extraRows,
   {
     id: 2,
     at: new Date(Date.now() - DAY),
@@ -93,6 +96,7 @@ afterEach(() => {
   seen.fail = false;
   changes.fail = false;
   changes.hang = false;
+  extraRows.length = 0;
 });
 
 describe("/stations/[slug] (#129)", () => {
@@ -218,5 +222,36 @@ describe("schedule changes (#127)", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  // Value: protects=#127 a station's page lists at most 8 change lines, newest refresh first, and points to /stations/changes for the rest; fails_when=the MAX_LINES slice is dropped and a busy station's page floods with its changes, or older lines come first; why_new=the other page tests have one line per station; seam=db and getSchedule mocked; no_claim=layout
+  it("caps a station page's change lines at eight, newest first", async () => {
+    extraRows.push({
+      id: 10,
+      at: new Date(Date.now() - DAY / 2),
+      season: "b26",
+      refreshHash: "h3",
+      kind: "changed",
+      slug: "bbc",
+      name: "BBC",
+      detail: {
+        kind: "changed",
+        changes: Array.from({ length: 12 }, (_, i) => ({
+          kind: "added",
+          slot: { khz: 6000 + i * 100, start: 360, end: "420", days: "", lang: "E", target: "Eu" },
+        })),
+      },
+    });
+    // A fresh server: the log an earlier render loaded is held for an hour.
+    vi.resetModules();
+    const { default: StationPage } = await import("./page");
+    render(await StationPage(params("bbc")));
+    const section = screen.getByRole("region", { name: "Recent changes" });
+    const items = section.querySelectorAll("ul.schedule-changes > li");
+    expect(items).toHaveLength(8);
+    expect(items[0]!.textContent).toContain("Added 6000 kHz, 0600–0700 UTC");
+    expect(items[7]!.textContent).toContain("Added 6700 kHz, 0600–0700 UTC");
+    expect(section.textContent).not.toContain("Moved from 9400 to 9410 kHz");
+    expect(screen.getByRole("link", { name: "All schedule changes" }).getAttribute("href")).toBe("/stations/changes");
   });
 });
