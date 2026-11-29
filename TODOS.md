@@ -146,6 +146,22 @@
 **Priority:** P2
 **Depends on:** HFCC opening A27 data
 
+### Next-season preview: part-season filings can be credited to the wrong station (#130 follow-up)
+
+**What:** In the A27 window (from 28 February 2027), look on a few relay sites' station pages (WRMI, Nauen, Issoudun, Tashkent) for filings tagged "Filed days or dates differ" that run only part of the season. Where one turns out to be another broadcaster's, decide how to tell them apart: for example, a part-season filing teaches a station its code only when the station's own slot is dated too.
+
+**Why:** A station learns its HFCC code from filings on its frequency, site, hours and a shared weekday (`matchNextSeason` in `apps/web/src/server/next-season-match.ts`). Dates aren't checked, because HFCC's are next season's and EiBi's are this season's. So another broadcaster's filing for the same airtime in part of next season (a summer lease) can still teach a station a code that isn't its own and show that broadcaster's filings on the station's page (#130 final review, Codex; owner: PR note plus this TODO).
+
+**Context:** Days were fixed in #130: the same hours on other days no longer count.
+
+A second check belongs to the same visit. A small station can hide a big broadcaster's new filings. A station with one to four slots learns a code from a single matching filing. If it matches a big broadcaster's code (a relay lease filed under the BBC's, say), the code becomes shared and the big station keeps only the filings matching its slots now. Its new frequencies and times drop to `/stations/next-season`, and its page can read "filed as this season" when its plans change (#130 final review, native adversarial; owner: PR note plus this TODO). Look for big stations (BBC, NHK, RFI) whose pages show few changes while `/stations/next-season` lists their code's filings. If any do, let a learner with much weaker evidence keep only its own rows without making the code shared, keeping USAGM's split between VOA, Radio Martí and Radio Farda, and recalibrate on A27 data.
+
+A third check, the reverse. A station that alone learned a code takes all of it once half the code's filings are on its frequencies now (`OWN_CODE_SHARE`). With a code of two filings where the station matches one, the other, perhaps another broadcaster's frequency, shows on its page as a "new frequency" (#130 final review, Codex; owner: PR note plus this TODO). Look for stations whose page shows a new frequency under a code with only a few filings. If any are wrong, require a code to have several filings (three, say) before a station takes it whole.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** HFCC's A27 data
+
 ### Signal stations: verify the seed catalog before the panel ships (#98 follow-up)
 
 **What:** Check these entries in `apps/web/src/lib/signal-stations.ts` against Priyom (priyom.org) or the operators, and fix any that are wrong. Done in v0.58.2.1: CHU's end date (2026-06-22, not 2023-10-09, which was CBC's time signal), The Pip's and Squeaky Wheel's mode (USB on Priyom) and Squeaky Wheel's channels (Priyom confirms 5367/3363.5; VE3SUN's 3829.18/3830.45 is stale). Still open: (3) their day/night switch times: since v0.64.2.0 `dayNight` follows EiBi's month-window hours (#168), and the sun at the transmitter only when EiBi has none, so check a dawn and a dusk on a live Kiwi against EiBi's times; (5) the credit line the panel shows for Priyom (CC BY-NC-SA 4.0), which the numbers-station entries come from; (6) how long numbers-station transmissions last: `PRIYOM_ON_AIR_MS` in `apps/web/src/lib/priyom-schedule.ts` counts a transmission as on air for 10 minutes after its listed start, an estimate, since Priyom gives no end time (its pages bound it only from above: E07, V07 and M12 repeat every 20 minutes). Listen by ear to a few E11, E07, S06 and M12 slots on a Kiwi, note when each ends, and set the window to the shortest typical length so Listen never lands after a message has ended.

@@ -24,9 +24,9 @@ import { groupName, groupStations, rowKey, stationSlug, type StationRow } from "
  * station uses now (within MATCH_KHZ), from the same site (HFCC's and EiBi's
  * coordinates within SITE_KM), at an overlapping time on a shared weekday.
  * Time matters: a site rents one frequency to different broadcasters at
- * different hours, or on different days. Only this season's weekly,
- * season-long slots teach; HFCC's dates are next season's, so a filing's
- * date window can't be checked against them.
+ * different hours, or on different days. A slot on a pattern of days EiBi
+ * gives no weekdays for ("2.Su", "15Sep") skips the weekday check. Dates
+ * aren't checked: HFCC's are next season's and EiBi's this season's.
  *
  * - A station learns a code from at least min(3, 20% of its slots) slots of
  *   evidence, so one coincidence can't hand a big station someone else's code.
@@ -202,10 +202,8 @@ export function matchNextSeason({
     const slug = stationSlug(b.station);
     if (groups.get(slug)?.catalog) continue;
     push(listedBySlug, slug, b);
-    // Only a weekly, season-long slot teaches: a dated one (a December special) or one on
-    // a pattern of days ("2.Su") says nothing about who files that airtime next season.
-    const days = b.from || b.to ? null : weekdaySet(b.days);
-    if (!b.site || !days) continue;
+    if (!b.site) continue;
+    const days = weekdaySet(b.days);
     let l = learning.get(slug);
     if (!l) learning.set(slug, (l = { slots: new Set(), evidence: new Map(), direct: new Set() }));
     const slot = `${b.khz}|${b.start}|${b.end}|${b.site}`;
@@ -213,7 +211,7 @@ export function matchNextSeason({
     for (const i of candidatesNear(b.khz)) {
       const h = rows[i]!;
       // The same hours on other days are someone else's: a site leases one frequency by the day too.
-      if (!timesOverlap(h, b) || !weeksOverlap({ ...h, days: filedWeekdays[i]! }, { ...b, days })) continue;
+      if (!timesOverlap(h, b) || (days && !weeksOverlap({ ...h, days: filedWeekdays[i]! }, { ...b, days }))) continue;
       if (!sameSite(h.loc, b.site)) continue;
       l.direct.add(i);
       const slots = l.evidence.get(h.brc) ?? new Set();
