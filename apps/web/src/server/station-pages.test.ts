@@ -18,7 +18,7 @@ const b = (station: string, over: Partial<Broadcast> = {}): Broadcast => ({
   ...over,
 });
 
-type Row = { slug: string; name: string; firstSeason: string; firstSeenAt: Date; lastSeason: string; lastSeenAt: Date };
+type Row = { slug: string; name: string; firstSeason: string; firstSeenAt: Date; lastSeason: string; lastSeasonAt: Date };
 
 /** An in-memory seenStation table with the calls recordSeenStations makes. */
 function fakeDb(rows: Row[] = []) {
@@ -34,13 +34,13 @@ function fakeDb(rows: Row[] = []) {
         where,
         data,
       }: {
-        where: { slug: { in: string[] }; lastSeason: { not: string }; lastSeenAt: { lt: Date } };
+        where: { slug: { in: string[] }; lastSeason: { not: string }; lastSeasonAt: { lt: Date } };
         data: Partial<Row>;
       }) => {
         let count = 0;
         for (const slug of where.slug.in) {
           const r = table.get(slug);
-          if (r && r.lastSeason !== where.lastSeason.not && r.lastSeenAt < where.lastSeenAt.lt && ++count)
+          if (r && r.lastSeason !== where.lastSeason.not && r.lastSeasonAt < where.lastSeasonAt.lt && ++count)
             Object.assign(r, data);
         }
         return { count };
@@ -55,28 +55,28 @@ describe("recordSeenStations", () => {
   it("adds new stations and moves known ones on", async () => {
     const old = new Date("2026-04-01T00:00:00Z");
     const { db, table } = fakeDb([
-      { slug: "bbc", name: "BBC", firstSeason: "a26", firstSeenAt: old, lastSeason: "a26", lastSeenAt: old },
+      { slug: "bbc", name: "BBC", firstSeason: "a26", firstSeenAt: old, lastSeason: "a26", lastSeasonAt: old },
     ]);
     const now = Date.parse("2026-11-10T12:00:00Z");
     await recordSeenStations(db, { season: "b26", broadcasts: [b("BBC"), b("Radio Y"), b("WWV")] }, now);
     expect([...table.keys()].sort()).toEqual(["bbc", "radio-y"]);
-    expect(table.get("bbc")).toMatchObject({ firstSeason: "a26", lastSeason: "b26", lastSeenAt: new Date(now) });
+    expect(table.get("bbc")).toMatchObject({ firstSeason: "a26", lastSeason: "b26", lastSeasonAt: new Date(now) });
     expect(table.get("radio-y")).toMatchObject({ name: "Radio Y", firstSeason: "b26", lastSeason: "b26" });
   });
 
-  // Value: protects=#129 owner (ship review D5): a server recording the season the table already has updates no row, so cold starts don't rewrite ~3,000 rows each, and a late write of an older season never moves a station's season back; fails_when=the update matches rows whose season is unchanged, or the lastSeenAt guard is dropped; why_new=adversarial review (writes scale with cold starts) and coverage gap G1; seam=in-memory db; no_claim=Postgres write volume
+  // Value: protects=#129 owner (ship review D5): a server recording the season the table already has updates no row, so cold starts don't rewrite ~3,000 rows each, and a late write of an older season never moves a station's season back; fails_when=the update matches rows whose season is unchanged, or the lastSeasonAt guard is dropped; why_new=adversarial review (writes scale with cold starts) and coverage gap G1; seam=in-memory db; no_claim=Postgres write volume
   it("writes nothing for a season already recorded, and never moves a season back", async () => {
     const seen = new Date("2026-11-01T00:00:00Z");
     const { db, table } = fakeDb([
-      { slug: "bbc", name: "BBC", firstSeason: "a26", firstSeenAt: seen, lastSeason: "b26", lastSeenAt: seen },
+      { slug: "bbc", name: "BBC", firstSeason: "a26", firstSeenAt: seen, lastSeason: "b26", lastSeasonAt: seen },
     ]);
     const updateMany = (db as unknown as { seenStation: { updateMany: ReturnType<typeof vi.fn> } }).seenStation
       .updateMany;
     await recordSeenStations(db, { season: "b26", broadcasts: [b("BBC")] }, Date.parse("2026-11-20T00:00:00Z"));
     expect(await updateMany.mock.results[0]!.value).toEqual({ count: 0 });
-    expect(table.get("bbc")).toMatchObject({ lastSeason: "b26", lastSeenAt: seen });
+    expect(table.get("bbc")).toMatchObject({ lastSeason: "b26", lastSeasonAt: seen });
     await recordSeenStations(db, { season: "a26", broadcasts: [b("BBC")] }, Date.parse("2026-10-20T00:00:00Z"));
-    expect(table.get("bbc")).toMatchObject({ lastSeason: "b26", lastSeenAt: seen });
+    expect(table.get("bbc")).toMatchObject({ lastSeason: "b26", lastSeasonAt: seen });
   });
 });
 

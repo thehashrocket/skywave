@@ -16,7 +16,7 @@ type SeenClient = Pick<typeof Db, "seenStation">;
  * Two statements, both idempotent, so two servers recording at once is fine.
  * Only a row whose season moves is updated (owner, #129 ship review): every
  * cold server records the schedule it fetched, and the same season again
- * writes nothing. So lastSeenAt is when the station was first seen in its
+ * writes nothing. So lastSeasonAt is when the station was first seen in its
  * lastSeason, which keeps an older fetch from moving the season back.
  */
 export async function recordSeenStations(
@@ -34,13 +34,13 @@ export async function recordSeenStations(
       firstSeason: schedule.season,
       firstSeenAt: at,
       lastSeason: schedule.season,
-      lastSeenAt: at,
+      lastSeasonAt: at,
     })),
     skipDuplicates: true,
   });
   await db.seenStation.updateMany({
-    where: { slug: { in: groups.map((g) => g.slug) }, lastSeason: { not: schedule.season }, lastSeenAt: { lt: at } },
-    data: { lastSeason: schedule.season, lastSeenAt: at },
+    where: { slug: { in: groups.map((g) => g.slug) }, lastSeason: { not: schedule.season }, lastSeasonAt: { lt: at } },
+    data: { lastSeason: schedule.season, lastSeasonAt: at },
   });
 }
 

@@ -220,12 +220,16 @@ model PriyomFeed {
 /// say a station is off the air rather than 404 once it has been seen. Written
 /// after the response; never read by the schedule itself. #127 may build on it.
 model SeenStation {
-  slug        String   @id
+  slug         String   @id
   /// The page's name when first seen.
-  name        String
+  name         String
   /// EiBi seasons ("b26") it was first and last listed in.
-  firstSeason String
-  firstSeenAt DateTime
-  lastSeason  String
-  lastSeenAt  DateTime
+  firstSeason  String
+  /// When it was first seen at all.
+  firstSeenAt  DateTime
+  lastSeason   String
+  /// When it was first seen in lastSeason: a row changes only when its season
+  /// does, so this is not the latest sighting. Keeps an older fetch from
+  /// moving the season back.
+  lastSeasonAt DateTime
 }

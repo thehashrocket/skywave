@@ -5,7 +5,7 @@ CREATE TABLE "SeenStation" (
     "firstSeason" TEXT NOT NULL,
     "firstSeenAt" TIMESTAMP(3) NOT NULL,
     "lastSeason" TEXT NOT NULL,
-    "lastSeenAt" TIMESTAMP(3) NOT NULL,
+    "lastSeasonAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "SeenStation_pkey" PRIMARY KEY ("slug")
 );
