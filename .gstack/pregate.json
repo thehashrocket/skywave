@@ -28,6 +28,7 @@
       "apps/radio/tests/test_server.py",
       "apps/radio/tests/test_noise.py"
     ],
+    "apps/radio/scripts/record_window.py": ["apps/radio/tests/test_record_window.py"],
     "apps/radio/Dockerfile": ["apps/radio/tests/test_noise.py"],
     "docker-compose.yml": ["apps/radio/tests/test_noise.py"],
     "docker-compose.prod.yml": ["apps/radio/tests/test_noise.py"],
