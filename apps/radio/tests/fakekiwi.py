@@ -77,6 +77,12 @@ class FakeKiwi:
     # Like a real Kiwi: refuse a W/F whose timestamp differs from an open SND's
     # (badp=5), and end the SND when its paired W/F closes.
     pairing: bool = True
+    # Address to listen on: "0.0.0.0" lets a radio in a container reach it
+    # (scripts/loadtest.py).
+    host: str = "127.0.0.1"
+    # Stream SND at the real rate on a fixed schedule instead of 4x faster,
+    # so a load test sees a real Kiwi's frame rate (scripts/loadtest.py).
+    realtime: bool = False
     commands: list[str] = field(default_factory=list)
     wf_commands: list[str] = field(default_factory=list)
     paths: list[str] = field(default_factory=list)
@@ -84,7 +90,7 @@ class FakeKiwi:
     _snd: dict[str, ServerConnection] = field(default_factory=dict)
 
     async def __aenter__(self) -> "FakeKiwi":
-        self._server = await serve(self._handle, "127.0.0.1", 0, ssl=self.ssl, process_request=self._redirect)
+        self._server = await serve(self._handle, self.host, 0, ssl=self.ssl, process_request=self._redirect)
         self.port = self._server.sockets[0].getsockname()[1]
         return self
 
@@ -142,6 +148,8 @@ class FakeKiwi:
                     await ws.send(b"MSG status=ok")
                     await asyncio.sleep(0.01)
             seq, n = 0, 0
+            loop = asyncio.get_running_loop()
+            start = loop.time()
             while self.drop_after is None or seq < self.drop_after:
                 empty = (
                     seq < self.empty_blocks
@@ -163,7 +171,13 @@ class FakeKiwi:
                 await ws.send(frame)
                 seq += 1
                 n += size
-                await asyncio.sleep(BLOCK / RATE / 4)  # faster than real time
+                if self.realtime:
+                    # Against a deadline, so time spent sending doesn't add up
+                    # to a slower-than-real stream.
+                    # Frames keep BLOCK's pace, like the default.
+                    await asyncio.sleep(max(0.0, start + seq * BLOCK / RATE - loop.time()))
+                else:
+                    await asyncio.sleep(BLOCK / RATE / 4)  # faster than real time
             if self.last_words is not None:
                 await ws.send(self.last_words)
                 await asyncio.sleep(0.2)

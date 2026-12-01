@@ -18,4 +18,7 @@ EXPOSE 8765
 # about 9 s for any teardown still running at exit (uncapped: a task that
 # ignores its cancels holds the exit until the container is killed). Keep the container's stop
 # period above all of it (docker-compose.yml: stop_grace_period).
-CMD ["uvicorn", "skywave_radio.server:app", "--host", "0.0.0.0", "--port", "8765", "--proxy-headers", "--timeout-graceful-shutdown", "15"]
+# --ws-per-message-deflate false: compressing every frame to the browser was
+# about 18% of the radio's CPU at 10 listeners (issue #153, scripts/loadtest.py)
+# and saved about 10% of the bytes: the audio frames don't compress at all.
+CMD ["uvicorn", "skywave_radio.server:app", "--host", "0.0.0.0", "--port", "8765", "--proxy-headers", "--timeout-graceful-shutdown", "15", "--ws-per-message-deflate", "false"]

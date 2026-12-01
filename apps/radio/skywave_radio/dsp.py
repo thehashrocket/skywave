@@ -47,15 +47,26 @@ def complex_bandpass(fs: float, low: float, high: float, ntaps: int = 255) -> np
 
 
 class StatefulFIR:
-    """An FIR filter that remembers its tail between blocks."""
+    """An FIR filter that remembers its tail between blocks.
+
+    Each block is convolved with the last len(taps) - 1 input samples in
+    front of it, which gives exactly what one long filter would. It used
+    scipy's lfilter, which costs about twice as much per block here and
+    promotes to complex128 (issue #153: it was the radio's top CPU cost per
+    listener).
+    """
 
     def __init__(self, taps: np.ndarray):
         self.taps = taps
-        self._zi = np.zeros(len(taps) - 1, dtype=np.result_type(taps, np.complex64))
+        self._history = np.zeros(len(taps) - 1, dtype=np.result_type(taps, np.complex64))
 
     def process(self, x: np.ndarray) -> np.ndarray:
-        y, self._zi = signal.lfilter(self.taps, 1.0, x, zi=self._zi)
-        return y
+        if x.size == 0:
+            # np.convolve's "valid" would swap its inputs and return samples.
+            return np.zeros(0, dtype=self._history.dtype)
+        buf = np.concatenate((self._history, x.astype(self._history.dtype, copy=False)))
+        self._history = buf[buf.size - self._history.size :]
+        return np.convolve(buf, self.taps, mode="valid")
 
 
 class DCBlocker:

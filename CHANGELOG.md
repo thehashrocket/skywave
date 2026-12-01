@@ -2,6 +2,14 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.64.27.0] - 2026-12-01 ([#153](https://github.com/thehashrocket/skywave/issues/153))
+
+### Changed
+- **The radio uses less CPU for each listener, so the one-core server can carry more people before audio gets choppy.** Measured with the new load test on one CPU: 13% less at 5 and 10 listeners and 16% less at 15. Two changes did it. The radio no longer compresses what it sends to your browser. Audio doesn't compress, so that cost about 18% of the CPU to save about a tenth of the bytes. Each listener now uses about 4 kB/s more, roughly 44 instead of 40. And the filter that picks out your station's audio does the same sums about twice as fast. What you hear is unchanged. Tests check every mode's audio against the old filter, to within one step of the 16-bit sample.
+
+### Added
+- **A load test that measures the radio's CPU per listener on your own machine.** `apps/radio/scripts/loadtest.py` runs the production image on one CPU, as the server has, against a fake receiver that streams in real time. It opens 0, 1, 5, 10 and 15 listeners with audio and the waterfall on and prints the CPU for each step, and per listener above idle. A step where any listener's audio fell behind or ran ahead of real time, or whose waterfall stalled, is marked INVALID, so a slow run can't pass as a cheap one. `--profile 10` also records where the time goes, as a flame graph. It needs Docker. Compare runs on the same machine only; a laptop core isn't the server's.
+
 ## [0.64.26.0] - 2026-11-29 ([#200](https://github.com/thehashrocket/skywave/issues/200))
 
 ### Fixed

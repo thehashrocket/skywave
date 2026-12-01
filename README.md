@@ -94,6 +94,14 @@ cd apps/radio
 
 The loop is: edit `skywave_radio/dsp.py`, rerun `demod_wav.py`, listen. Good first experiments: swap the AM envelope detector for a synchronous detector (less fading distortion), make the AGC hang time adjustable, add a noise blanker, or add NFM for 10 meters.
 
+## Measuring CPU per listener
+
+`scripts/loadtest.py` (issue #153) runs the production image on one CPU (`apps/radio/loadtest/compose.yml`) against a fake Kiwi streaming synthetic I/Q in real time. It opens 0, 1, 5, 10 and 15 listeners in turn, each with audio and the waterfall view on, and prints the radio's CPU as a share of one core per step, and per listener above the 0-listener step. A step where any listener's audio ran outside 95–105% of real time, or its waterfall under 80% of the expected rows, is marked INVALID, since its CPU figure wouldn't describe those listeners. `--profile 10` also records the radio with py-spy at 10 listeners and writes `flame.svg` and `radio.raw` (for speedscope.app) under `loadtest-out/`. It needs Docker. Compare runs on the same machine only: a laptop core isn't the Droplet's vCPU. For the live server, see `deploy/profile.sh`.
+
+```bash
+apps/radio/.venv/bin/python apps/radio/scripts/loadtest.py --profile 10
+```
+
 ## Layout
 
 ```
@@ -192,7 +200,7 @@ Google Tag Manager loads only where `NEXT_PUBLIC_GTM_ID` is set (set it for Prod
 ## Tests
 
 ```bash
-pnpm test:radio     # DSP math, a fake Kiwi for the protocol, end-to-end WebSocket sessions, the band scan and waterfall client, scripts/pregate-run.sh, deploy/stats.sh and deploy/profile.sh (against fake docker; stats.sh's tests run on Linux only), and the #61 research probes in apps/radio/spikes
+pnpm test:radio     # DSP math, a fake Kiwi for the protocol, end-to-end WebSocket sessions, the band scan and waterfall client, scripts/pregate-run.sh, deploy/stats.sh and deploy/profile.sh (against fake docker; stats.sh's tests run on Linux only), scripts/loadtest.py's counting and INVALID checks (its Docker run is by hand), and the #61 research probes in apps/radio/spikes
 pnpm test:web       # password gate, preset + receiver APIs, the station schedule, receiver ranking and Pick best, sun position, the receiver map (logic, style, panel and adapter wiring, worker route), band/S-meter math, the audio worklet's buffer
 pnpm typecheck
 ```

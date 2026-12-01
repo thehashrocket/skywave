@@ -10,3 +10,6 @@ node_modules/
 # pregate.json is the one checked in.
 .gstack/*
 !.gstack/pregate.json
+
+# scripts/loadtest.py profiles (flame graphs, raw stacks)
+loadtest-out/
