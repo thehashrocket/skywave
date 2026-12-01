@@ -1,0 +1,27 @@
+# The production radio image, set up for scripts/loadtest.py (issue #153),
+# which builds, starts and stops it.
+#
+# One CPU, like the skywave-radio Droplet, so "% of a core" means the same
+# thing here as in deploy/stats.sh. The fake Kiwi runs on the host, so the
+# radio may dial private addresses here (never in production).
+services:
+  radio:
+    build: ..
+    cpus: "1.0"
+    # The script reads the container's CPU time from /sys/fs/cgroup/cpu.stat,
+    # which is the container's own only in a private cgroup namespace.
+    cgroup: private
+    environment:
+      ALLOWED_ORIGINS: http://localhost:3000
+      ALLOW_PRIVATE_HOSTS: "1"
+      # Every load session comes from one client and dials one fake Kiwi.
+      MAX_SESSIONS: "20"
+      MAX_SESSIONS_PER_RECEIVER: "20"
+      MAX_SESSIONS_PER_IP: "20"
+      MAX_SOCKETS_PER_IP: "40"
+    # host.docker.internal is built in on Docker Desktop; this adds it on Linux.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Not 8765, so a dev radio can keep running.
+      - "127.0.0.1:18765:8765"
