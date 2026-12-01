@@ -1,7 +1,10 @@
+import importlib.util
 import struct
+from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy import signal
 
 from skywave_radio.dsp import (
     AGC,
@@ -9,6 +12,7 @@ from skywave_radio.dsp import (
     SPECTRUM_STEP_DB,
     Demodulator,
     Spectrum,
+    StatefulFIR,
     complex_bandpass,
     encode_audio,
     encode_spectrum,
@@ -18,6 +22,7 @@ from skywave_radio.dsp import (
 from .frames import decode_spectrum
 
 FS = 12000.0
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 
 def tone(freq_hz: float, seconds: float = 1.0, amp: float = 0.2) -> np.ndarray:
@@ -172,3 +177,57 @@ def test_encode_spectrum_floor_matches_the_waterfalls_order_statistic():
     payload = encode_spectrum(db)
     assert payload[:4] == struct.pack("<f", -220.0)
     assert decode_spectrum(payload)[0] == pytest.approx(-200.0)
+
+
+def _synth_iq(seconds: float = 3.0) -> np.ndarray:
+    """scripts/make_test_signal.py's signal (AM, a tone, keyed CW, noise): the golden input."""
+    spec = importlib.util.spec_from_file_location("make_test_signal", SCRIPTS / "make_test_signal.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.synth(FS, seconds, seed=1)
+
+
+class _LfilterFIR:
+    """The filter as it was before #153: scipy's lfilter, the reference."""
+
+    def __init__(self, taps: np.ndarray):
+        self.taps = taps
+        self._zi = np.zeros(len(taps) - 1, dtype=np.complex128)
+
+    def process(self, x: np.ndarray) -> np.ndarray:
+        y, self._zi = signal.lfilter(self.taps, 1.0, x, zi=self._zi)
+        return y
+
+
+def _blocks(iq: np.ndarray, sizes=(512, 1, 37, 600, 254, 255, 1024)):
+    i, k = 0, 0
+    while i < iq.size:
+        n = sizes[k % len(sizes)]
+        yield iq[i : i + n]
+        i, k = i + n, k + 1
+
+
+# Value: protects=the band-pass filter's output across block seams, including blocks shorter than the 255 taps, matches one long filter as lfilter gave it; fails_when=StatefulFIR carries the wrong history (an off-by-one, history from output, or one block too few), which clicks at every seam; why_new=#153 replaced lfilter with np.convolve for CPU; seam=none; no_claim=rounding below complex64 precision
+def test_fir_matches_lfilter_across_block_seams():
+    iq = _synth_iq()
+    taps = complex_bandpass(FS, 300, 2700)
+    new, ref = StatefulFIR(taps), _LfilterFIR(taps)
+    for block in _blocks(iq):
+        assert np.allclose(new.process(block), ref.process(block), rtol=0, atol=2e-6)
+    assert new.process(np.zeros(0, np.complex64)).size == 0
+    # An empty block leaves the history alone.
+    nxt = iq[:512]
+    assert np.allclose(new.process(nxt), ref.process(nxt), rtol=0, atol=2e-6)
+
+
+# Value: protects=listeners hear the same audio after #153's filter change: every mode's int16 wire audio is within one step of the lfilter path's on a synthetic I/Q block at real and odd block sizes; fails_when=the new filter, or the complex64 it now hands the AM detector, DC blocker and AGC, changes audio by more than rounding; why_new=#153 golden-output requirement for a changed DSP stage; seam=Demodulator._filter swapped for the reference; no_claim=perceived quality, which this keeps rather than measures
+@pytest.mark.parametrize("mode", ["am", "usb", "lsb", "cw"])
+def test_demod_audio_matches_the_lfilter_path(mode):
+    iq = _synth_iq()
+    new = Demodulator(FS, mode)
+    ref = Demodulator(FS, mode)
+    ref._filter = _LfilterFIR(ref._filter.taps)
+    for block in _blocks(iq):
+        a = np.frombuffer(encode_audio(new.process(block)), dtype="<i2").astype(int)
+        b = np.frombuffer(encode_audio(ref.process(block)), dtype="<i2").astype(int)
+        assert np.abs(a - b).max(initial=0) <= 1
