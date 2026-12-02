@@ -1671,7 +1671,7 @@ describe("useRadio", () => {
       expect(decodes(third)).toEqual([{ type: "decode", mode: "navtex" }]);
     });
 
-    // Value: protects=a switch between RTTY and NAVTEX starts a clean panel, and late text or state from the decoder before the switch doesn't land in the new one; fails_when=RTTY's text runs into NAVTEX's (one buffer across decoders, #215 review), or a late RTTY "locked" shows its mark tone on NAVTEX's panel; why_new=second decode mode (#216); seam=FakeSocket; no_claim=the service's own flush on a switch (radio tests)
+    // Value: protects=a switch between RTTY and NAVTEX starts a clean panel, and late text or state from the decoder before the switch doesn't land in the new one; fails_when=RTTY's text runs into NAVTEX's (one buffer across decoders, #215 review), a late RTTY "locked" shows its mark tone on NAVTEX's panel, or a stale RTTY error (tagged by the service) turns NAVTEX off; why_new=second decode mode (#216); seam=FakeSocket; no_claim=the service's own flush on a switch (radio tests)
     it("keeps each mode's text apart across a switch", async () => {
       const { result } = renderHook(() => useRadio());
       await act(() => result.current.tune(tuning));
@@ -1693,9 +1693,33 @@ describe("useRadio", () => {
       // Reverse keeps the mode and its text.
       act(() => result.current.setDecode({ mode: "navtex", reverse: true }));
       expect(result.current.decoded).toBe("ZCZC KE01");
+      // A stale error from the RTTY decoder (the service names it, #216) doesn't stop NAVTEX.
+      act(() => text(ws, { type: "decode", mode: "rtty", state: "error", message: "RTTY broke." }));
+      expect(result.current.decodeState).toMatchObject({ mode: "navtex", state: "searching", reverse: true });
+      act(() => text(ws, { type: "decoded", mode: "navtex", text: " AFTER", atMs: 4 }));
+      expect(result.current.decoded).toBe("ZCZC KE01 AFTER");
       // A NAVTEX error is NAVTEX's, even with the request gone.
       act(() => text(ws, { type: "decode", mode: "navtex", state: "error", message: "It broke." }));
       expect(result.current.decodeState).toMatchObject({ mode: "navtex", state: "error" });
+    });
+
+    // Value: protects=NAVTEX text over the panel's cap is trimmed to start at a header, so the type filter still sees the first message, while RTTY keeps a plain cut; fails_when=use-radio stops using trimToMessage for NAVTEX, or uses it for RTTY; why_new=#216 red team; seam=FakeSocket; no_claim=the trim's own cases (navtex.test.ts)
+    it("trims NAVTEX text to a whole message at the cap", async () => {
+      const { result } = renderHook(() => useRadio());
+      await act(() => result.current.tune(tuning));
+      const ws = FakeSocket.instances[0]!;
+      act(() => ws.status("listening", { ...on, decodeModes: ["rtty", "navtex"] }));
+      act(() => result.current.setDecode({ mode: "navtex" }));
+      const body = "X".repeat(DECODED_MAX_CHARS - 100);
+      act(() => text(ws, { type: "decoded", mode: "navtex", text: `ZCZC KE01\n${body}\nNNNN\n`, atMs: 1 }));
+      act(() => text(ws, { type: "decoded", mode: "navtex", text: "ZCZC KA02\nHAZARD\nNNNN\n", atMs: 2 }));
+      act(() => text(ws, { type: "decoded", mode: "navtex", text: "Y".repeat(200), atMs: 3 }));
+      expect(result.current.decoded.startsWith("ZCZC KA02")).toBe(true);
+      act(() => result.current.setDecode({ mode: "rtty" }));
+      act(() => text(ws, { type: "decoded", mode: "rtty", text: "R".repeat(DECODED_MAX_CHARS) + "ZCZC KE01 END", atMs: 4 }));
+      expect(result.current.decoded).toHaveLength(DECODED_MAX_CHARS);
+      expect(result.current.decoded.endsWith("ZCZC KE01 END")).toBe(true);
+      expect(result.current.decoded.startsWith("R")).toBe(true);
     });
   });
 });

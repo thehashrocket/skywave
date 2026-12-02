@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PASSBANDS } from "./radio-types";
-import { NAVTEX_CHANNELS, groupOf, headerLine, loadHiddenGroups, parseHeader, splitMessages, typeName } from "./navtex";
+import {
+  NAVTEX_CHANNELS,
+  groupOf,
+  headerLine,
+  loadHiddenGroups,
+  parseHeader,
+  splitMessages,
+  trimToMessage,
+  typeName,
+} from "./navtex";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -79,7 +88,20 @@ describe("navtex", () => {
     }
   });
 
-  // Value: protects=a damaged, foreign or blocked saved filter hides nothing it doesn't know and never throws, so the NAVTEX panel (and the page, which has no error boundary) still renders and the audio keeps playing; fails_when=the try/catch or the Array/isGroup guard goes and a bad key throws in DecodePanel's state init; why_new=DecodePanel.test.tsx stores only valid values; seam=localStorage; no_claim=a full storage quota on save
+  // Value: protects=trimmed NAVTEX text starts at a message's header when one is left, so a hidden type's body never surfaces headerless and unfiltered; fails_when=the trim is a plain cut, cuts past a header at the very front, or drops text with no header in it; why_new=#216 red team (4000-char buffer cut a header off); seam=none; no_claim=the buffer size (use-radio.test.ts)
+  it("trims to the first whole message", () => {
+    const msg = (t: string, n: string) => `ZCZC K${t}${n}\n${"X".repeat(20)}\nNNNN\n`;
+    const text = msg("E", "01") + msg("A", "02") + msg("B", "03");
+    expect(trimToMessage(text, text.length)).toBe(text);
+    // The cut lands inside the first message: kept from the second's header.
+    expect(trimToMessage(text, text.length - 5)).toBe(msg("A", "02") + msg("B", "03"));
+    // The cut lands exactly on a header: kept as is.
+    expect(trimToMessage(text, text.length - msg("E", "01").length)).toBe(msg("A", "02") + msg("B", "03"));
+    // No header in what's kept (one long message): the plain cut stands.
+    expect(trimToMessage("ZCZC KE01\n" + "Y".repeat(50), 20)).toBe("Y".repeat(20));
+  });
+
+  // Value: protects=a damaged, foreign or blocked saved filter hides nothing it doesn't know and never throws, so the NAVTEX panel (and the page, which has no error boundary) still renders and the audio keeps playing; fails_when=the try/catch or the isGroup filter goes and a bad key throws in DecodePanel's state init or hides an unknown group; why_new=DecodePanel.test.tsx stores only valid values; seam=localStorage; no_claim=a full storage quota on save
   it("reads a bad or blocked saved filter as nothing hidden", () => {
     localStorage.setItem("skywave.navtexHidden", "{bad");
     expect([...loadHiddenGroups()]).toEqual([]);

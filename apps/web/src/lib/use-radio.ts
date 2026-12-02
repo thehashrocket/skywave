@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadIdent } from "./listener-ident";
+import { trimToMessage } from "./navtex";
 import { inTuneRange, isMode, type Mode } from "./radio-types";
 import type { WideView } from "./wide-view";
 
@@ -594,7 +595,11 @@ export function useRadio() {
         // Late text from the decoder before a switch of mode doesn't join the new one's (#216).
         if (typeof msg.mode === "string" && msg.mode !== decodeRef.current.mode) return;
         const text = msg.text;
-        setDecoded((old) => (old + text).slice(-DECODED_MAX_CHARS));
+        const mode = decodeRef.current.mode;
+        // NAVTEX keeps whole messages at the front, so the type filter still sees their headers (#216).
+        setDecoded((old) =>
+          mode === "navtex" ? trimToMessage(old + text, DECODED_MAX_CHARS) : (old + text).slice(-DECODED_MAX_CHARS),
+        );
       } else if (msg.type === "meter") {
         setMeter({ rssi: Number(msg.rssi), overflow: Boolean(msg.overflow) });
       } else if (msg.type === "scan") {

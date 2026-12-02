@@ -3941,7 +3941,7 @@ describe("ListenPage", () => {
 
     const openGhostNet = () => openDrawerStrip("ghostnet");
 
-    // Value: protects=Listen on the RTTY slot turns the decoder on (and a JS8 Listen doesn't), so the strip's "text shows under the waterfall" holds; fails_when=listenToGhostNet stops calling setDecode for RTTY or calls it for other slots; why_new=RTTY decoding (#92); seam=useRadio mocked, real GhostNetStrip; no_claim=whether the 7.077 dial reading is right (TODOS.md)
+    // Value: protects=Listen on the RTTY slot turns the RTTY decoder on (and a JS8 Listen doesn't), switching from NAVTEX if that's on, so the strip's "text shows under the waterfall" holds; fails_when=listenToGhostNet stops calling setDecode for RTTY, calls it for other slots, or leaves NAVTEX decoding an RTTY net (#216 review); why_new=RTTY decoding (#92); seam=useRadio mocked, real GhostNetStrip; no_claim=whether the 7.077 dial reading is right (TODOS.md)
     it("turns the decoder on for the RTTY slot only", () => {
       const { rerender } = render(<ListenPage />);
       openGhostNet();
@@ -3961,6 +3961,14 @@ describe("ListenPage", () => {
       radio.decodeState = { mode: "rtty", state: "searching", reverse: false };
       rerender(<ListenPage />);
       expect((screen.getByRole("radio", { name: "RTTY" }) as HTMLInputElement).checked).toBe(true);
+      // RTTY already on: not asked again. NAVTEX on: switched to RTTY (#216).
+      radio.setDecode.mockClear();
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to North America net, RTTY on 7.077 MHz, dial 7.0749 USB" })));
+      expect(radio.setDecode).not.toHaveBeenCalled();
+      radio.decodeState = { mode: "navtex", state: "locked", markHz: 1700, reverse: false };
+      rerender(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to North America net, RTTY on 7.077 MHz, dial 7.0749 USB" })));
+      expect(radio.setDecode).toHaveBeenLastCalledWith({ mode: "rtty" });
     });
 
     // Value: protects=GhostNet Listen hands Pick best the net's dial and mode (7.107 USB), not the dial as it was, and tries the receiver inside the net's region before a stronger one outside it (review A1, owner D2/D5); fails_when=the dial is set only through changeFreq/the next render, or ranking ignores the region; why_new=new Listen through listenAt; seam=MapPanel/picker/radio mocked, real GhostNetStrip and ranking; no_claim=Kiwi audio

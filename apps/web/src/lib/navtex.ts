@@ -75,6 +75,8 @@ const HEADER_SOURCE = "ZCZC ?(?<b1>[A-Z*])(?<b2>[A-Z*])(?<b3>[0-9*])(?<b4>[0-9*]
 // Global for matchAll, which copies it; never exec'd, so its lastIndex stays 0.
 const HEADER = new RegExp(HEADER_SOURCE, "g");
 const HEADER_AT_START = new RegExp(`^${HEADER_SOURCE}`);
+// Not global, so search() has no lastIndex to share.
+const HEADER_SEARCH = new RegExp(HEADER_SOURCE);
 const END = "NNNN";
 
 const read = (c: string): string | null => (c === "*" ? null : c);
@@ -123,6 +125,19 @@ export function splitMessages(text: string): NavtexSegment[] {
   });
   pushText(text.length);
   return out;
+}
+
+/**
+ * Keeps the last `max` characters of decoded NAVTEX text, starting at a
+ * message's header when one is in them (#216 red team): a plain cut can drop a
+ * message's header and keep its body, which then reads as unplaced text the
+ * type filter can't hide. With no header in them, the plain cut stands.
+ */
+export function trimToMessage(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const kept = text.slice(-max);
+  const at = kept.search(HEADER_SEARCH);
+  return at > 0 ? kept.slice(at) : kept;
 }
 
 /**

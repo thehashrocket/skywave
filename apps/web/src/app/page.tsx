@@ -953,8 +953,10 @@ export default function ListenPage() {
     (o: Occurrence) => {
       const { dialKhz, mode: m } = o.slot;
       if (dialKhz === null || m === null) return;
-      // The RTTY slot is text: turn the decoder on with it (#92).
-      if (o.slot.kind === "rtty" && (!decodeState || decodeState.state === "error")) setDecode({ mode: "rtty" });
+      // The RTTY slot is text: turn the decoder on with it (#92), switching
+      // from NAVTEX if that's on (#216), as listenToNavtex does the other way.
+      if (o.slot.kind === "rtty" && (!decodeState || decodeState.state === "error" || decodeState.mode !== "rtty"))
+        setDecode({ mode: "rtty" });
       if (ghostPick?.eventId === o.event.id && status.state === "listening") {
         // Following the picked net to its next slot: the receiver playing it
         // moves to the new dial; no Pick best, which could switch receivers and
