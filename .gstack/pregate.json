@@ -30,6 +30,9 @@
       "apps/radio/tests/test_loadtest.py"
     ],
     "apps/radio/scripts/record_window.py": ["apps/radio/tests/test_record_window.py"],
+    "apps/radio/scripts/fskwav.py": ["apps/radio/tests/test_fskwav.py"],
+    "apps/radio/scripts/decode_navtex_wav.py": ["apps/radio/tests/test_fskwav.py"],
+    "apps/radio/scripts/decode_rtty_wav.py": ["apps/radio/tests/test_fskwav.py"],
     "apps/radio/scripts/loadtest.py": ["apps/radio/tests/test_loadtest.py"],
     "apps/radio/scripts/make_test_signal.py": ["apps/radio/tests/test_loadtest.py"],
     "apps/radio/loadtest/**": ["apps/radio/tests/test_loadtest.py"],
