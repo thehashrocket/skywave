@@ -2,6 +2,15 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.65.0.0] - 2026-12-01 ([#214](https://github.com/thehashrocket/skywave/issues/214))
+
+### Added
+- **The radio service can decode NAVTEX, the 518 kHz text broadcasts of maritime safety warnings and weather.** A new decoder reads SITOR-B from the same I/Q the radio already gets from a receiver: it finds the two tones, locks onto the 100 baud bits and the 7-bit characters, and uses the two copies every station sends of each character to repair one that came through damaged. A character with neither copy readable prints as `*`, never as a guessed letter, and `[…]` marks text lost to a fade. It isn't on the site yet. Wiring it into the radio and showing it in the browser come next.
+- **`apps/radio/scripts/decode_navtex_wav.py` decodes NAVTEX from a recorded I/Q WAV,** the kind `record_iq.py` and `record_window.py` write, and prints each message with the time into the file and the tones it locked on. On three recordings of 518 kHz from 1 December 2026 it read all 19 message headers on the longest one cleanly, and printed nothing when given the wrong polarity. Those recordings were also used to tune the decoder, so they show it works on real stations, not how well it does on new ones.
+
+### Changed
+- **The RTTY decoder now shares its tone search, squelch and replay with NAVTEX.** It decodes exactly as before: the same four W1AW recordings give the same text, character for character.
+
 ## [0.64.27.0] - 2026-12-01 ([#153](https://github.com/thehashrocket/skywave/issues/153))
 
 ### Changed
