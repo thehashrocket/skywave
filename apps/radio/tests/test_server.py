@@ -6283,6 +6283,66 @@ async def test_text_flushed_after_a_decoder_breaks_keeps_its_mode():
     assert sent[0] == {"type": "decoded", "mode": "navtex", "text": "ZCZC KE01", "atMs": sent[0]["atMs"]}
 
 
+class _Says:
+    """A stand-in decoder that returns its lines in turn, then nothing."""
+
+    mark_hz, squelch_open = 1585.0, True
+
+    def __init__(self, *lines):
+        self.lines = list(lines)
+
+    def process(self, samples):
+        return self.lines.pop(0) if self.lines else ""
+
+    def flush(self):
+        return ""
+
+
+def _switch_session(sent):
+    """A session decoding navtex whose first send of "NAV1" lets the old
+    decoder add "LATE" while that send waits, as a slow browser would."""
+    from skywave_radio.session import ListenSession
+
+    async def record(payload):
+        sent.append(payload)
+        if payload.get("type") == "decoded" and payload["text"] == "NAV1":
+            await session._feed_decoder(None)
+
+    session = ListenSession(settings(), record, _ignore)
+    session._decode, session._decoder = ("navtex", None, False), _Says("NAV1", "LATE")
+    session._decoded_at = time.monotonic()  # inside the batch interval: text waits
+    return session
+
+
+def _decoded(sent):
+    return [(p["mode"], p["text"]) for p in sent if p.get("type") == "decoded"]
+
+
+# Value: protects=NAVTEX text the old decoder finds while a switch's flush waits on the browser goes out tagged navtex, never folded into the first RTTY batch; fails_when=_feed_decoder appends another mode's text to the pending buffer and retags it (Codex P1, #215 review); why_new=second decode mode; seam=a session with stand-in decoders, the send hook feeds the old decoder mid-send; no_claim=how long a real send waits
+async def test_text_from_the_old_mode_during_a_switch_keeps_its_own_tag():
+    sent: list[dict] = []
+    session = _switch_session(sent)
+    await session._feed_decoder(None)
+    await session.handle({"type": "decode", "mode": "rtty"})
+    session._decoder = _Says("RYRY")  # what _start_decoder builds once listening
+    await session._feed_decoder(None)
+    await session.handle({"type": "stop"})
+    assert _decoded(sent) == [("navtex", "NAV1"), ("navtex", "LATE"), ("rtty", "RYRY")]
+
+
+# Value: protects=text the old decoder finds while turning decoding off waits on the browser is dropped, not sent at the start of the next decoding session; fails_when=the off leaves it pending and the next session's first text sends it; why_new=#215 review of the mode-tag fix; seam=as above; no_claim=none
+async def test_text_found_while_decoding_turns_off_never_reaches_the_next_session():
+    sent: list[dict] = []
+    session = _switch_session(sent)
+    await session._feed_decoder(None)
+    await session.handle({"type": "decode", "mode": None})
+    await session.handle({"type": "decode", "mode": "navtex"})
+    session._decoder = _Says("NEW")
+    await session._feed_decoder(None)
+    await session.handle({"type": "stop"})
+    assert _decoded(sent) == [("navtex", "NAV1"), ("navtex", "NEW")]
+
+
 # Value: protects=a hand-set mark survives a mode change on the same frequency (the mark is from the dial), and still goes back to automatic on a frequency change; fails_when=a mode-only retune forgets the mark, against the protocol doc; why_new=second review of PR 120; seam=FakeKiwi; no_claim=none
 @pytest.mark.timeout(30)
 def test_mode_change_keeps_the_mark():

@@ -1303,8 +1303,7 @@ class ListenSession:
         # rebuilds it); the browser ignores it if this turns decoding off.
         await self._flush_decoded()
         if mode is None:
-            self._decode = None
-            self._start_decoder()
+            self._decode_off()
             await self._decode_reply()
             return
         if (
@@ -1315,13 +1314,20 @@ class ListenSession:
             or not isinstance(reverse, bool)
         ):
             # Answered as a decode error, never a status one: the audio is fine.
-            self._decode = None
-            self._start_decoder()
+            self._decode_off()
             await self._decode_reply("error", message="That isn't a decoder this service can run.")
             return
         self._decode = (mode, None if mark is None else float(mark), reverse)
         self._start_decoder()
         await self._decode_reply()
+
+    def _decode_off(self) -> None:
+        self._decode = None
+        self._start_decoder()
+        # Text the old decoder found while the flush waited on the browser is
+        # dropped, as the browser drops it: kept, it would surface in the next
+        # decoding session.
+        self._decoded_pending = ""
 
     def _forget_mark(self) -> None:
         """The signal sits somewhere else now: a mark set for the old frequency
@@ -1394,8 +1400,17 @@ class ListenSession:
             await self._decode_reply("error", message="The decoder broke and was turned off. The audio plays on.")
             return
         if text:
+            mode = self._decode[0]
+            if self._decoded_pending and self._decoded_mode != mode:
+                # The old decoder's text from while its last batch was being
+                # sent (a switch flushes, then awaits the browser) goes out
+                # under its own mode, not this one's.
+                old, self._decoded_pending = self._decoded_pending, ""
+                await self._send_text(
+                    {"type": "decoded", "mode": self._decoded_mode, "text": old, "atMs": int(time.time() * 1000)}
+                )
             self._decoded_pending += text
-            self._decoded_mode = self._decode[0]
+            self._decoded_mode = mode
         state = self._decode_state()
         if state != self._decode_sent:
             self._decode_sent = state
