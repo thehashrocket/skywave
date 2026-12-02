@@ -86,6 +86,29 @@ def test_a_step_is_invalid_when_any_listener_is_off():
     assert _step(0, 0.1, [], []).valid
 
 
+# Value: protects=a --decode step is INVALID when any listener's decoder isn't locked at the window's end or sent no text in it, so a decoder that lost the signal isn't reported as a decoder's cost; a step without a decoder, or the 0-listener step of a --decode run, ignores decoding; fails_when=the decode check is dropped, averaged across listeners, applied to steps with no decoder, or fails an idle step with no decoders (every --decode run INVALID); why_new=#215 measures decoder CPU; seam=loadtest.Step.valid/table; no_claim=why a decoder didn't lock
+def test_a_decode_step_is_invalid_when_any_decoder_is_idle():
+    def step(chars, states):
+        before = [loadtest.Counts() for _ in chars]
+        after = [loadtest.Counts(120000, 100, 100, c) for c in chars]
+        return loadtest.summarize(len(chars), 10.0, 1.0, [12000.0] * len(chars), before, after, states)
+
+    good = step([50, 40], ["locked", "locked"])
+    assert good.valid and good.decoded_per_s == [5.0, 4.0]
+    assert "| 4.0 |" in loadtest.table([good])
+    silent = step([50, 0], ["locked", "locked"])
+    assert not silent.valid
+    unlocked = step([50, 40], ["locked", "searching"])
+    assert not unlocked.valid and "(not locked)" in loadtest.table([unlocked])
+    # The 0-listener step a --decode run needs for "above idle": nothing to fail on.
+    idle = step([], [])
+    assert idle.valid and loadtest.table([idle]).endswith("| – |")
+    # No decoder on: no decode figures, and nothing to fail on.
+    plain = _step(2, 1.0, [10, 10], [100, 100])
+    assert plain.valid and plain.decoded_per_s is None
+    assert loadtest.table([plain]).endswith("| 10.0 | – |")
+
+
 # Value: protects=a listener the radio hangs up on counts as failed instead of as "fell behind" or not at all; fails_when=Listener.run lets a clean close end it with no error; why_new=#153 silent-failure review; seam=a bare websockets server that accepts and closes; no_claim=which close codes the radio uses
 async def test_a_clean_close_is_an_error():
     async def hang_up(ws):
@@ -133,6 +156,35 @@ async def test_listener_gets_audio_and_view():
         assert li.sample_rate == 12000.0
         c = li.counts
         assert c.audio_samples > 0 and c.spectrum_rows > 0 and c.view_rows > 0
+    finally:
+        server.should_exit = True
+        await serving
+
+
+# Value: protects=a --decode listener tunes USB, turns its decoder on after Listen, and counts the decoded text and the decoder's state, against the real radio; fails_when=the decode request drifts from what session.py accepts (a decode error), it's sent before listening, the fake's FSK isn't what the decoder locks to, or decoded text isn't counted; why_new=#215 measures decoder CPU; seam=in-process uvicorn and FakeKiwi streaming loadtest.decode_signal; no_claim=CPU figures or the Docker wiring
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("mode", ["rtty", "navtex"])
+async def test_decoding_listener_locks_and_counts_text(mode):
+    app = create_app(settings(max_sessions=4, max_sessions_per_receiver=4))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+    serving = asyncio.create_task(server.serve())
+    try:
+        while not server.started:
+            await asyncio.sleep(0.01)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        # Not realtime: the fake's faster pace gets to text sooner.
+        async with FakeKiwi(iq_source=loadtest.decode_signal(mode), wf_interval=0.1) as kiwi:
+            li = loadtest.Listener(f"ws://127.0.0.1:{port}/ws", "127.0.0.1", kiwi.port, mode)
+            task = asyncio.create_task(li.run())
+            await asyncio.wait_for(li.listening.wait(), 10)
+            for _ in range(400):
+                if li.counts.decoded_chars and li.decode_state == "locked":
+                    break
+                await asyncio.sleep(0.05)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        assert li.error is None
+        assert li.decode_state == "locked" and li.counts.decoded_chars > 0
     finally:
         server.should_exit = True
         await serving

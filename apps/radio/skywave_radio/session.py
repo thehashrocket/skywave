@@ -27,16 +27,24 @@ Browser -> service (JSON text frames):
     after each "listening" status for a new receiver. Needs "view" in
     "features".)
     {"type": "decode", "mode": "rtty", "markHz": 1585, "reverse": false}
+    {"type": "decode", "mode": "navtex"}
     {"type": "decode", "mode": null}
-    (decode RTTY, 45.45 baud 170 Hz shift, from the audio's own I/Q: no extra
-    Kiwi channel. "markHz" is the mark tone's offset from the dial frequency,
-    the pitch it has in USB; leave it out or null to find the tone pair
-    automatically. A retune to another frequency goes back to automatic.
+    (decode from the audio's own I/Q, with no extra Kiwi channel: "rtty" is
+    45.45 baud 170 Hz shift, "navtex" is NAVTEX's SITOR-B, 100 baud 170 Hz
+    shift with its FEC. "markHz" is the mark tone's offset from the dial
+    frequency, the pitch it has in USB; leave it out or null to find the tone
+    pair automatically. A retune to another frequency goes back to automatic.
     "reverse" swaps mark and space (normal: mark is the higher tone). Kept
-    across receivers until turned off. Needs "decode" in "features".)
+    across receivers until turned off. Needs "decode" in "features", and the
+    mode in the status's "decodeModes"; a service whose status has no
+    "decodeModes" runs "rtty" only. A session runs one decoder at a time,
+    whatever its mode: a per-IP decoder limit, if one is ever added, counts
+    each decoding session once.)
 
 Service -> browser:
-    JSON text: {"type": "status", "state": "connecting|listening|stopped|error", "features": ["scan"], ...}
+    JSON text: {"type": "status", "state": "connecting|listening|stopped|error", "features": ["scan"],
+                "decodeModes": ["rtty", "navtex"], ...}
+               ("decodeModes": the modes a "decode" request can name)
                (an uncoded error may carry "retryAfterMs": the same receiver
                may work if tried again after that long)
     JSON text: {"type": "scan", "id": 3, "host": "...", "port": 8073, "state": "scanning|done|error", ...}
@@ -48,13 +56,13 @@ Service -> browser:
     JSON text: {"type": "meter", "rssi": -73.1, "overflow": false}
     JSON text: {"type": "view", "id": 4, "state": "error", "message": "..."}
                (the view asked for can't be shown; the audio plays on)
-    JSON text: {"type": "decode", "mode": "rtty", "state": "searching|locked|off|error",
+    JSON text: {"type": "decode", "mode": "rtty|navtex", "state": "searching|locked|off|error",
                 "markHz": 1585, "reverse": false, "message": "..."}
                (the decoder's state: on each decode request, and when it finds,
                moves or loses its tone pair. "locked" means text is coming
                out; markHz is set once a pair is found. "error": the request
                was refused or the decoder failed and is off; the audio plays on)
-    JSON text: {"type": "decoded", "mode": "rtty", "text": "...", "atMs": 1764000000000}
+    JSON text: {"type": "decoded", "mode": "rtty|navtex", "text": "...", "atMs": 1764000000000}
                (decoded text, batched about every DECODED_INTERVAL_S; atMs is
                wall-clock ms when the batch went out)
     Binary:    0x03 + int16 LE mono audio at `sampleRate` (full scale = 32767)
@@ -83,6 +91,7 @@ from .config import Settings
 from .dsp import CW_PITCH_HZ, MODES, PASSBANDS, Demodulator, Spectrum, encode_audio, encode_spectrum
 from .hostguard import HostRejected, is_public_address, loggable_host, resolve_receiver
 from .kiwi import CLOSE_TIMEOUT_S, DEFAULT_PORT, KiwiClient, KiwiError
+from .navtex import NavtexDecoder
 from .noise import OVERFLOW_HOLD_S, NoiseSampler
 from .rtty import RttyDecoder
 from .scan import ScanResult, sweep
@@ -123,8 +132,9 @@ MANY_RECEIVERS = "<many>"
 
 # Statuses list what this service can do, so a newer web app knows whether to ask.
 FEATURES = ["scan", "view", "decode"]
-# Decoders a "decode" request can name.
-DECODE_MODES = ("rtty",)
+# Decoders a "decode" request can name, listed in every status as "decodeModes".
+DECODERS: dict[str, type[RttyDecoder] | type[NavtexDecoder]] = {"rtty": RttyDecoder, "navtex": NavtexDecoder}
+DECODE_MODES = tuple(DECODERS)
 # Decoded text goes out in batches at most this often.
 DECODED_INTERVAL_S = 0.5
 # A mark tone further than this from the dial is outside any I/Q the Kiwi sends.
@@ -576,9 +586,11 @@ class ListenSession:
         # None for automatic, reverse), or None. Kept across receivers.
         self._decode: tuple[str, float | None, bool] | None = None
         # The running decoder, built for the pump's sample rate and mode.
-        self._decoder: RttyDecoder | None = None
+        self._decoder: RttyDecoder | NavtexDecoder | None = None
         # Decoded text not sent yet, and when the last batch went (monotonic).
         self._decoded_pending = ""
+        # The mode that text was decoded in: the decoder may be gone by the flush.
+        self._decoded_mode = ""
         self._decoded_at = 0.0
         # The last decode state sent, so changes go out once.
         self._decode_sent: dict[str, Any] | None = None
@@ -1150,6 +1162,8 @@ class ListenSession:
             ending = self._status_payload("error", message="Something broke in the radio service. Check its logs.")
         finally:
             self._listening = False
+            # Its held-back text goes out with the ending's flush below.
+            self._take_held_back()
             self._decoder = None
             # This pump is done with its receiver even while the teardown below
             # waits, so a tune for it now must start over, not retune a dead client.
@@ -1235,6 +1249,7 @@ class ListenSession:
             "mode": self._mode,
             "freqKhz": self._freq_khz,
             "features": FEATURES,
+            "decodeModes": list(DECODE_MODES),
         }
         if self._target:
             payload["host"], payload["port"], _, _ = self._target
@@ -1322,11 +1337,11 @@ class ListenSession:
         client = self._client
         if self._decode is None or not self._listening or client is None or not client.info.sample_rate:
             return
-        _, mark, reverse = self._decode
+        mode, mark, reverse = self._decode
         # Baseband is the Kiwi's tuning, which sits CW_PITCH_HZ under the dial in CW.
         shift = (self._freq_khz - kiwi_freq_khz(self._freq_khz, self._mode)) * 1000
         try:
-            self._decoder = RttyDecoder(
+            self._decoder = DECODERS[mode](
                 client.info.sample_rate,
                 mark_hz=None if mark is None else mark + shift,
                 reverse=reverse,
@@ -1378,7 +1393,9 @@ class ListenSession:
             self._decoder = None
             await self._decode_reply("error", message="The decoder broke and was turned off. The audio plays on.")
             return
-        self._decoded_pending += text
+        if text:
+            self._decoded_pending += text
+            self._decoded_mode = self._decode[0]
         state = self._decode_state()
         if state != self._decode_sent:
             self._decode_sent = state
@@ -1388,18 +1405,40 @@ class ListenSession:
             text, self._decoded_pending = self._decoded_pending, ""
             self._decoded_at = now
             await self._send_text(
-                {"type": "decoded", "mode": self._decode[0], "text": text, "atMs": int(time.time() * 1000)}
+                {"type": "decoded", "mode": self._decoded_mode, "text": text, "atMs": int(time.time() * 1000)}
             )
 
+    def _take_held_back(self) -> None:
+        """Add what the decoder still holds back to the pending text: NAVTEX
+        keeps about 1.4 s of characters to check for a bit slip, and a Stop,
+        switch or retune mid-transmission would otherwise lose them. No await,
+        and the decoder stays attached, so the pump keeps feeding it while the
+        text is sent. Never raises: a decoder bug must not end the audio."""
+        decoder = self._decoder
+        if decoder is None or self._decode is None:
+            return
+        try:
+            text = decoder.flush()
+        except Exception:
+            log.exception("flushing the %s decoder failed; its last text is lost", self._decode[0])
+            return
+        if text:
+            self._decoded_pending += text
+            self._decoded_mode = self._decode[0]
+
     async def _flush_decoded(self) -> None:
-        """Send decoded text still waiting for its batch: called before the
-        decoder is rebuilt or dropped, so the last characters aren't lost."""
+        """Send decoded text still waiting for its batch, and what the decoder
+        still holds back: called before the decoder is rebuilt or dropped, so
+        the last characters aren't lost."""
+        self._take_held_back()
         text, self._decoded_pending = self._decoded_pending, ""
         if not text:
             return
         self._decoded_at = time.monotonic()
         try:
-            await self._send_text({"type": "decoded", "mode": "rtty", "text": text, "atMs": int(time.time() * 1000)})
+            await self._send_text(
+                {"type": "decoded", "mode": self._decoded_mode, "text": text, "atMs": int(time.time() * 1000)}
+            )
         except Exception:
             # The browser went away; like _send_status, nothing more to do.
             pass
