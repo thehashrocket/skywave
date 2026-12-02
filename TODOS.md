@@ -135,6 +135,18 @@
 **Priority:** P3
 **Depends on:** Nothing
 
+### Decide what happens to a crashed decoder's last text (#215 follow-up)
+
+**What:** Decide whether text a decoder found just before it crashed goes out only at the next Stop or flush, or is dropped when the listener turns decoding back on, and make `ListenSession` (`apps/radio/skywave_radio/session.py`) do that one thing.
+
+**Why:** After a crash (`_feed_decoder`'s except branch, and the `kind == "decode"` branch of the generic handler), `_decode` becomes None but the pending text stays. If the listener's next action is turning decoding on again, `_set_decode` flushes it into the new session, the case `_decode_off` was added to prevent. The text keeps its own mode tag, and audio is never affected.
+
+**Context:** Raised by the native adversarial reviewer in the #215 /gstack-ship final round (2026-12-02); the owner chose to note it and add this TODO. `test_text_flushed_after_a_decoder_breaks_keeps_its_mode` currently expects the crashed decoder's text to be sent at the next Stop, so whichever way is chosen, update that test with it.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** Nothing
+
 ## Web app
 
 ### Flaky test: station changes page sometimes sees a third refresh section

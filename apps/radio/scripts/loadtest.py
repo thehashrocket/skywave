@@ -17,6 +17,14 @@ caught up in a burst, so its CPU figure doesn't describe those listeners.
 "Per listener" is the CPU above the 0-listener step, divided by N, so keep 0
 in --steps.
 
+--decode rtty|navtex measures a decoder's cost (#215): the fake streams that
+mode's FSK instead (mark 1585 Hz above the dial), every listener tunes USB and
+turns the decoder on as well, and a step is INVALID unless each listener's
+decoder is locked at the window's end and sent text in it. --decode off streams
+the RTTY signal in USB with no decoder on: the like-for-like baseline, so a
+decoder's cost is its per-listener figure minus off's. Without --decode, the
+fake streams make_test_signal's mixed signal in AM, as before.
+
 --profile N also records the radio with py-spy at step N, after its window,
 from a throwaway container that shares the radio's process namespace. It
 writes flame.svg (open in a browser) and radio.raw (collapsed stacks, for
@@ -64,6 +72,21 @@ REALTIME_RANGE = (0.95, 1.05)
 # The fake Kiwi sends a waterfall row this often; the radio forwards each one.
 VIEW_INTERVAL_S = 0.1
 MIN_VIEW_SHARE = 0.8
+# --decode: what the fake streams for each choice ("off" is RTTY's signal, not
+# decoded), and the mark tone above the dial.
+DECODE_CHOICES = ("off", "rtty", "navtex")
+MARK_HZ = 1585.0
+
+
+def decode_signal(mode: str, rate: float = 12000.0):
+    """Looped I/Q for --decode: a few seconds of `mode`'s FSK ("off": RTTY's)."""
+    if mode == "navtex":
+        from skywave_radio.navtex import modulate as navtex_modulate
+
+        return navtex_modulate("ZCZC KE01\nGALE WARNING DOVER\nNNNN\n" * 2, rate, mark_hz=MARK_HZ, phasing_s=1.0)
+    from skywave_radio.rtty import modulate as rtty_modulate
+
+    return rtty_modulate("RYRY CQ DE TEST 73 12345 " * 4, rate, mark_hz=MARK_HZ, lead_s=0.1)
 
 
 @dataclass
@@ -73,15 +96,19 @@ class Counts:
     audio_samples: int = 0
     spectrum_rows: int = 0
     view_rows: int = 0
+    decoded_chars: int = 0
 
 
 class Listener:
-    """One browser tab: tunes in, turns the view on, and counts what arrives."""
+    """One browser tab: tunes in, turns the view (and a decoder) on, and counts what arrives."""
 
-    def __init__(self, url: str, kiwi_host: str, kiwi_port: int):
+    def __init__(self, url: str, kiwi_host: str, kiwi_port: int, decode: str | None = None):
         self.url = url
         self.kiwi_host = kiwi_host
         self.kiwi_port = kiwi_port
+        # None: AM, no decoder (as before #215); "off": USB, no decoder; else the mode.
+        self.decode = decode
+        self.decode_state = "off"
         self.counts = Counts()
         self.sample_rate = 0.0
         self.state = "not connected"
@@ -94,7 +121,13 @@ class Listener:
                 await ws.send(
                     json.dumps(
                         # No "source": "list", which would refuse the fake's private address.
-                        {"type": "tune", "host": self.kiwi_host, "port": self.kiwi_port, "freqKhz": FREQ_KHZ, "mode": "am"}
+                        {
+                            "type": "tune",
+                            "host": self.kiwi_host,
+                            "port": self.kiwi_port,
+                            "freqKhz": FREQ_KHZ,
+                            "mode": "am" if self.decode is None else "usb",
+                        }
                     )
                 )
                 async for msg in ws:
@@ -112,6 +145,12 @@ class Listener:
     async def _on_text(self, ws, payload: dict) -> None:
         if payload.get("type") == "view" and payload.get("state") == "error":
             self.error = f"view error: {payload.get('message')}"
+        if payload.get("type") == "decode":
+            self.decode_state = payload.get("state")
+            if self.decode_state == "error":
+                self.error = f"decode error: {payload.get('message')}"
+        if payload.get("type") == "decoded":
+            self.counts.decoded_chars += len(payload.get("text", ""))
         if payload.get("type") != "status":
             return
         state = self.state = payload.get("state")
@@ -121,6 +160,8 @@ class Listener:
             self.listening.set()
             if first:
                 await ws.send(json.dumps({"type": "view", "id": 1, "zoom": VIEW_ZOOM, "cfKhz": FREQ_KHZ}))
+                if self.decode not in (None, "off"):
+                    await ws.send(json.dumps({"type": "decode", "mode": self.decode}))
         elif state in ("error", "stopped"):
             self.error = f"{state}: {payload.get('message') or payload.get('code')}"
             await ws.close()
@@ -147,6 +188,10 @@ class Step:
     # waterfall rows per second. Empty with no listeners.
     realtime: list[float] = field(default_factory=list)
     view_rows_per_s: list[float] = field(default_factory=list)
+    # With a decoder on (--decode rtty|navtex): decoded characters per second,
+    # and each decoder's state at the window's end. None without one.
+    decoded_per_s: list[float] | None = None
+    decode_states: list[str] | None = None
 
     @property
     def cpu_pct(self) -> float:
@@ -157,16 +202,38 @@ class Step:
     def valid(self) -> bool:
         lo, hi = REALTIME_RANGE
         min_view = MIN_VIEW_SHARE / VIEW_INTERVAL_S
-        return all(lo <= r <= hi for r in self.realtime) and all(v >= min_view for v in self.view_rows_per_s)
+        ok = all(lo <= r <= hi for r in self.realtime) and all(v >= min_view for v in self.view_rows_per_s)
+        if self.decoded_per_s is not None:
+            # A decoder that lost the signal or sent nothing isn't doing a decoder's work.
+            ok = ok and all(d > 0 for d in self.decoded_per_s) and all(s == "locked" for s in self.decode_states or [])
+        return ok
 
 
-def summarize(n: int, wall_s: float, cpu_s: float, sample_rate: list[float], before: list[Counts], after: list[Counts]) -> Step:
-    """One step's result from each listener's counts at the window's start and end."""
-    realtime, view = [], []
+def summarize(
+    n: int,
+    wall_s: float,
+    cpu_s: float,
+    sample_rate: list[float],
+    before: list[Counts],
+    after: list[Counts],
+    decode_states: list[str] | None = None,
+) -> Step:
+    """One step's result from each listener's counts at the window's start and end.
+    `decode_states`, when a decoder is on, is each one's state at the end."""
+    realtime, view, decoded = [], [], []
     for rate, a, b in zip(sample_rate, before, after):
         realtime.append((b.audio_samples - a.audio_samples) / rate / wall_s if rate else 0.0)
         view.append((b.view_rows - a.view_rows) / wall_s)
-    return Step(n=n, wall_s=wall_s, cpu_s=cpu_s, realtime=realtime, view_rows_per_s=view)
+        decoded.append((b.decoded_chars - a.decoded_chars) / wall_s)
+    return Step(
+        n=n,
+        wall_s=wall_s,
+        cpu_s=cpu_s,
+        realtime=realtime,
+        view_rows_per_s=view,
+        decoded_per_s=None if decode_states is None else decoded,
+        decode_states=decode_states,
+    )
 
 
 def parse_cpu_usec(cpu_stat: str) -> int:
@@ -179,8 +246,9 @@ def parse_cpu_usec(cpu_stat: str) -> int:
 
 
 HEADER = (
-    "| Listeners | Radio CPU (% of 1 core) | Per listener, above idle | Audio vs real time (worst) | View rows/s (worst) |\n"
-    "|---:|---:|---:|---:|---:|"
+    "| Listeners | Radio CPU (% of 1 core) | Per listener, above idle | Audio vs real time (worst) | View rows/s (worst)"
+    " | Decoded chars/s (worst) |\n"
+    "|---:|---:|---:|---:|---:|---:|"
 )
 
 
@@ -193,8 +261,13 @@ def row(step: Step, idle_pct: float | None) -> str:
         view = f"{min(step.view_rows_per_s):.1f}"
     else:
         rt = view = "–"
+    decoded = "–"
+    if step.decoded_per_s:
+        decoded = f"{min(step.decoded_per_s):.1f}"
+        if any(s != "locked" for s in step.decode_states or []):
+            decoded += " (not locked)"
     flag = "" if step.valid else " INVALID"
-    return f"| {step.n} | {step.cpu_pct:.1f}% | {per} | {rt}{flag} | {view} |"
+    return f"| {step.n} | {step.cpu_pct:.1f}% | {per} | {rt}{flag} | {view} | {decoded} |"
 
 
 def idle_pct(steps: list[Step]) -> float | None:
@@ -286,9 +359,17 @@ def check(listeners: list[Listener], when: str) -> None:
         raise RuntimeError(f"{len(failed)} of {len(listeners)} listeners failed {when}: {failed[0]}")
 
 
-async def run_step(n: int, kiwi_port: int, warmup: float, seconds: float, profile_to: Path | None, profile_s: int) -> Step:
+async def run_step(
+    n: int,
+    kiwi_port: int,
+    warmup: float,
+    seconds: float,
+    profile_to: Path | None,
+    profile_s: int,
+    decode: str | None = None,
+) -> Step:
     cid = fresh_radio()
-    listeners = [Listener(RADIO_URL, KIWI_HOST_FROM_CONTAINER, kiwi_port) for _ in range(n)]
+    listeners = [Listener(RADIO_URL, KIWI_HOST_FROM_CONTAINER, kiwi_port, decode) for _ in range(n)]
     tasks = []
     try:
         for li in listeners:
@@ -306,7 +387,9 @@ async def run_step(n: int, kiwi_port: int, warmup: float, seconds: float, profil
         await asyncio.sleep(seconds)
         after, cpu1, t1 = [li.snapshot() for li in listeners], await asyncio.to_thread(cpu_usec, cid), time.monotonic()
         check(listeners, "in the window")
-        step = summarize(n, t1 - t0, (cpu1 - cpu0) / 1e6, [li.sample_rate for li in listeners], before, after)
+        states = [li.decode_state for li in listeners] if decode not in (None, "off") else None
+        rates = [li.sample_rate for li in listeners]
+        step = summarize(n, t1 - t0, (cpu1 - cpu0) / 1e6, rates, before, after, states)
 
         if profile_to is not None:
             audio = [li.snapshot().audio_samples for li in listeners]
@@ -326,15 +409,16 @@ async def run_step(n: int, kiwi_port: int, warmup: float, seconds: float, profil
 async def main_async(a: argparse.Namespace) -> int:
     print("Building the radio image…", file=sys.stderr)
     compose("build", "radio")
-    # Ten seconds of make_test_signal's synthetic signal, looped.
-    fake = FakeKiwi(host="0.0.0.0", realtime=True, iq_source=synth(seconds=10), wf_interval=VIEW_INTERVAL_S)
+    # Ten seconds of make_test_signal's synthetic signal, or --decode's FSK, looped.
+    iq = synth(seconds=10) if a.decode is None else decode_signal(a.decode)
+    fake = FakeKiwi(host="0.0.0.0", realtime=True, iq_source=iq, wf_interval=VIEW_INTERVAL_S)
     async with fake as kiwi:
         steps: list[Step] = []
         try:
             for n in a.steps:
                 print(f"Step: {n} listener(s)…", file=sys.stderr)
                 prof = a.out / f"profile-n{n}" if a.profile == n else None
-                step = await run_step(n, kiwi.port, a.warmup, a.seconds, prof, a.profile_seconds)
+                step = await run_step(n, kiwi.port, a.warmup, a.seconds, prof, a.profile_seconds, a.decode)
                 steps.append(step)
                 print(row(step, idle_pct(steps)), file=sys.stderr)
                 if prof is not None:
@@ -352,7 +436,8 @@ async def main_async(a: argparse.Namespace) -> int:
         lo, hi = REALTIME_RANGE
         print(
             f"\nINVALID: some listener's audio ran outside {lo:.0%}-{hi:.0%} of real time, or its waterfall"
-            f" under {MIN_VIEW_SHARE:.0%} of {1 / VIEW_INTERVAL_S:g} rows/s, in its window."
+            f" under {MIN_VIEW_SHARE:.0%} of {1 / VIEW_INTERVAL_S:g} rows/s, or its decoder wasn't locked"
+            " or sent no text, in its window."
         )
         return 1
     return 0
@@ -373,6 +458,12 @@ def main() -> None:
     p.add_argument("--profile", type=int, default=None, metavar="N", help="also py-spy the radio at step N")
     p.add_argument("--profile-seconds", type=int, default=30, help="length of each py-spy recording (default 30)")
     p.add_argument("--out", type=Path, default=Path("loadtest-out"), help="where profiles go (default ./loadtest-out)")
+    p.add_argument(
+        "--decode",
+        choices=DECODE_CHOICES,
+        default=None,
+        help="stream FSK in USB and turn this decoder on for every listener (off: the same signal, no decoder)",
+    )
     a = p.parse_args()
     if a.profile is not None and a.profile not in a.steps:
         p.error("--profile N must be one of --steps")

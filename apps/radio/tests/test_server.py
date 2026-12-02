@@ -5927,6 +5927,16 @@ def rtty_iq():
     return modulate(RTTY_TEXT * 4, 12000.0, mark_hz=1585, lead_s=0.1)
 
 
+NAVTEX_TEXT = "ZCZC KE01\nGALE WARNING DOVER\nNNNN\n"
+
+
+def navtex_iq():
+    from skywave_radio.navtex import modulate
+
+    # The same mark, a whole transmission (phasing, message, idle), looped.
+    return modulate(NAVTEX_TEXT, 12000.0, mark_hz=1585, phasing_s=1.0)
+
+
 def until_type(ws, want, pred=lambda p: True, limit=20000):
     seen = []
     for _ in range(limit):
@@ -5986,7 +5996,53 @@ def test_rtty_decode_on_and_off_over_socket():
     assert not [p for p in after if p.get("type") == "decoded"]
 
 
-# Value: protects=a malformed decode request is answered as a decode error and never touches the audio or the status; fails_when=validation raises BadRequest (a status error the browser reads as stopped) or accepts NaN/huge marks; why_new=new message type; seam=none; no_claim=none
+# Value: protects=a navtex decode request starts the NAVTEX decoder, locks near the mark sent, and its text reaches the browser tagged navtex until it's turned off, while the audio plays on; fails_when=the mode is refused, mis-tagged or builds the RTTY decoder, markHz is missing or far off, or text keeps coming after the off; why_new=#215 adds navtex to the decode protocol; seam=session/server websocket, FakeKiwi streams synthetic SITOR-B; no_claim=decode quality (#214 covers it)
+@pytest.mark.timeout(30)
+def test_navtex_decode_on_and_off_over_socket():
+    def body(kiwi):
+        with TestClient(create_app(settings())).websocket_connect("/ws", headers=ORIGIN) as ws:
+            ws.send_text(tune_msg(kiwi.port))
+            until_state(ws, "listening")
+            ws.send_text(json.dumps({"type": "decode", "mode": "navtex"}))
+            seen = until_text(ws, "GALE WARNING DOVER")
+            ws.send_text(json.dumps({"type": "decode", "mode": None}))
+            off = until_type(ws, "decode", lambda p: p["state"] == "off")
+            _, audio, _ = collect(ws, want_audio=40, want_spectrum=0, limit=4000)
+            after, _, _ = collect(ws, want_audio=40, want_spectrum=0, limit=4000)
+        return seen, off, audio, after
+
+    seen, off, audio, after = run_with_fake(body, iq_source=navtex_iq())
+    states = [p for p in seen if p["type"] == "decode"]
+    assert states[0] == {"type": "decode", "mode": "navtex", "state": "searching", "reverse": False}
+    locked = [p for p in states if p["state"] == "locked"]
+    assert locked and all(p["mode"] == "navtex" for p in states)
+    # Near the mark sent, not RTTY's ±6 Hz: NAVTEX sums each tone over ±50 Hz,
+    # so its first estimate is coarser (how close it gets is #214's to test).
+    assert locked[0]["markHz"] == pytest.approx(1585, abs=25)
+    decoded = [p for p in seen if p["type"] == "decoded"]
+    assert all(p["mode"] == "navtex" and isinstance(p["atMs"], int) for p in decoded)
+    assert "ZCZC KE01\nGALE WARNING DOVER" in "".join(p["text"] for p in decoded)
+    assert off[-1] == {"type": "decode", "mode": None, "state": "off"}
+    assert len(audio) >= 40
+    assert not [p for p in after if p.get("type") == "decoded"]
+
+
+# Value: protects=every status lists the decode modes a decode request can name, next to features unchanged for older browsers; fails_when=a status goes out without decodeModes, the list drifts from the decoders session.py can build, or features changes; why_new=#215: only one mode before, so "decode" alone said which; seam=status message; no_claim=web UI
+def test_status_lists_decode_modes():
+    from skywave_radio.session import DECODE_MODES, DECODERS
+
+    def body(kiwi):
+        with TestClient(create_app(settings())).websocket_connect("/ws", headers=ORIGIN) as ws:
+            ws.send_text(tune_msg(kiwi.port))
+            return until_state(ws, "listening")
+
+    statuses = [p for p in run_with_fake(body) if p.get("type") == "status"]
+    assert DECODE_MODES == tuple(DECODERS) == ("rtty", "navtex")
+    assert statuses and all(p["decodeModes"] == list(DECODE_MODES) for p in statuses)
+    assert all(p["features"] == ["scan", "view", "decode"] for p in statuses)
+
+
+# Value: protects=a malformed decode request, for either mode, is answered as a decode error and never touches the audio or the status; fails_when=validation raises BadRequest (a status error the browser reads as stopped), accepts NaN/huge marks, or matches a mode name loosely ("NAVTEX"); why_new=new message type; navtex cases for #215; seam=none; no_claim=none
 @pytest.mark.parametrize(
     "msg",
     [
@@ -5995,6 +6051,8 @@ def test_rtty_decode_on_and_off_over_socket():
         {"type": "decode", "mode": "rtty", "markHz": 99999},
         {"type": "decode", "mode": "rtty", "markHz": True},
         {"type": "decode", "mode": "rtty", "reverse": "yes"},
+        {"type": "decode", "mode": "NAVTEX"},
+        {"type": "decode", "mode": "navtex", "markHz": 99999},
     ],
 )
 def test_bad_decode_request_is_a_decode_error(msg):
@@ -6013,21 +6071,22 @@ def test_bad_decode_request_is_a_decode_error(msg):
     assert len(audio) >= 5
 
 
-# Value: protects=a decoder crash turns decoding off with a decode error and the audio keeps playing (a decoder bug must never cut audio); fails_when=the exception escapes the pump loop and ends the session; why_new=decoding runs inside the audio loop; seam=monkeypatched RttyDecoder.process; no_claim=which real inputs could crash it
+# Value: protects=a decoder crash, in either mode, turns decoding off with a decode error and the audio keeps playing (a decoder bug must never cut audio); fails_when=the exception escapes the pump loop and ends the session, or the NAVTEX decoder is fed outside the guarded path; why_new=decoding runs inside the audio loop; navtex row for #215; seam=monkeypatched RttyDecoder/NavtexDecoder.process; no_claim=which real inputs could crash it
 @pytest.mark.timeout(30)
-def test_decoder_crash_keeps_audio(monkeypatch):
-    from skywave_radio import rtty
+@pytest.mark.parametrize("mode", ["rtty", "navtex"])
+def test_decoder_crash_keeps_audio(monkeypatch, mode):
+    from skywave_radio.session import DECODERS
 
     def boom(self, iq):
         raise RuntimeError("decoder bug")
 
-    monkeypatch.setattr(rtty.RttyDecoder, "process", boom)
+    monkeypatch.setattr(DECODERS[mode], "process", boom)
 
     def body(kiwi):
         with TestClient(create_app(settings())).websocket_connect("/ws", headers=ORIGIN) as ws:
             ws.send_text(tune_msg(kiwi.port))
             until_state(ws, "listening")
-            ws.send_text(json.dumps({"type": "decode", "mode": "rtty"}))
+            ws.send_text(json.dumps({"type": "decode", "mode": mode}))
             seen = until_type(ws, "decode", lambda p: p["state"] == "error")
             statuses, audio, _ = collect(ws, want_audio=20, want_spectrum=0)
         return seen + statuses, audio
@@ -6039,38 +6098,41 @@ def test_decoder_crash_keeps_audio(monkeypatch):
     assert len(audio) >= 20
 
 
-# Value: protects=decoding asked for before Listen starts once the receiver plays, and a retune to a new frequency drops a hand-set mark back to automatic; fails_when=the decoder is only built on a decode message, or a stale mark survives a retune; why_new=decode settings outlive the pump; seam=FakeKiwi; no_claim=none
+# Value: protects=decoding asked for before Listen starts once the receiver plays, and a retune to a new frequency drops a hand-set mark back to automatic, for each mode; fails_when=the decoder is only built on a decode message, a stale mark survives a retune, or a retune builds another mode's decoder; why_new=decode settings outlive the pump; navtex added for #215; seam=FakeKiwi; no_claim=none
 @pytest.mark.timeout(30)
-def test_decode_set_before_listen_and_reset_on_retune():
+@pytest.mark.parametrize("mode, iq, needle", [("rtty", rtty_iq, "CQ DE TEST"), ("navtex", navtex_iq, "GALE WARNING")])
+def test_decode_set_before_listen_and_reset_on_retune(mode, iq, needle):
     def body(kiwi):
         with TestClient(create_app(settings())).websocket_connect("/ws", headers=ORIGIN) as ws:
-            ws.send_text(json.dumps({"type": "decode", "mode": "rtty", "markHz": 1600}))
+            ws.send_text(json.dumps({"type": "decode", "mode": mode, "markHz": 1600}))
             first = until_type(ws, "decode")
             ws.send_text(tune_msg(kiwi.port))
             on_listen = until_type(ws, "decode")
             ws.send_text(tune_msg(kiwi.port, freq=7201))
             on_retune = until_type(ws, "decode")
-            text = until_text(ws, "CQ DE TEST")
+            text = until_text(ws, needle)
         return first, on_listen, on_retune, text
 
-    first, on_listen, on_retune, text = run_with_fake(body, iq_source=rtty_iq())
+    first, on_listen, on_retune, text = run_with_fake(body, iq_source=iq())
     assert first[-1]["state"] == "searching" and first[-1]["markHz"] == 1600
     assert on_listen[-1]["markHz"] == 1600
     assert "markHz" not in on_retune[-1] and on_retune[-1]["state"] == "searching"
-    assert text
+    tagged = [p for p in first + on_listen + on_retune + text if p["type"] in ("decode", "decoded")]
+    assert all(p["mode"] == mode for p in tagged)
 
 
-# Value: protects=a decoder that can't even be built (asked for before Listen, or while playing) turns decoding off with a decode error and never ends the audio; fails_when=_start_decoder's exception escapes into the pump (a "Something broke" status and silence) or no decode reply goes out; why_new=code review of PR 120; seam=monkeypatched RttyDecoder.__init__; no_claim=which real sample rates could make it fail
+# Value: protects=a decoder of either mode that can't even be built (asked for before Listen, or while playing) turns decoding off with a decode error and never ends the audio; fails_when=_start_decoder's exception escapes into the pump (a "Something broke" status and silence), no decode reply goes out, or the NAVTEX decoder is built outside the guarded path; why_new=code review of PR 120; navtex rows for #215; seam=monkeypatched RttyDecoder/NavtexDecoder.__init__; no_claim=which real sample rates could make it fail
 @pytest.mark.timeout(30)
+@pytest.mark.parametrize("mode", ["rtty", "navtex"])
 @pytest.mark.parametrize("before_listen", [True, False], ids=["asked before Listen", "asked while playing"])
-def test_decoder_that_cannot_start_keeps_audio(monkeypatch, before_listen):
-    from skywave_radio import rtty
+def test_decoder_that_cannot_start_keeps_audio(monkeypatch, before_listen, mode):
+    from skywave_radio.session import DECODERS
 
     def boom(self, *a, **kw):
         raise ValueError("bad sample rate")
 
-    monkeypatch.setattr(rtty.RttyDecoder, "__init__", boom)
-    decode = json.dumps({"type": "decode", "mode": "rtty"})
+    monkeypatch.setattr(DECODERS[mode], "__init__", boom)
+    decode = json.dumps({"type": "decode", "mode": mode})
 
     def body(kiwi):
         with TestClient(create_app(settings())).websocket_connect("/ws", headers=ORIGIN) as ws:
@@ -6121,7 +6183,7 @@ async def test_pending_decoded_text_is_sent_before_rebuild_or_stop(how):
 
     session = ListenSession(settings(), record, _ignore)
     await session.handle({"type": "decode", "mode": "rtty"})
-    session._decoded_pending = "73 SK"
+    session._decoded_pending = [("rtty", "73 SK")]
     sent.clear()
     if how == "reverse":
         await session.handle({"type": "decode", "mode": "rtty", "reverse": True})
@@ -6131,7 +6193,167 @@ async def test_pending_decoded_text_is_sent_before_rebuild_or_stop(how):
         follows = "status"
     assert sent[0]["type"] == "decoded" and sent[0]["text"] == "73 SK"
     assert sent[1]["type"] == follows
-    assert session._decoded_pending == ""
+    assert session._decoded_pending == []
+
+
+HELD = "<held>"
+
+
+# Value: protects=what NAVTEX still holds back (~1.4 s of characters for its slip check) reaches the browser, tagged navtex, before the reply when a Stop, mode switch or retune cuts a transmission short; fails_when=the session never calls the decoder's flush(), calls it after the pump dropped the decoder, or sends it after the reply or untagged; why_new=#215 review: NAVTEX is the first decoder that holds text back; seam=NavtexDecoder.flush wrapped to mark what it returns; no_claim=which characters a real cut holds back
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize("how", ["stop", "switch", "retune"])
+def test_navtex_held_back_text_is_sent_when_decoding_is_cut_short(monkeypatch, how):
+    from skywave_radio.navtex import NavtexDecoder
+
+    real_flush = NavtexDecoder.flush
+    monkeypatch.setattr(NavtexDecoder, "flush", lambda self: real_flush(self) + HELD)
+
+    def body(kiwi):
+        with TestClient(create_app(settings())).websocket_connect("/ws", headers=ORIGIN) as ws:
+            ws.send_text(tune_msg(kiwi.port))
+            until_state(ws, "listening")
+            ws.send_text(json.dumps({"type": "decode", "mode": "navtex"}))
+            until_text(ws, "ZCZC")
+            if how == "stop":
+                ws.send_text(json.dumps({"type": "stop"}))
+                return until_state(ws, "stopped")
+            if how == "switch":
+                ws.send_text(json.dumps({"type": "decode", "mode": "rtty"}))
+                return until_type(ws, "decode", lambda p: p["mode"] == "rtty")
+            ws.send_text(tune_msg(kiwi.port, freq=7201))
+            return until_state(ws, "listening")
+
+    seen = run_with_fake(body, iq_source=navtex_iq())
+    held = [i for i, p in enumerate(seen) if p.get("type") == "decoded" and HELD in p["text"]]
+    assert held, f"the held-back text never went out: {seen}"
+    assert seen[held[0]]["mode"] == "navtex"
+    # Before the message that answers the cut (the last one read).
+    assert held[0] < len(seen) - 1
+
+
+# Value: protects=a decoder whose flush() raises at a Stop loses only its held-back text: the stop still completes and nothing reports a crash; fails_when=the flush's exception escapes into the pump's teardown or Stop (a "Something broke" status); why_new=#215 calls flush() on every cut; seam=NavtexDecoder.flush monkeypatched to raise; no_claim=which real inputs could make flush fail
+@pytest.mark.timeout(30)
+def test_a_flush_that_fails_never_breaks_a_stop(monkeypatch):
+    from skywave_radio.navtex import NavtexDecoder
+
+    def boom(self):
+        raise RuntimeError("flush bug")
+
+    monkeypatch.setattr(NavtexDecoder, "flush", boom)
+
+    def body(kiwi):
+        with TestClient(create_app(settings())).websocket_connect("/ws", headers=ORIGIN) as ws:
+            ws.send_text(tune_msg(kiwi.port))
+            until_state(ws, "listening")
+            ws.send_text(json.dumps({"type": "decode", "mode": "navtex"}))
+            until_text(ws, "ZCZC")
+            ws.send_text(json.dumps({"type": "stop"}))
+            return until_state(ws, "stopped", "error")
+
+    seen = run_with_fake(body, iq_source=navtex_iq())
+    assert seen[-1]["state"] == "stopped"
+    assert not [p for p in seen if p.get("type") == "status" and p["state"] == "error"]
+
+
+# Value: protects=text a decoder produced just before it broke goes out tagged with that decoder's mode, though decoding is off by the time it's flushed; fails_when=the flush tags it "rtty" (as before #215) or with the current, empty mode; why_new=second decode mode; seam=a session with a stand-in decoder, no Kiwi; no_claim=the real decoders' output
+async def test_text_flushed_after_a_decoder_breaks_keeps_its_mode():
+    from skywave_radio.session import ListenSession
+
+    sent: list[dict] = []
+
+    async def record(payload):
+        sent.append(payload)
+
+    class Breaks:
+        mark_hz, squelch_open, calls = 1585.0, True, 0
+
+        def process(self, samples):
+            self.calls += 1
+            if self.calls > 1:
+                raise RuntimeError("decoder bug")
+            return "ZCZC KE01"
+
+    session = ListenSession(settings(), record, _ignore)
+    session._decode, session._decoder = ("navtex", None, False), Breaks()
+    session._decoded_at = time.monotonic()  # inside the batch interval: the text waits
+    await session._feed_decoder(None)
+    await session._feed_decoder(None)
+    sent.clear()
+    await session.handle({"type": "stop"})
+    assert sent[0] == {"type": "decoded", "mode": "navtex", "text": "ZCZC KE01", "atMs": sent[0]["atMs"]}
+
+
+class _Says:
+    """A stand-in decoder that returns its lines in turn, then nothing."""
+
+    mark_hz, squelch_open = 1585.0, True
+
+    def __init__(self, *lines, held=""):
+        self.lines, self.held = list(lines), held
+
+    def process(self, samples):
+        return self.lines.pop(0) if self.lines else ""
+
+    def flush(self):
+        held, self.held = self.held, ""
+        return held
+
+
+def _switch_session(sent):
+    """A session decoding navtex whose first send of "NAV1" lets the old
+    decoder add "LATE" while that send waits, as a slow browser would."""
+    from skywave_radio.session import ListenSession
+
+    async def record(payload):
+        sent.append(payload)
+        if payload.get("type") == "decoded" and payload["text"] == "NAV1":
+            await session._feed_decoder(None)
+
+    session = ListenSession(settings(), record, _ignore)
+    session._decode, session._decoder = ("navtex", None, False), _Says("NAV1", "LATE")
+    session._decoded_at = time.monotonic()  # inside the batch interval: text waits
+    return session
+
+
+def _decoded(sent):
+    return [(p["mode"], p["text"]) for p in sent if p.get("type") == "decoded"]
+
+
+# Value: protects=NAVTEX text the old decoder finds while a switch's flush waits on the browser goes out tagged navtex, never folded into the first RTTY batch; fails_when=_feed_decoder appends another mode's text to the pending buffer and retags it (Codex P1, #215 review); why_new=second decode mode; seam=a session with stand-in decoders, the send hook feeds the old decoder mid-send; no_claim=how long a real send waits
+async def test_text_from_the_old_mode_during_a_switch_keeps_its_own_tag():
+    sent: list[dict] = []
+    session = _switch_session(sent)
+    await session._feed_decoder(None)
+    await session.handle({"type": "decode", "mode": "rtty"})
+    session._decoder = _Says("RYRY")  # what _start_decoder builds once listening
+    await session._feed_decoder(None)
+    await session.handle({"type": "stop"})
+    assert _decoded(sent) == [("navtex", "NAV1"), ("navtex", "LATE"), ("rtty", "RYRY")]
+
+
+# Value: protects=the old mode's late text still waiting when the new decoder's held-back text is taken (a Stop soon after a switch) goes out under its own tag, not merged into the new mode's batch; fails_when=held-back text is appended to one shared buffer and the whole batch takes the current mode (Codex P1, #215 review pass 2); why_new=second decode mode, NAVTEX holds text back; seam=stand-in decoders, the send hook feeds the old decoder mid-send; no_claim=how long a real send waits
+async def test_held_back_text_after_a_switch_never_takes_the_old_modes_text():
+    sent: list[dict] = []
+    session = _switch_session(sent)
+    await session._feed_decoder(None)
+    await session.handle({"type": "decode", "mode": "rtty"})
+    session._decoder = _Says(held="HELD")  # nothing decided yet, only held back
+    await session._feed_decoder(None)
+    await session.handle({"type": "stop"})
+    assert _decoded(sent) == [("navtex", "NAV1"), ("navtex", "LATE"), ("rtty", "HELD")]
+
+
+# Value: protects=text the old decoder finds while turning decoding off waits on the browser is dropped, not sent at the start of the next decoding session; fails_when=the off leaves it pending and the next session's first text sends it; why_new=#215 review of the mode-tag fix; seam=as above; no_claim=none
+async def test_text_found_while_decoding_turns_off_never_reaches_the_next_session():
+    sent: list[dict] = []
+    session = _switch_session(sent)
+    await session._feed_decoder(None)
+    await session.handle({"type": "decode", "mode": None})
+    await session.handle({"type": "decode", "mode": "navtex"})
+    session._decoder = _Says("NEW")
+    await session._feed_decoder(None)
+    await session.handle({"type": "stop"})
+    assert _decoded(sent) == [("navtex", "NAV1"), ("navtex", "NEW")]
 
 
 # Value: protects=a hand-set mark survives a mode change on the same frequency (the mark is from the dial), and still goes back to automatic on a frequency change; fails_when=a mode-only retune forgets the mark, against the protocol doc; why_new=second review of PR 120; seam=FakeKiwi; no_claim=none
