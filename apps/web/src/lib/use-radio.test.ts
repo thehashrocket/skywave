@@ -1585,9 +1585,11 @@ describe("useRadio", () => {
       await act(() => result.current.tune(tuning));
       const ws = FakeSocket.instances[0]!;
       act(() => ws.status("listening", { ...on, features: ["scan", "view"] }));
-      expect(result.current.canDecode).toBe(false);
+      expect(result.current.decodeModes).toEqual([]);
       expect(decodes(ws)).toEqual([]);
       act(() => ws.status("listening", on));
+      // A service from before "decodeModes" (#215) runs RTTY only.
+      expect(result.current.decodeModes).toEqual(["rtty"]);
       expect(decodes(ws)).toEqual([{ type: "decode", mode: "rtty" }]);
       act(() => ws.status("listening", on)); // a retune's answer: not again
       expect(decodes(ws)).toHaveLength(1);
@@ -1608,12 +1610,12 @@ describe("useRadio", () => {
       const ws = FakeSocket.instances[0]!;
       act(() => ws.status("listening", on));
       act(() => result.current.setDecode({ mode: "rtty", reverse: true }));
-      expect(result.current.decodeState).toEqual({ state: "searching", markHz: undefined, reverse: true });
+      expect(result.current.decodeState).toEqual({ mode: "rtty", state: "searching", markHz: undefined, reverse: true });
       // A late "off" from before the request doesn't undo it.
       act(() => text(ws, { type: "decode", mode: null, state: "off" }));
       expect(result.current.decodeState?.state).toBe("searching");
       act(() => text(ws, { type: "decode", mode: "rtty", state: "locked", markHz: 1585, reverse: true }));
-      expect(result.current.decodeState).toEqual({ state: "locked", markHz: 1585, reverse: true, message: undefined });
+      expect(result.current.decodeState).toEqual({ mode: "rtty", state: "locked", markHz: 1585, reverse: true, message: undefined });
       act(() => text(ws, { type: "decoded", mode: "rtty", text: "CQ CQ ", atMs: 1 }));
       act(() => text(ws, { type: "decoded", mode: "rtty", text: "DE W1AW", atMs: 2 }));
       expect(result.current.decoded).toBe("CQ CQ DE W1AW");
@@ -1635,6 +1637,65 @@ describe("useRadio", () => {
       expect(result.current.decodeState?.state).toBe("error");
       act(() => text(ws, { type: "decoded", mode: "rtty", text: "AFTER", atMs: 5 }));
       expect(result.current.decoded).toBe("");
+    });
+
+    // Value: protects=the service says which decode modes it has, and a navtex request goes only to one that lists it, surviving Stop; fails_when=a browser can't tell navtex support apart and asks a service that refuses it, leaves RTTY running when the listener switches to a NAVTEX it can't have, or Stop turns the choice back into RTTY for the next Listen; why_new=only one mode before (#216); seam=use-radio status (FakeSocket); no_claim=web UI (page and DecodePanel tests)
+    it("asks for NAVTEX only from a service that lists it", async () => {
+      const { result } = renderHook(() => useRadio());
+      expect(result.current.decodeModes).toBeNull(); // nothing has said yet
+      await act(() => result.current.tune(tuning));
+      const ws = FakeSocket.instances[0]!;
+      act(() => ws.status("listening", { ...on, decodeModes: ["rtty"] }));
+      act(() => result.current.setDecode({ mode: "rtty" }));
+      expect(decodes(ws)).toEqual([{ type: "decode", mode: "rtty" }]);
+      // NAVTEX from a service without it: RTTY is stopped, NAVTEX isn't asked for.
+      act(() => result.current.setDecode({ mode: "navtex" }));
+      expect(decodes(ws).at(-1)).toEqual({ type: "decode", mode: null });
+      expect(decodes(ws).some((m) => m.mode === "navtex")).toBe(false);
+      expect(result.current.decodeState).toMatchObject({ mode: "navtex", state: "searching" });
+      // The next receiver's service runs it (unknown modes ignored): asked for once it says so.
+      act(() => ws.finishClose());
+      expect(result.current.decodeModes).toBeNull();
+      await act(() => result.current.tune(tuning));
+      const next = FakeSocket.instances[1]!;
+      act(() => next.status("listening", { ...on, decodeModes: ["rtty", "navtex", "psk31"] }));
+      expect(result.current.decodeModes).toEqual(["rtty", "navtex"]);
+      expect(decodes(next)).toEqual([{ type: "decode", mode: "navtex" }]);
+      // Stop keeps NAVTEX chosen, and the next Listen asks for it again.
+      act(() => result.current.stop());
+      expect(result.current.decodeState).toMatchObject({ mode: "navtex", state: "searching" });
+      expect(result.current.decodeModes).toBeNull();
+      await act(() => result.current.tune(tuning));
+      const third = FakeSocket.instances.at(-1)!;
+      act(() => third.status("listening", { ...on, decodeModes: ["rtty", "navtex"] }));
+      expect(decodes(third)).toEqual([{ type: "decode", mode: "navtex" }]);
+    });
+
+    // Value: protects=a switch between RTTY and NAVTEX starts a clean panel, and late text or state from the decoder before the switch doesn't land in the new one; fails_when=RTTY's text runs into NAVTEX's (one buffer across decoders, #215 review), or a late RTTY "locked" shows its mark tone on NAVTEX's panel; why_new=second decode mode (#216); seam=FakeSocket; no_claim=the service's own flush on a switch (radio tests)
+    it("keeps each mode's text apart across a switch", async () => {
+      const { result } = renderHook(() => useRadio());
+      await act(() => result.current.tune(tuning));
+      const ws = FakeSocket.instances[0]!;
+      act(() => ws.status("listening", { ...on, decodeModes: ["rtty", "navtex"] }));
+      act(() => result.current.setDecode({ mode: "rtty" }));
+      act(() => text(ws, { type: "decoded", mode: "rtty", text: "RYRY", atMs: 1 }));
+      act(() => result.current.setDecode({ mode: "navtex" }));
+      expect(decodes(ws).at(-1)).toEqual({ type: "decode", mode: "navtex" });
+      expect(result.current.decoded).toBe("");
+      act(() => text(ws, { type: "decoded", mode: "rtty", text: "LATE", atMs: 2 }));
+      act(() => text(ws, { type: "decode", mode: "rtty", state: "locked", markHz: 2125, reverse: false }));
+      expect(result.current.decoded).toBe("");
+      expect(result.current.decodeState).toMatchObject({ mode: "navtex", state: "searching" });
+      act(() => text(ws, { type: "decode", mode: "navtex", state: "locked", markHz: 1700, reverse: false }));
+      act(() => text(ws, { type: "decoded", mode: "navtex", text: "ZCZC KE01", atMs: 3 }));
+      expect(result.current.decodeState).toMatchObject({ mode: "navtex", state: "locked", markHz: 1700 });
+      expect(result.current.decoded).toBe("ZCZC KE01");
+      // Reverse keeps the mode and its text.
+      act(() => result.current.setDecode({ mode: "navtex", reverse: true }));
+      expect(result.current.decoded).toBe("ZCZC KE01");
+      // A NAVTEX error is NAVTEX's, even with the request gone.
+      act(() => text(ws, { type: "decode", mode: "navtex", state: "error", message: "It broke." }));
+      expect(result.current.decodeState).toMatchObject({ mode: "navtex", state: "error" });
     });
   });
 });

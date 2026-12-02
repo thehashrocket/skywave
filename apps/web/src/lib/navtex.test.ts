@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PASSBANDS } from "./radio-types";
+import { NAVTEX_CHANNELS, groupOf, headerLine, loadHiddenGroups, parseHeader, splitMessages, typeName } from "./navtex";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
+
+describe("navtex", () => {
+  // Value: protects=a NAVTEX header becomes station, type in words and serial; fails_when=B2 codes map to the wrong type or a bad header crashes the panel; why_new=no header parsing before; seam=none; no_claim=station names (needs #217)
+  it("spells out a header", () => {
+    expect(parseHeader("ZCZC KE01")).toEqual({ station: "K", type: "E", serial: "01" });
+    expect(headerLine(parseHeader("ZCZC KE01")!)).toBe("Station K · Weather forecast · No. 01");
+    expect(headerLine(parseHeader("ZCZCOA42")!)).toBe("Station O · Navigational warning · No. 42");
+    expect(["A", "B", "C", "D", "E", "L", "Z"].map(typeName)).toEqual([
+      "Navigational warning",
+      "Weather warning",
+      "Ice report",
+      "Search and rescue",
+      "Weather forecast",
+      "Navigational warning",
+      "No messages on hand",
+    ]);
+    expect(typeName("Q")).toBe("Reserved type Q");
+    // A placeholder in the header leaves that field unread, never guessed.
+    expect(headerLine(parseHeader("ZCZC *B1*")!)).toBe("Station ? · Weather warning · No. ??");
+    expect(headerLine(parseHeader("ZCZC K*07")!)).toBe("Station K · Unknown type · No. 07");
+    expect(parseHeader("ZCZC")).toBeNull();
+    expect(parseHeader("Z*ZC KE01")).toBeNull();
+    expect(parseHeader("text ZCZC KE01")).toBeNull();
+  });
+
+  // Value: protects=decoded text splits into messages at ZCZC and NNNN without losing a character; fails_when=text between messages is dropped, a message with a lost NNNN swallows the next one, or a message cut off at the end disappears; why_new=no message parsing before (#216); seam=none; no_claim=what the decoder emits (radio tests)
+  it("splits text into messages", () => {
+    const text = "OUT\nZCZC KA01\nONE\nNNNN\nnoise ZCZC KB02\nTWO\nZCZC KE03\nTHR";
+    const segs = splitMessages(text);
+    expect(segs.map((s) => (s.kind === "text" ? ["text", s.text] : [s.raw, s.body]))).toEqual([
+      ["text", "OUT\n"],
+      ["ZCZC KA01", "\nONE\nNNNN"],
+      ["text", "\nnoise "],
+      ["ZCZC KB02", "\nTWO\n"], // its NNNN was lost: it ends where the next starts
+      ["ZCZC KE03", "\nTHR"], // still coming in
+    ]);
+    expect(segs.map((s) => (s.kind === "text" ? s.text : s.raw + s.body)).join("")).toBe(text);
+    expect(splitMessages("")).toEqual([]);
+    expect(splitMessages("no header")).toEqual([{ kind: "text", text: "no header" }]);
+  });
+
+  // Value: protects=the filter groups and never hides a message whose type wasn't read; fails_when=a type lands in the wrong group or an unread type gets a group; why_new=owner #216 filter; seam=none; no_claim=the panel's rendering (DecodePanel tests)
+  it("groups types for the filter", () => {
+    expect(["A", "L", "B", "E", "D", "C", "F", "Z"].map(groupOf)).toEqual([
+      "nav",
+      "nav",
+      "wx-warning",
+      "wx-forecast",
+      "sar",
+      "ice",
+      "other",
+      "other",
+    ]);
+    expect(groupOf(null)).toBeNull();
+  });
+
+  // Value: protects=each NAVTEX channel's dial sits 1.7 kHz below its listed frequency, so both tones land inside the USB passband; fails_when=the offset or a dial is wrong and the tones fall outside the passband; why_new=#216 owner decision on the offset; seam=none; no_claim=the page tuning it or turning the decoder on (page tests), which tone is mark (TODOS.md), propagation
+  it("puts each channel's tones inside the USB passband", () => {
+    expect(NAVTEX_CHANNELS.map((c) => [c.khz, c.dialKhz])).toEqual([
+      [518, 516.3],
+      [490, 488.3],
+      [4209.5, 4207.8],
+    ]);
+    const [lo, hi] = PASSBANDS.usb;
+    for (const c of NAVTEX_CHANNELS) {
+      // The two tones sit 85 Hz either side of the listed frequency.
+      const tonesHz = [-85, 85].map((d) => Math.round((c.khz - c.dialKhz) * 1000 + d));
+      expect(tonesHz).toEqual([1615, 1785]);
+      for (const t of tonesHz) expect(t > lo && t < hi).toBe(true);
+    }
+  });
+
+  // Value: protects=a damaged, foreign or blocked saved filter hides nothing it doesn't know and never throws, so the NAVTEX panel (and the page, which has no error boundary) still renders and the audio keeps playing; fails_when=the try/catch or the Array/isGroup guard goes and a bad key throws in DecodePanel's state init; why_new=DecodePanel.test.tsx stores only valid values; seam=localStorage; no_claim=a full storage quota on save
+  it("reads a bad or blocked saved filter as nothing hidden", () => {
+    localStorage.setItem("skywave.navtexHidden", "{bad");
+    expect([...loadHiddenGroups()]).toEqual([]);
+    localStorage.setItem("skywave.navtexHidden", JSON.stringify("nav"));
+    expect([...loadHiddenGroups()]).toEqual([]);
+    localStorage.setItem("skywave.navtexHidden", JSON.stringify(["ice", "zzz", 7]));
+    expect([...loadHiddenGroups()]).toEqual(["ice"]);
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    expect([...loadHiddenGroups()]).toEqual([]);
+  });
+});

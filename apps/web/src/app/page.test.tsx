@@ -6,7 +6,7 @@ import type { Receiver } from "@/lib/kiwi-list";
 import { noteResponse, resetServerClock } from "@/lib/server-clock";
 import { activeChannelAt, findStation } from "@/lib/signal-stations";
 import { fakeIntersectionObserver } from "@/test/fake-intersection-observer";
-import type { DecodeState, RadioRefusal, RadioStatus, ScanState, Settled } from "@/lib/use-radio";
+import type { DecodeMode, DecodeState, RadioRefusal, RadioStatus, ScanState, Settled } from "@/lib/use-radio";
 
 const radio = {
   status: { state: "idle" } as RadioStatus,
@@ -24,7 +24,7 @@ const radio = {
   viewError: null as string | null,
   showView: vi.fn(),
   onWideFrame: () => () => {},
-  canDecode: false,
+  decodeModes: null as readonly DecodeMode[] | null,
   decodeState: null as DecodeState | null,
   decoded: "",
   setDecode: vi.fn(),
@@ -267,7 +267,7 @@ beforeEach(() => {
   radio.scan = null;
   radio.canView = false;
   radio.viewError = null;
-  radio.canDecode = false;
+  radio.decodeModes = null;
   radio.decodeState = null;
   radio.decoded = "";
   schedule.data = undefined;
@@ -768,7 +768,7 @@ describe("ListenPage", () => {
   // Value: protects=the F06 data slot's panel row reads "17532 kHz RTTY · dial 17529.875 USB" in two wrappable pieces, and its Listen tunes Priyom's RTTY slot on its USB dial (2.125 kHz below the listed 17,532) and leaves the RTTY decoder off, since F06's baud and shift needn't match the decoder's (#148 R15, owner: the decoder never auto-enables for these rows); fails_when=signal Listen starts calling setDecode for data rows the way GhostNet's RTTY slot does, or tunes the listed frequency; why_new=/ship coverage audit of #148: the rule was verified only by reading; seam=useRadio, the list hook and usePriyomSchedule mocked; no_claim=what the slot sounds like on the air (TODOS live-slot check)
   it("tunes an F06 slot's USB dial from the panel without turning the decoder on", () => {
     receiverList.data = { receivers: [listed, backup] };
-    radio.canDecode = true;
+    radio.decodeModes = ["rtty", "navtex"];
     priyomSchedule.current = [
       { station: "F06", designator: "F06a", startMs: Date.now() - 60_000, khz: 17_529.875, mode: "usb", data: true, listedKhz: 17_532, summary: "F06a 17532kHz RTTY" },
     ];
@@ -2951,6 +2951,30 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
+    // Value: protects=a run started from a NAVTEX frequency button is labelled "navtex" on the answer, so #61 can count pick version 13's runs apart; fails_when=listenToNavtex passes another source to listenAt, or picks for 518 rather than its 516.3 dial; why_new=new pick source (#216); seam=useRadio, useSchedule and useSubmitReport mocked, list hook mocked, an EiBi listing on 516 stands in for a station there; no_claim=server validation (reports.test.ts)
+    it("labels the context of a NAVTEX frequency run", () => {
+      vi.setSystemTime(Date.UTC(2026, 10, 27, 1, 10, 3));
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 516, start: 0, end: 1440, days: "", station: "Test Station", lang: "E", target: "NAm" }],
+      };
+      receiverList.data = { receivers: [listed] };
+      radio.decodeState = { mode: "navtex", state: "searching", reverse: false };
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "518 kHz" })));
+      radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 516.3, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(60_000));
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      const [, , , pick] = submitReport.mock.lastCall!;
+      expect(pick).toMatchObject({ pickSource: "navtex", rankPos: 0, freqKhz: 516.3 });
+      resetServerClock();
+    });
+
     // Value: protects=a GhostNet Listen that starts no Pick best run (nothing listed covers the net) drops the playing receiver's earlier pick context, so a reception answer on the net's frequency is saved with no pick, not credited to the earlier run (review D2); fails_when=listenAt keeps the old context on the GhostNet no-start path; why_new=Codex flagged #61 mislabels twice, owner chose to clear; seam=useRadio and useSubmitReport mocked, list hook mocked; no_claim=the beacon no-start rule (its own tests)
     it("drops an earlier pick's context when a GhostNet Listen starts no run", () => {
       vi.setSystemTime(Date.UTC(2026, 10, 27, 1, 10, 3));
@@ -3933,10 +3957,10 @@ describe("ListenPage", () => {
         ),
       );
       expect(radio.setDecode).toHaveBeenCalledWith({ mode: "rtty" });
-      // The decoder it asked for shows as the Decode RTTY switch, ticked (#179).
-      radio.decodeState = { state: "searching", reverse: false };
+      // The decoder it asked for shows as RTTY in the Decode choice (#179, #216).
+      radio.decodeState = { mode: "rtty", state: "searching", reverse: false };
       rerender(<ListenPage />);
-      expect((screen.getByRole("checkbox", { name: "Decode RTTY" }) as HTMLInputElement).checked).toBe(true);
+      expect((screen.getByRole("radio", { name: "RTTY" }) as HTMLInputElement).checked).toBe(true);
     });
 
     // Value: protects=GhostNet Listen hands Pick best the net's dial and mode (7.107 USB), not the dial as it was, and tries the receiver inside the net's region before a stronger one outside it (review A1, owner D2/D5); fails_when=the dial is set only through changeFreq/the next render, or ranking ignores the region; why_new=new Listen through listenAt; seam=MapPanel/picker/radio mocked, real GhostNetStrip and ranking; no_claim=Kiwi audio
@@ -4763,88 +4787,168 @@ describe("ListenPage", () => {
     });
   });
 
-  // Value: protects=the Decode RTTY switch asks for (and turns off) the decoder, and the panel with its text shows only while one is on; fails_when=the switch isn't wired to setDecode or the panel shows with decoding off; why_new=RTTY decoding (#92); seam=useRadio mocked; no_claim=the decoder itself (radio tests) or the hook (use-radio tests)
-  it("turns RTTY decoding on and off, showing the panel only while on", () => {
+  // Value: protects=the Decode choice asks for (and turns off) each decoder, and the panel with its text shows only while one is on, titled for its mode; fails_when=a choice isn't wired to setDecode with its mode, or the panel shows with decoding off; why_new=RTTY decoding (#92), one choice for two modes (#216); seam=useRadio mocked; no_claim=the decoder itself (radio tests) or the hook (use-radio tests)
+  it("turns decoding on and off from the Decode choice, showing the panel only while on", () => {
     const { rerender } = render(<ListenPage />);
     expect(screen.queryByRole("region", { name: "Decoded RTTY" })).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "USB" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Decode RTTY" }));
+    expect((screen.getByRole("radio", { name: "Off" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "RTTY" }));
     expect(radio.setDecode).toHaveBeenLastCalledWith({ mode: "rtty" });
-    radio.decodeState = { state: "locked", markHz: 2125, reverse: false };
+    radio.decodeState = { mode: "rtty", state: "locked", markHz: 2125, reverse: false };
     radio.decoded = "CQ DE W1AW";
-    radio.canDecode = true;
+    radio.decodeModes = ["rtty", "navtex"];
     rerender(<ListenPage />);
     expect(screen.getByLabelText("Decoded text").textContent).toBe("CQ DE W1AW");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Decode RTTY" }));
+    fireEvent.click(screen.getByRole("radio", { name: "NAVTEX" }));
+    expect(radio.setDecode).toHaveBeenLastCalledWith({ mode: "navtex" });
+    radio.decodeState = { mode: "navtex", state: "searching", reverse: false };
+    radio.decoded = "";
+    rerender(<ListenPage />);
+    expect(screen.getByRole("region", { name: "Decoded NAVTEX" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Off" }));
     expect(radio.setDecode).toHaveBeenLastCalledWith(null);
   });
 
-  // Value: protects=the Decode RTTY switch shows only in USB and LSB, or while a decoder is on or failed, so it can always be turned off and never clutters AM; fails_when=the switch shows in AM with no decoder, disappears while a decoder is running after a mode change or from under focus right after it's turned off there, or the .decode-slot holding its line unmounts with it (the slot's CSS height is globals.test.ts's); why_new=design critique 2026-11-27: a permanent RTTY switch under the AM button; seam=what the decoder does is DecodePanel's and the radio service's tests; no_claim=does not check that RTTY can or cannot be decoded in AM or CW
-  it("shows Decode RTTY in USB and LSB, or while a decoder is on or failed", () => {
+  // Value: protects=the panel offers only the modes the service lists; fails_when=navtex is offered to a service that refuses it, or hidden before any service has said (nothing playing), while it's the decoder on, or from under keyboard focus when the first status says the service lacks it; why_new=one mode before (#216); seam=use-radio status (decodeModes) mocked; no_claim=decode quality
+  it("offers NAVTEX only where the service runs it", () => {
     const { rerender } = render(<ListenPage />);
-    const decodeSwitch = () => screen.queryByRole("checkbox", { name: "Decode RTTY" }) as HTMLInputElement | null;
-    expect(decodeSwitch()).toBeNull(); // AM
+    fireEvent.click(screen.getByRole("radio", { name: "USB" }));
+    const navtex = () => screen.queryByRole("radio", { name: "NAVTEX" });
+    expect(navtex()).not.toBeNull(); // no service has said yet
+    // Focused when the first status says there's no NAVTEX: it stays until focus leaves (#179).
+    const focused = navtex()!;
+    act(() => focused.focus());
+    radio.decodeModes = ["rtty"];
+    rerender(<ListenPage />);
+    expect(navtex()).toBe(focused);
+    act(() => focused.blur());
+    expect(navtex()).toBeNull();
+    expect(screen.getByRole("radio", { name: "RTTY" })).toBeTruthy();
+    radio.decodeModes = ["rtty", "navtex"];
+    rerender(<ListenPage />);
+    expect(navtex()).not.toBeNull();
+    // NAVTEX on, then a receiver whose service lacks it: still shown, checked, so it can be turned off,
+    // and the panel says why nothing decodes.
+    radio.decodeModes = ["rtty"];
+    radio.decodeState = { mode: "navtex", state: "searching", reverse: false };
+    radio.status = { state: "listening", host: listed.host, port: listed.port };
+    rerender(<ListenPage />);
+    expect((navtex() as HTMLInputElement).checked).toBe(true);
+    expect(within(screen.getByRole("region", { name: "Decoded NAVTEX" })).getByRole("status").textContent).toBe(
+      "This radio service can't decode NAVTEX yet.",
+    );
+  });
+
+  // Value: protects=a NAVTEX preset tunes the right dial in USB and turns the decoder on: the playing receiver moves there, and with nothing playing Pick best runs for it; fails_when=the dial offset puts the tones outside the passband (518 tuned as 518, or LSB), the decoder isn't turned on, Reverse switches NAVTEX back to RTTY, or a playing receiver is switched away by Pick best; why_new=new presets (#216); seam=useRadio mocked, real ranking; no_claim=the pick source recorded (its own test in "Did you hear it?"), or propagation
+  it("tunes a NAVTEX frequency on its USB dial and turns the decoder on", () => {
+    vi.useFakeTimers();
+    try {
+      receiverList.data = { receivers: [listed, backup] };
+      radio.decodeState = { mode: "rtty", state: "locked", markHz: 2125, reverse: false };
+      const { rerender } = render(<ListenPage />);
+      // RTTY on: a NAVTEX button isn't in its panel.
+      expect(screen.queryByRole("button", { name: "518 kHz" })).toBeNull();
+      radio.decodeState = { mode: "navtex", state: "searching", reverse: false };
+      rerender(<ListenPage />);
+      // Reverse keeps NAVTEX (it was RTTY's alone before #216).
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Reverse" })));
+      expect(radio.setDecode).toHaveBeenLastCalledWith({ mode: "navtex", reverse: true });
+      radio.setDecode.mockClear();
+      // Nothing playing: Pick best for 516.3 USB.
+      act(() => fireEvent.click(screen.getByRole("button", { name: "518 kHz" })));
+      expect(radio.setDecode).not.toHaveBeenCalled(); // NAVTEX is already on
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 516.3, mode: "usb" }));
+      // Playing: the receiver Pick best tuned retunes, no Pick best.
+      const { host, port } = (radio.tune.mock.calls as unknown as [{ host: string; port: number }][]).at(-1)![0];
+      radio.status = { state: "listening", host, port };
+      radio.decodeState = { mode: "navtex", state: "error", message: "It broke.", reverse: false };
+      rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(500));
+      radio.tune.mockClear();
+      radio.retune.mockClear();
+      act(() => fireEvent.click(screen.getByRole("button", { name: "4209.5 kHz" })));
+      act(() => vi.advanceTimersByTime(500));
+      expect(radio.setDecode).toHaveBeenLastCalledWith({ mode: "navtex" }); // after an error, on again
+      expect(radio.tune).not.toHaveBeenCalled();
+      expect(radio.retune).toHaveBeenLastCalledWith(expect.objectContaining({ host, freqKhz: 4207.8, mode: "usb" }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Value: protects=the Decode choice shows only in USB and LSB, or while a decoder is on or failed, so it can always be turned off and never clutters AM; fails_when=the choice shows in AM with no decoder, disappears while a decoder is running after a mode change or from under focus right after it's turned off there, or the .decode-slot holding its line unmounts with it (the slot's CSS height is globals.test.ts's); why_new=design critique 2026-11-27: a permanent RTTY switch under the AM button; seam=what the decoder does is DecodePanel's and the radio service's tests; no_claim=does not check that RTTY can or cannot be decoded in AM or CW
+  it("shows the Decode choice in USB and LSB, or while a decoder is on or failed", () => {
+    const { rerender } = render(<ListenPage />);
+    const choice = () => screen.queryByRole("radiogroup", { name: "Decode" });
+    const rtty = () => screen.getByRole("radio", { name: "RTTY" }) as HTMLInputElement;
+    const off = () => screen.getByRole("radio", { name: "Off" }) as HTMLInputElement;
+    expect(choice()).toBeNull(); // AM
     // The line stays, empty, so the panel keeps its height (#179).
     const slot = document.querySelector(".mode-group > .decode-slot");
     expect(slot).not.toBeNull();
     expect(slot!.childElementCount).toBe(0);
     fireEvent.click(screen.getByRole("radio", { name: "CW" }));
-    expect(decodeSwitch()).toBeNull();
+    expect(choice()).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "LSB" }));
-    expect(decodeSwitch()).not.toBeNull();
+    expect(choice()).not.toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "USB" }));
-    expect(decodeSwitch()!.checked).toBe(false);
-    // A decoder running, then a change to AM: the switch stays, ticked, and turns it off.
-    radio.decodeState = { state: "locked", markHz: 2125, reverse: false };
+    expect(off().checked).toBe(true);
+    // A decoder running, then a change to AM: the choice stays, on RTTY, and turns it off.
+    radio.decodeState = { mode: "rtty", state: "locked", markHz: 2125, reverse: false };
     rerender(<ListenPage />);
     fireEvent.click(screen.getByRole("radio", { name: "AM" }));
-    expect(decodeSwitch()!.checked).toBe(true);
-    const unticked = decodeSwitch()!;
-    unticked.focus();
-    fireEvent.click(unticked);
+    expect(rtty().checked).toBe(true);
+    const offButton = off();
+    offButton.focus();
+    fireEvent.click(offButton);
     expect(radio.setDecode).toHaveBeenLastCalledWith(null);
-    // Off now, in AM: the same switch stays, unticked and focused, until the mode changes (owner D2).
+    // Off now, in AM: the same choice stays, on Off and focused, until the mode changes (owner D2).
     radio.decodeState = null;
     rerender(<ListenPage />);
-    expect(decodeSwitch()).toBe(unticked);
-    expect(unticked.checked).toBe(false);
-    expect(document.activeElement).toBe(unticked);
-    act(() => unticked.blur()); // a real click on a mode moves focus there; jsdom's click doesn't
+    expect(off()).toBe(offButton);
+    expect(offButton.checked).toBe(true);
+    expect(document.activeElement).toBe(offButton);
+    act(() => offButton.blur()); // a real click on a mode moves focus there; jsdom's click doesn't
     fireEvent.click(screen.getByRole("radio", { name: "CW" }));
-    expect(decodeSwitch()).toBeNull();
+    expect(choice()).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "AM" }));
-    expect(decodeSwitch()).toBeNull(); // not brought back by returning to the mode it was turned off in
-    // A failed decoder in CW: still shown (unticked), so it can be cleared.
-    radio.decodeState = { state: "error", message: "No RTTY found", reverse: false };
+    expect(choice()).toBeNull(); // not brought back by returning to the mode it was turned off in
+    // A failed decoder in CW: still shown (on Off), so it can be cleared or chosen again.
+    radio.decodeState = { mode: "rtty", state: "error", message: "No RTTY found", reverse: false };
     fireEvent.click(screen.getByRole("radio", { name: "CW" }));
     rerender(<ListenPage />);
-    expect(decodeSwitch()!.checked).toBe(false);
+    expect(off().checked).toBe(true);
     // Cleared in CW: it stays until the next mode change, then goes.
     radio.decodeState = null;
     rerender(<ListenPage />);
-    expect(decodeSwitch()).not.toBeNull();
+    expect(choice()).not.toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "AM" }));
-    expect(decodeSwitch()).toBeNull();
+    expect(choice()).toBeNull();
   });
 
-  // Value: protects=a letter key pressed with focus on the Decode RTTY switch (no decoder) doesn't unmount it from under focus; it goes once focus leaves; fails_when=A or C there leaves focus on <body>, a window switch (blur with the document unfocused) unmounts it, or it stays in AM after focus moves on; why_new=owner D4, review of #179 (reproduced in a browser); seam=none; no_claim=screen-reader announcements (jsdom)
-  it("keeps Decode RTTY while it holds focus when a letter key changes the mode", () => {
+  // Value: protects=a letter key pressed with focus in the Decode choice (no decoder) doesn't unmount it from under focus; it goes once focus leaves, but not while focus moves between its options; fails_when=A or C there leaves focus on <body>, a window switch (blur with the document unfocused) or a move to another option unmounts it, or it stays in AM after focus moves on; why_new=owner D4, review of #179 (reproduced in a browser), radios for #216; seam=none; no_claim=screen-reader announcements (jsdom)
+  it("keeps the Decode choice while it holds focus when a letter key changes the mode", () => {
     render(<ListenPage />);
     fireEvent.click(screen.getByRole("radio", { name: "USB" }));
-    const sw = screen.getByRole("checkbox", { name: "Decode RTTY" });
+    const sw = screen.getByRole("radio", { name: "RTTY" });
     act(() => sw.focus());
     fireEvent.keyDown(sw, { key: "a" });
     expect((screen.getByRole("radio", { name: "AM" }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByRole("checkbox", { name: "Decode RTTY" })).toBe(sw);
+    expect(screen.getByRole("radio", { name: "RTTY" })).toBe(sw);
     expect(document.activeElement).toBe(sw);
-    // Another window or tab takes focus: blur fires but the switch stays the active element, so it
+    // Another window or tab takes focus: blur fires but the option stays the active element, so it
     // stays (owner D5).
     act(() => {
       fireEvent.blur(sw);
     });
-    expect(screen.getByRole("checkbox", { name: "Decode RTTY" })).toBe(sw);
-    act(() => sw.blur());
-    expect(screen.queryByRole("checkbox", { name: "Decode RTTY" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "RTTY" })).toBe(sw);
+    // Focus moving to another of its options keeps it too.
+    const off = screen.getByRole("radio", { name: "Off" });
+    act(() => off.focus());
+    expect(screen.getByRole("radio", { name: "Off" })).toBe(off);
+    act(() => off.blur());
+    expect(screen.queryByRole("radiogroup", { name: "Decode" })).toBeNull();
   });
 
   // Value: protects=Copy link lives in the readout's column, so the controls panel has no row holding one link; fails_when=the button goes back to being a direct child of .controls, or its rule gives it a grid row of its own; why_new=design critique 2026-11-27: Copy link alone at the bottom left of the panel; seam=what the link copies is covered by the Copy link tests at page.test.tsx line 610; no_claim=jsdom has no layout, so this checks DOM structure only, not CSS or the rendered position

@@ -3378,6 +3378,62 @@ body:has(> .analytics-consent) {
   border-radius: var(--radius-knob);
 }
 
+/* NAVTEX in the decode panel (#216): its frequencies and note, then the type filter, then each
+   message's header spelled out over the raw ZCZC line, and the decoder's gaps marked. */
+.navtex-tools,
+.navtex-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.navtex-tune {
+  display: flex;
+  gap: 6px;
+}
+
+.navtex-note,
+.navtex-hidden {
+  color: var(--muted);
+}
+
+.navtex-filter .check {
+  padding-bottom: 0;
+  font-size: 0.85rem;
+}
+
+.navtex-header {
+  display: block;
+  margin-top: 0.4em;
+  font-weight: 600;
+  color: var(--glass);
+}
+
+.navtex-raw {
+  color: var(--muted);
+}
+
+/* A character no copy of which could be trusted (*), or a stretch a fade lost ([…]): a gap, not text sent. */
+.decode-gap {
+  padding: 0 1px;
+  color: var(--muted);
+  background: var(--enamel-deep);
+  border-radius: 2px;
+}
+
+/* Decode: Off / RTTY / NAVTEX, one line under the mode buttons (#216). */
+.decode-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 /* The listener's own name for receivers' user lists (#108), small under the receiver controls. */
 .ident-field {
   max-width: 28rem;

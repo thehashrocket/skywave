@@ -126,9 +126,23 @@ export type ScanState =
     }
   | { state: "error"; host: string; port: number; message: string };
 
+/** The decoders the web app knows (session.py DECODERS): RTTY (#92) and NAVTEX (#216). */
+export const DECODE_MODES = ["rtty", "navtex"] as const;
+export type DecodeMode = (typeof DECODE_MODES)[number];
+
+/**
+ * The decoders a status says its service runs: none without "decode" in
+ * "features", RTTY alone for a service from before "decodeModes" (#215).
+ */
+export function decodeModesOf(msg: { [k: string]: unknown }): DecodeMode[] {
+  if (!Array.isArray(msg.features) || !msg.features.includes("decode")) return [];
+  const listed = msg.decodeModes;
+  return Array.isArray(listed) ? DECODE_MODES.filter((m) => listed.includes(m)) : ["rtty"];
+}
+
 /** A decoder the browser asks the service to run (session.py, "decode"). */
 export type DecodeRequest = {
-  mode: "rtty";
+  mode: DecodeMode;
   /** Mark tone's offset from the dial in Hz (its USB pitch); leave out to find the tones automatically. */
   markHz?: number;
   /** Mark on the lower tone instead of the higher. */
@@ -137,6 +151,8 @@ export type DecodeRequest = {
 
 /** What the service says its decoder is doing. */
 export type DecodeState = {
+  /** The decoder asked for (or, after an error, the one that failed). */
+  mode: DecodeMode;
   state: "searching" | "locked" | "off" | "error";
   markHz?: number;
   reverse: boolean;
@@ -330,15 +346,25 @@ export function useRadio() {
   const wideListenersRef = useRef(new Set<WideListener>());
   // Decoding. Like the view, the request is kept across receivers and sent
   // again to each one; the service also keeps it while the socket lasts.
-  const [canDecode, setCanDecode] = useState(false);
-  const canDecodeRef = useRef(false);
+  // The decoders this socket's service runs; null until its first status says
+  // (nothing playing yet), so the page can still offer every mode.
+  const [decodeModes, setDecodeModes] = useState<readonly DecodeMode[] | null>(null);
+  const decodeModesRef = useRef<readonly DecodeMode[] | null>(null);
+  const setDecodeModesBoth = useCallback((m: readonly DecodeMode[] | null) => {
+    decodeModesRef.current = m;
+    setDecodeModes(m);
+  }, []);
   const decodeRef = useRef<DecodeRequest | null>(null);
   const [decodeState, setDecodeState] = useState<DecodeState | null>(null);
   const [decoded, setDecoded] = useState("");
   const sendDecode = useCallback((ws: WebSocket | null) => {
-    if (!ws || ws.readyState !== WebSocket.OPEN || !canDecodeRef.current) return;
+    const modes = decodeModesRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN || !modes?.length) return;
     const d = decodeRef.current;
-    ws.send(JSON.stringify(d ? { type: "decode", ...d } : { type: "decode", mode: null }));
+    // A mode the service doesn't run is never asked for (it would answer with an
+    // error); the service is told to stop whatever it was decoding instead, and
+    // the panel says the mode isn't available here.
+    ws.send(JSON.stringify(d && modes.includes(d.mode) ? { type: "decode", ...d } : { type: "decode", mode: null }));
   }, []);
   const sendView = useCallback((ws: WebSocket | null) => {
     if (!ws || ws.readyState !== WebSocket.OPEN || !canViewRef.current || !listeningRef.current) return;
@@ -453,9 +479,10 @@ export function useRadio() {
         setCanScan(Array.isArray(msg.features) && msg.features.includes("scan"));
         canViewRef.current = Array.isArray(msg.features) && msg.features.includes("view");
         setCanView(canViewRef.current);
-        const couldDecode = canDecodeRef.current;
-        canDecodeRef.current = Array.isArray(msg.features) && msg.features.includes("decode");
-        setCanDecode(canDecodeRef.current);
+        const askedDecode = decodeRef.current?.mode;
+        const couldDecode = askedDecode !== undefined && decodeModesRef.current?.includes(askedDecode) === true;
+        setDecodeModesBoth(decodeModesOf(msg));
+        const canDecodeNow = askedDecode !== undefined && decodeModesRef.current?.includes(askedDecode) === true;
         const before = listeningRef.current;
         listeningRef.current =
           state === "listening" && host !== undefined && port !== undefined ? { host, port } : null;
@@ -470,8 +497,8 @@ export function useRadio() {
           sendView(wsRef.current);
         }
         // A new socket's service knows nothing of the decoder asked for: tell it
-        // once it says it can decode.
-        if (decodeRef.current && canDecodeRef.current && !couldDecode) sendDecode(wsRef.current);
+        // once it says it runs that mode.
+        if (canDecodeNow && !couldDecode) sendDecode(wsRef.current);
         const freqKhz =
           typeof msg.freqKhz === "number" && Number.isFinite(msg.freqKhz) && inTuneRange(msg.freqKhz)
             ? msg.freqKhz
@@ -551,8 +578,12 @@ export function useRadio() {
         // A state from before the listener turned it off, still in flight,
         // must not bring the panel back.
         if (!decodeRef.current && state !== "error") return;
+        // Nor one from the decoder before a switch of mode (#216).
+        if (decodeRef.current && typeof msg.mode === "string" && msg.mode !== decodeRef.current.mode) return;
+        const decodeMode = decodeRef.current?.mode ?? (msg.mode === "navtex" ? "navtex" : "rtty");
         if (state === "error") decodeRef.current = null;
         setDecodeState({
+          mode: decodeMode,
           state,
           markHz: typeof msg.markHz === "number" && Number.isFinite(msg.markHz) ? msg.markHz : undefined,
           reverse: msg.reverse === true,
@@ -560,6 +591,8 @@ export function useRadio() {
         });
       } else if (msg.type === "decoded") {
         if (!decodeRef.current || typeof msg.text !== "string") return;
+        // Late text from the decoder before a switch of mode doesn't join the new one's (#216).
+        if (typeof msg.mode === "string" && msg.mode !== decodeRef.current.mode) return;
         const text = msg.text;
         setDecoded((old) => (old + text).slice(-DECODED_MAX_CHARS));
       } else if (msg.type === "meter") {
@@ -591,7 +624,7 @@ export function useRadio() {
         }
       }
     },
-    [setTuningBoth, setHeardAudioBoth, clearScan, forgetOwed, sendView, sendDecode],
+    [setTuningBoth, setHeardAudioBoth, clearScan, forgetOwed, sendView, sendDecode, setDecodeModesBoth],
   );
 
   const handleBinary = useCallback(
@@ -705,9 +738,8 @@ export function useRadio() {
         canViewRef.current = false;
         setCanView(false);
         setViewError(null);
-        // The next socket is told again (on its first status that lists "decode").
-        canDecodeRef.current = false;
-        setCanDecode(false);
+        // The next socket is told again (on its first status that lists the mode).
+        setDecodeModesBoth(null);
         clearScan();
         setMeter(null);
         setTuningBoth(false);
@@ -747,7 +779,7 @@ export function useRadio() {
         }
       };
     });
-  }, [handleBinary, handleText, setTuningBoth, setHeardAudioBoth, clearScan, forgetOwed]);
+  }, [handleBinary, handleText, setTuningBoth, setHeardAudioBoth, clearScan, forgetOwed, setDecodeModesBoth]);
 
   /** Start listening, or retune if already connected. Call from a click so audio can start. */
   const tune = useCallback(
@@ -835,14 +867,14 @@ export function useRadio() {
     setCanView(false);
     setViewError(null);
     // The request stays for the next Listen; what the old socket said doesn't.
-    canDecodeRef.current = false;
-    setCanDecode(false);
-    if (decodeRef.current) setDecodeState({ state: "searching", reverse: decodeRef.current.reverse === true });
+    setDecodeModesBoth(null);
+    const d = decodeRef.current;
+    if (d) setDecodeState({ mode: d.mode, state: "searching", reverse: d.reverse === true });
     setMeter(null);
     setTuningBoth(false);
     setHeardAudioBoth(false);
     setStatus({ state: "idle" });
-  }, [setTuningBoth, setHeardAudioBoth, clearScan, forgetOwed]);
+  }, [setTuningBoth, setHeardAudioBoth, clearScan, forgetOwed, setDecodeModesBoth]);
 
   /**
    * Scan the receiver being listened to for strong broadcast signals. `fresh`
@@ -905,8 +937,9 @@ export function useRadio() {
       if (!d) {
         setDecodeState(null);
       } else {
-        if (!was) setDecoded("");
-        setDecodeState({ state: "searching", markHz: d.markHz, reverse: d.reverse === true });
+        // A new decoder starts a clean panel: RTTY's text isn't NAVTEX's.
+        if (!was || was.mode !== d.mode) setDecoded("");
+        setDecodeState({ mode: d.mode, state: "searching", markHz: d.markHz, reverse: d.reverse === true });
       }
       sendDecode(wsRef.current);
     },
@@ -971,7 +1004,7 @@ export function useRadio() {
     scan,
     canView,
     viewError,
-    canDecode,
+    decodeModes,
     decodeState,
     decoded,
     setDecode,
