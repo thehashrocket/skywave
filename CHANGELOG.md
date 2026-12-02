@@ -2,6 +2,13 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.66.0.0] - 2026-12-02 ([#215](https://github.com/thehashrocket/skywave/issues/215))
+
+### Added
+- **A browser can now ask the radio service to decode NAVTEX while it listens.** Sending `{"type":"decode","mode":"navtex"}` starts the NAVTEX decoder on the audio already playing, with no extra receiver channel. It reports searching, then locked, the same way RTTY does, and its text arrives in batches tagged `navtex`. A retune goes back to searching for the tones. NAVTEX holds back about 1.4 seconds of characters to check them, and those are still sent when you stop, switch decoders or retune, so a message's last words aren't lost. Each batch carries the mode it was decoded in, even across a switch. The site doesn't offer the button yet; the web side comes next.
+- **The radio says which decoders it runs.** Every status message now lists `"decodeModes": ["rtty", "navtex"]`, so a page can offer only the modes this service has. A service without the list runs RTTY only, and older pages ignore it.
+- **The load test measures decoding too.** `loadtest.py --decode rtty` or `--decode navtex` turns a decoder on for every listener and adds the slowest listener's decoded characters per second to the table. A step where any decoder sent no text or wasn't locked is marked INVALID. On a laptop core, NAVTEX costs about 1.1% of a core per decoding listener at 5 listeners, the same as RTTY. Compare runs on the same machine only.
+
 ## [0.65.0.0] - 2026-12-01 ([#214](https://github.com/thehashrocket/skywave/issues/214))
 
 ### Added
