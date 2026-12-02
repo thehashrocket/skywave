@@ -4848,7 +4848,7 @@ describe("ListenPage", () => {
     );
   });
 
-  // Value: protects=a NAVTEX preset tunes the right dial in USB and turns the decoder on: the playing receiver moves there, and with nothing playing Pick best runs for it; fails_when=the dial offset puts the tones outside the passband (518 tuned as 518, or LSB), the decoder isn't turned on, Reverse switches NAVTEX back to RTTY, or a playing receiver is switched away by Pick best; why_new=new presets (#216); seam=useRadio mocked, real ranking; no_claim=the pick source recorded (its own test in "Did you hear it?"), or propagation
+  // Value: protects=a NAVTEX preset tunes the right dial in USB and turns the decoder on: the playing receiver moves there, and with nothing playing Pick best runs for it; fails_when=the dial offset puts the tones outside the passband (518 tuned as 518, or LSB), the decoder isn't turned on, Reverse switches NAVTEX back to RTTY, a playing receiver is switched away by Pick best, or another channel's button keeps the last channel's text in the panel (#216 outside review) or the same channel's button wipes it; why_new=new presets (#216); seam=useRadio mocked, real ranking; no_claim=the pick source recorded (its own test in "Did you hear it?"), or propagation
   it("tunes a NAVTEX frequency on its USB dial and turns the decoder on", () => {
     vi.useFakeTimers();
     try {
@@ -4866,7 +4866,12 @@ describe("ListenPage", () => {
       // Nothing playing: Pick best for 516.3 USB.
       act(() => fireEvent.click(screen.getByRole("button", { name: "518 kHz" })));
       expect(radio.setDecode).not.toHaveBeenCalled(); // NAVTEX is already on
+      expect(radio.clearDecoded).toHaveBeenCalledTimes(1); // a new channel: an empty panel
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 516.3, mode: "usb" }));
+      // The same channel again keeps its text.
+      radio.clearDecoded.mockClear();
+      act(() => fireEvent.click(screen.getByRole("button", { name: "518 kHz" })));
+      expect(radio.clearDecoded).not.toHaveBeenCalled();
       // Playing: the receiver Pick best tuned retunes, no Pick best.
       const { host, port } = (radio.tune.mock.calls as unknown as [{ host: string; port: number }][]).at(-1)![0];
       radio.status = { state: "listening", host, port };

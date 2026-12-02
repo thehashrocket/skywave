@@ -328,7 +328,7 @@ const DECODE_CHOICES = [
 
 export default function ListenPage() {
   const radio = useRadio();
-  const { decodeState, setDecode } = radio;
+  const { decodeState, setDecode, clearDecoded } = radio;
   const { status, meter, tune, refusal } = radio;
   const sun = useSolarClock();
   // The receiver the page is tuned to (or last was): where dial retunes go.
@@ -984,18 +984,21 @@ export default function ListenPage() {
    * A NAVTEX frequency from the decode panel (#216): its dial in USB, with the
    * NAVTEX decoder on. A receiver that's playing moves there, as a saved
    * frequency does; with nothing playing, Pick best runs for it (owner, #216).
+   * Another channel starts with an empty panel, so stations' bulletins never
+   * run together (#216 outside review); turning NAVTEX on clears it already.
    */
   const listenToNavtex = useCallback(
     (ch: NavtexChannel) => {
-      if (!decodeState || decodeState.state === "error" || decodeState.mode !== "navtex") setDecode({ mode: "navtex" });
       const { dialKhz } = ch;
+      if (!decodeState || decodeState.state === "error" || decodeState.mode !== "navtex") setDecode({ mode: "navtex" });
+      else if (dialKhz !== freqKhz) clearDecoded();
       if (status.state === "listening") {
         changeFreq(dialKhz, "usb");
         return;
       }
       listenAt(dialKhz, "usb", (list) => rankByNoise(rankReceivers(list, dialKhz), noiseRef.current, dialKhz), "navtex");
     },
-    [decodeState, setDecode, status.state, changeFreq, listenAt],
+    [decodeState, setDecode, clearDecoded, freqKhz, status.state, changeFreq, listenAt],
   );
   /**
    * Listen on a Signal stations row (#100), or header Listen on a station a
