@@ -6183,7 +6183,7 @@ async def test_pending_decoded_text_is_sent_before_rebuild_or_stop(how):
 
     session = ListenSession(settings(), record, _ignore)
     await session.handle({"type": "decode", "mode": "rtty"})
-    session._decoded_pending = "73 SK"
+    session._decoded_pending = [("rtty", "73 SK")]
     sent.clear()
     if how == "reverse":
         await session.handle({"type": "decode", "mode": "rtty", "reverse": True})
@@ -6193,7 +6193,7 @@ async def test_pending_decoded_text_is_sent_before_rebuild_or_stop(how):
         follows = "status"
     assert sent[0]["type"] == "decoded" and sent[0]["text"] == "73 SK"
     assert sent[1]["type"] == follows
-    assert session._decoded_pending == ""
+    assert session._decoded_pending == []
 
 
 HELD = "<held>"
@@ -6288,14 +6288,15 @@ class _Says:
 
     mark_hz, squelch_open = 1585.0, True
 
-    def __init__(self, *lines):
-        self.lines = list(lines)
+    def __init__(self, *lines, held=""):
+        self.lines, self.held = list(lines), held
 
     def process(self, samples):
         return self.lines.pop(0) if self.lines else ""
 
     def flush(self):
-        return ""
+        held, self.held = self.held, ""
+        return held
 
 
 def _switch_session(sent):
@@ -6328,6 +6329,18 @@ async def test_text_from_the_old_mode_during_a_switch_keeps_its_own_tag():
     await session._feed_decoder(None)
     await session.handle({"type": "stop"})
     assert _decoded(sent) == [("navtex", "NAV1"), ("navtex", "LATE"), ("rtty", "RYRY")]
+
+
+# Value: protects=the old mode's late text still waiting when the new decoder's held-back text is taken (a Stop soon after a switch) goes out under its own tag, not merged into the new mode's batch; fails_when=held-back text is appended to one shared buffer and the whole batch takes the current mode (Codex P1, #215 review pass 2); why_new=second decode mode, NAVTEX holds text back; seam=stand-in decoders, the send hook feeds the old decoder mid-send; no_claim=how long a real send waits
+async def test_held_back_text_after_a_switch_never_takes_the_old_modes_text():
+    sent: list[dict] = []
+    session = _switch_session(sent)
+    await session._feed_decoder(None)
+    await session.handle({"type": "decode", "mode": "rtty"})
+    session._decoder = _Says(held="HELD")  # nothing decided yet, only held back
+    await session._feed_decoder(None)
+    await session.handle({"type": "stop"})
+    assert _decoded(sent) == [("navtex", "NAV1"), ("navtex", "LATE"), ("rtty", "HELD")]
 
 
 # Value: protects=text the old decoder finds while turning decoding off waits on the browser is dropped, not sent at the start of the next decoding session; fails_when=the off leaves it pending and the next session's first text sends it; why_new=#215 review of the mode-tag fix; seam=as above; no_claim=none

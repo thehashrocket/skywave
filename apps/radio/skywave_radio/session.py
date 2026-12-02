@@ -587,10 +587,10 @@ class ListenSession:
         self._decode: tuple[str, float | None, bool] | None = None
         # The running decoder, built for the pump's sample rate and mode.
         self._decoder: RttyDecoder | NavtexDecoder | None = None
-        # Decoded text not sent yet, and when the last batch went (monotonic).
-        self._decoded_pending = ""
-        # The mode that text was decoded in: the decoder may be gone by the flush.
-        self._decoded_mode = ""
+        # Decoded text not sent yet, as (mode, text) pieces: text keeps the mode
+        # it was decoded in, so a switch never sends one mode's text under the
+        # other's tag. And when the last batch went (monotonic).
+        self._decoded_pending: list[tuple[str, str]] = []
         self._decoded_at = 0.0
         # The last decode state sent, so changes go out once.
         self._decode_sent: dict[str, Any] | None = None
@@ -1327,7 +1327,7 @@ class ListenSession:
         # Text the old decoder found while the flush waited on the browser is
         # dropped, as the browser drops it: kept, it would surface in the next
         # decoding session.
-        self._decoded_pending = ""
+        self._decoded_pending = []
 
     def _forget_mark(self) -> None:
         """The signal sits somewhere else now: a mark set for the old frequency
@@ -1399,29 +1399,31 @@ class ListenSession:
             self._decoder = None
             await self._decode_reply("error", message="The decoder broke and was turned off. The audio plays on.")
             return
-        if text:
-            mode = self._decode[0]
-            if self._decoded_pending and self._decoded_mode != mode:
-                # The old decoder's text from while its last batch was being
-                # sent (a switch flushes, then awaits the browser) goes out
-                # under its own mode, not this one's.
-                old, self._decoded_pending = self._decoded_pending, ""
-                await self._send_text(
-                    {"type": "decoded", "mode": self._decoded_mode, "text": old, "atMs": int(time.time() * 1000)}
-                )
-            self._decoded_pending += text
-            self._decoded_mode = mode
+        self._add_decoded(self._decode[0], text)
         state = self._decode_state()
         if state != self._decode_sent:
             self._decode_sent = state
             await self._send_text(state)
         now = time.monotonic()
         if self._decoded_pending and now - self._decoded_at >= DECODED_INTERVAL_S:
-            text, self._decoded_pending = self._decoded_pending, ""
             self._decoded_at = now
-            await self._send_text(
-                {"type": "decoded", "mode": self._decoded_mode, "text": text, "atMs": int(time.time() * 1000)}
-            )
+            await self._send_decoded()
+
+    def _add_decoded(self, mode: str, text: str) -> None:
+        """Add text to the pending batch under the mode it was decoded in."""
+        if not text:
+            return
+        pending = self._decoded_pending
+        if pending and pending[-1][0] == mode:
+            pending[-1] = (mode, pending[-1][1] + text)
+        else:
+            pending.append((mode, text))
+
+    async def _send_decoded(self) -> None:
+        """Send the pending text, one message per mode it holds."""
+        pending, self._decoded_pending = self._decoded_pending, []
+        for mode, text in pending:
+            await self._send_text({"type": "decoded", "mode": mode, "text": text, "atMs": int(time.time() * 1000)})
 
     def _take_held_back(self) -> None:
         """Add what the decoder still holds back to the pending text: NAVTEX
@@ -1437,23 +1439,18 @@ class ListenSession:
         except Exception:
             log.exception("flushing the %s decoder failed; its last text is lost", self._decode[0])
             return
-        if text:
-            self._decoded_pending += text
-            self._decoded_mode = self._decode[0]
+        self._add_decoded(self._decode[0], text)
 
     async def _flush_decoded(self) -> None:
         """Send decoded text still waiting for its batch, and what the decoder
         still holds back: called before the decoder is rebuilt or dropped, so
         the last characters aren't lost."""
         self._take_held_back()
-        text, self._decoded_pending = self._decoded_pending, ""
-        if not text:
+        if not self._decoded_pending:
             return
         self._decoded_at = time.monotonic()
         try:
-            await self._send_text(
-                {"type": "decoded", "mode": self._decoded_mode, "text": text, "atMs": int(time.time() * 1000)}
-            )
+            await self._send_decoded()
         except Exception:
             # The browser went away; like _send_status, nothing more to do.
             pass
