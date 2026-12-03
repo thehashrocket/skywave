@@ -61,6 +61,23 @@ type Ring = [number, number][];
  * at ±180° and clamped to Web Mercator's latitudes.
  */
 export function darkRegion(sun: SunPosition, elevation: number): [number, number][][][] {
+  return capRegion(sun, elevation, MAX_MERCATOR_LAT);
+}
+
+/**
+ * darkRegion for the globe (world map D5, X8): the same cap, but reaching
+ * the poles. Clamped to Web Mercator's ±85.05°, the polar night would stop
+ * short of the pole and leave a sunlit-looking disc there on a sphere; here
+ * the cap closes along the pole itself (±90°) when it holds one, and a pole
+ * outside the cap stays clear. Still cut at ±180°, which GeoJSON needs.
+ */
+export function darkRegionGlobe(sun: SunPosition, elevation: number): [number, number][][][] {
+  return capRegion(sun, elevation, 90);
+}
+
+/** The cap where the sun is below `elevation`, with latitudes held within ±`maxLat`. */
+function capRegion(sun: SunPosition, elevation: number, maxLat: number): [number, number][][][] {
+  const clampLat = (lat: number) => Math.max(-maxLat, Math.min(maxLat, lat));
   const centerLat = -sun.declination;
   const centerLon = wrapLon(sun.subsolarLon + 180);
   const radius = 90 + elevation;
@@ -86,7 +103,7 @@ export function darkRegion(sun: SunPosition, elevation: number): [number, number
 
   // The cap holds a pole when it reaches past it: the pole on the center's side.
   if (90 - Math.abs(centerLat) < radius) {
-    const pole = Math.sign(centerLat || 1) * MAX_MERCATOR_LAT;
+    const pole = Math.sign(centerLat || 1) * maxLat;
     const first = ring[0]!;
     const last = ring[ring.length - 1]!;
     // Around a pole the edge winds once round the globe: finish the lap back
@@ -103,10 +120,6 @@ export function darkRegion(sun: SunPosition, elevation: number): [number, number
     if (clipped.length >= 3) pieces.push([[...clipped, clipped[0]!]]);
   }
   return pieces;
-}
-
-function clampLat(lat: number): number {
-  return Math.max(-MAX_MERCATOR_LAT, Math.min(MAX_MERCATOR_LAT, lat));
 }
 
 /** Keeps the part of a ring on one side of a meridian: lon >= edge (side 1) or lon <= edge (side -1). */

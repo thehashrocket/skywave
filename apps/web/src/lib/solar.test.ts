@@ -4,6 +4,7 @@ import {
   NIGHT_ELEVATION,
   TWILIGHT_ELEVATION,
   darkRegion,
+  darkRegionGlobe,
   isNight,
   sunElevation,
   sunPosition,
@@ -123,5 +124,54 @@ describe("darkRegion", () => {
     expect(inside(near, 179, 84.9)).toBe(true);
     expect(inside(near, 0, 84.9)).toBe(false);
     expect(inside(near, 0, -84.9)).toBe(false);
+  });
+});
+
+describe("darkRegionGlobe", () => {
+  const sunAt = (declination: number, subsolarLon: number) => ({ declination, subsolarLon });
+
+  // Value: protects=X8/D5 on the globe the shading matches the sun all the way to the poles, including near the ±180° seam; fails_when=the globe cap is still clamped at 85.05° (a lit disc at the polar night's pole), the wrong pole is closed, or the seam leaves a sliver; why_new=world map globe (D5, X8); seam=none; no_claim=how MapLibre draws a polygon on its globe (manual browser check)
+  it.each([
+    ["June solstice", sunAt(23.44, 30), NIGHT_ELEVATION],
+    ["December solstice", sunAt(-23.44, -150), NIGHT_ELEVATION],
+    ["equinox", sunAt(0, 100), NIGHT_ELEVATION],
+    ["night on the seam", sunAt(10, 0.3), NIGHT_ELEVATION],
+    ["day on the seam", sunAt(-10, 179.7), NIGHT_ELEVATION],
+    ["twilight at +6.5°", sunAt(6.5, 0), TWILIGHT_ELEVATION],
+  ])("covers exactly where the sun is below the threshold, poles included: %s", (_case, sun, threshold) => {
+    const region = darkRegionGlobe(sun, threshold);
+    for (let lat = -89.5; lat <= 89.5; lat += 2.5) {
+      for (const lon of [-179.9, -179, -120, -60, 0, 60, 120, 179, 179.9]) {
+        const e = sunElevation(lat, lon, sun);
+        if (Math.abs(e - threshold) < 0.5) continue;
+        expect(inside(region, lon, lat), `${lon},${lat} at elevation ${e.toFixed(2)}`).toBe(e < threshold);
+      }
+    }
+  });
+
+  // Value: protects=X8 the polar night closes at the pole on the dark side and the midnight sun's pole stays clear, at both solstices; at the equinox neither pole is shaded; fails_when=the pole closure uses 85.05° on the globe or picks the sunlit pole; why_new=X8; seam=none; no_claim=none beyond protects
+  it("closes along the dark pole itself at the solstices, neither at the equinox", () => {
+    const june = darkRegionGlobe(sunAt(23.44, 0), NIGHT_ELEVATION);
+    expect(inside(june, 0, -89.9)).toBe(true);
+    expect(inside(june, 0, 89.9)).toBe(false);
+    expect(june.some(([ring]) => ring!.some(([, lat]) => lat === -90))).toBe(true);
+    const december = darkRegionGlobe(sunAt(-23.44, 0), NIGHT_ELEVATION);
+    expect(inside(december, 90, 89.9)).toBe(true);
+    expect(inside(december, 90, -89.9)).toBe(false);
+    const equinox = darkRegionGlobe(sunAt(0, 0), NIGHT_ELEVATION);
+    expect(equinox.some(([ring]) => ring!.some(([, lat]) => Math.abs(lat) === 90))).toBe(false);
+    expect(inside(equinox, 0, 89.9)).toBe(false);
+    expect(inside(equinox, 0, -89.9)).toBe(false);
+  });
+
+  // Value: protects=the globe rings stay valid GeoJSON, cut at ±180° and closed; fails_when=a point escapes ±180°/±90° or a ring is left open; why_new=X8 seam; seam=none; no_claim=none beyond protects
+  it.each([sunAt(23.44, 179.5), sunAt(0, -180), sunAt(-23.44, 0)])("stays within ±180° and ±90°: %o", (sun) => {
+    for (const [ring] of darkRegionGlobe(sun, NIGHT_ELEVATION)) {
+      expect(ring![0]).toEqual(ring![ring!.length - 1]);
+      for (const [lon, lat] of ring!) {
+        expect(Math.abs(lon)).toBeLessThanOrEqual(180);
+        expect(Math.abs(lat)).toBeLessThanOrEqual(90);
+      }
+    }
   });
 });
