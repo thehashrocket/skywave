@@ -99,13 +99,14 @@ describe("/signals", () => {
 });
 
 describe("sitemap", () => {
-  // Value: protects=the sitemap lists the main page, /owners, /signals and every station page on the site's own address (www.skywavehf.com in production), never the redirecting bare domain; fails_when=a station page is missing or URLs use another host than metadataBase; why_new=#103 sitemap, owner's note about the redirect; seam=VERCEL_PROJECT_PRODUCTION_URL stubbed; no_claim=what Vercel sets in production (checked live: og:image uses www)
+  // Value: protects=the sitemap lists the main page, /owners, /whats-new (#225), /signals and every station page on the site's own address (www.skywavehf.com in production), never the redirecting bare domain; fails_when=a station page is missing or URLs use another host than metadataBase; why_new=#103 sitemap, owner's note about the redirect; seam=VERCEL_PROJECT_PRODUCTION_URL stubbed; no_claim=what Vercel sets in production (checked live: og:image uses www)
   it("lists every page on the production address", async () => {
     vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "www.skywavehf.com");
     const urls = (await sitemap()).map((e) => e.url);
-    expect(urls.slice(0, 3)).toEqual([
+    expect(urls.slice(0, 4)).toEqual([
       "https://www.skywavehf.com/",
       "https://www.skywavehf.com/owners",
+      "https://www.skywavehf.com/whats-new",
       "https://www.skywavehf.com/signals",
     ]);
     for (const s of SIGNAL_STATIONS) expect(urls).toContain(`https://www.skywavehf.com/signals/${s.slug}`);
