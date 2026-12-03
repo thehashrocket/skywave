@@ -86,6 +86,8 @@
   --map-last: rgba(212, 230, 216, 0.45);
   --map-beacon: var(--brass); /* IBP beacons and the selected one's path */
   --map-navtex: var(--sea-signal); /* NAVTEX stations (#217) */
+  --map-station: #c3b1e1; /* transmitter sites on air (DD13): pale heather, 5.9:1 on --map-land */
+  --map-you: #ffffff; /* the listener's bullseye and accuracy ring (DD17) */
   color: var(--text);
   color-scheme: dark;
 }

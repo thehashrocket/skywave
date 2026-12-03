@@ -24,6 +24,10 @@ export type MapTokens = {
   beacon: string;
   /** NAVTEX stations (#217). */
   navtex: string;
+  /** Transmitter sites on the air (DD13). */
+  station: string;
+  /** The listener's bullseye and accuracy ring (DD17). */
+  you: string;
 };
 
 /** The CSS custom property each token is read from. */
@@ -40,9 +44,14 @@ export const TOKEN_VARS: Record<keyof MapTokens, string> = {
   label: "--lamp",
   beacon: "--map-beacon",
   navtex: "--map-navtex",
+  station: "--map-station",
+  you: "--map-you",
 };
 
-/** globals.css's values, for when the stylesheet can't be read (tests, a style that failed). */
+/**
+ * globals.css's dark-palette values, for when the stylesheet can't be read (tests,
+ * a style that failed). globals.test.ts checks each against the stylesheet (D26).
+ */
 export const FALLBACK_TOKENS: MapTokens = {
   sea: "#0b1e24",
   land: "#1b3f4a",
@@ -56,6 +65,8 @@ export const FALLBACK_TOKENS: MapTokens = {
   label: "#f2c55c",
   beacon: "#c19a4b",
   navtex: "#7fb8c9",
+  station: "#c3b1e1",
+  you: "#ffffff",
 };
 
 /** Reads the tokens through `read` (getComputedStyle in the browser); blank values fall back. */
