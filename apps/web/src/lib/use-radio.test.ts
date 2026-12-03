@@ -1701,6 +1701,10 @@ describe("useRadio", () => {
       // A NAVTEX error is NAVTEX's, even with the request gone.
       act(() => text(ws, { type: "decode", mode: "navtex", state: "error", message: "It broke." }));
       expect(result.current.decodeState).toMatchObject({ mode: "navtex", state: "error" });
+      // Value: protects=an error that arrives with no request on (the listener turned it off) is shown on the panel of the mode the service names; fails_when=the no-request fallback reads every such error as RTTY's; why_new=that fallback mutated to "rtty" left this suite green (#216 /ship coverage audit); seam=FakeSocket; no_claim=the panel's wording (DecodePanel tests)
+      act(() => result.current.setDecode(null));
+      act(() => text(ws, { type: "decode", mode: "navtex", state: "error", message: "Late." }));
+      expect(result.current.decodeState).toMatchObject({ mode: "navtex", state: "error", message: "Late." });
     });
 
     // Value: protects=a NAVTEX channel change empties the text once the service is listening on the new frequency, after the old decoder's flushed text, and only for a tune that went there; fails_when=the clear runs at once, never runs, survives a later tune elsewhere, a refusal, a closed socket or a decoder change and wipes a later visit, or is lost to a receiver switch's connecting; why_new=#216 final reviews (five readers); seam=FakeSocket; no_claim=the service's flush order (test_server.py) or the page's click handling (page.test.tsx)
@@ -1762,6 +1766,23 @@ describe("useRadio", () => {
       const next = FakeSocket.instances.at(-1)!;
       expect(next).not.toBe(ws);
       act(() => next.status("listening", { ...modes, freqKhz: 4207.8 }));
+      expect(result.current.decoded).toBe("E");
+      // Value: protects=a session the service ends ("stopped") or the listener's Stop drops the pending clear, as a closed socket does; fails_when=the "stopped"/"idle" branch or stop()'s dropClear goes and a later Listen there wipes the text; why_new=both mutations left this suite green (#216 /ship coverage audit); seam=FakeSocket; no_claim=the page's click handling (page.test.tsx)
+      // The service ends the session first: a later visit there keeps the text.
+      act(() => result.current.clearDecodedOn(516.3));
+      act(() => result.current.retune(at(516.3)));
+      act(() => next.status("stopped", modes));
+      act(() => result.current.retune(at(516.3)));
+      act(() => next.status("listening", { ...modes, freqKhz: 516.3 }));
+      expect(result.current.decoded).toBe("E");
+      // The listener's Stop first: the next Listen there keeps the text.
+      act(() => result.current.clearDecodedOn(488.3));
+      act(() => result.current.retune(at(488.3)));
+      act(() => result.current.stop());
+      await act(() => result.current.tune(at(488.3)));
+      const third = FakeSocket.instances.at(-1)!;
+      expect(third).not.toBe(next);
+      act(() => third.status("listening", { ...modes, freqKhz: 488.3 }));
       expect(result.current.decoded).toBe("E");
     });
 

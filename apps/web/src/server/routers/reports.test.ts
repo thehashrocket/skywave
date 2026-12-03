@@ -506,8 +506,8 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=a pick started from station search's Pick best button, a GhostNet row's Listen, a row of the on-now list (browse), or a signal station's Listen is stored with its own source, so #61 can tell those runs apart; fails_when="search", "ghostnet", "browse" or "signal" is missing from the sources the server takes (the answer loses its context) or is stored as another source; why_new=station search design 6bA, GhostNet owner D3/D11, then #109/#110 eng D9, then #99/#100; seam=in-memory db; no_claim=Postgres
-  it.each(["search", "ghostnet", "browse", "signal"] as const)("stores context from a %s pick", async (pickSource) => {
+  // Value: protects=a pick started from station search's Pick best button, a GhostNet row's Listen, a row of the on-now list (browse), a signal station's Listen, or a NAVTEX frequency button (#216) is stored with its own source, so #61 can tell those runs apart; fails_when="search", "ghostnet", "browse", "signal" or "navtex" is missing from the sources the server takes (the answer loses its context) or is stored as another source; why_new=station search design 6bA, GhostNet owner D3/D11, then #109/#110 eng D9, then #99/#100, then #216; seam=in-memory db; no_claim=Postgres
+  it.each(["search", "ghostnet", "browse", "signal", "navtex"] as const)("stores context from a %s pick", async (pickSource) => {
     const { data, warn } = await submit({ ...valid, pick: { ...pick, pickSource } });
     expect(data).toMatchObject({ ...stored, pickSource });
     expect(warn).not.toHaveBeenCalled();

@@ -136,7 +136,8 @@ const GAP = "[…]";
  * message's header and keep its body, which then reads as unplaced text the
  * type filter can't hide. With none in them, a message still running at the
  * cut keeps its header ahead of a gap mark (#216 final review: one message
- * longer than `max`); otherwise the plain cut stands.
+ * longer than `max`, so the result can run a header and gap mark over it);
+ * otherwise the plain cut stands.
  */
 export function trimToMessage(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -144,8 +145,19 @@ export function trimToMessage(text: string, max: number): string {
   const kept = text.slice(cut);
   const at = kept.search(HEADER_SEARCH);
   if (at >= 0) return kept.slice(at);
-  const last = [...text.slice(0, cut).matchAll(HEADER)].at(-1);
+  // The last header that starts before the cut, even one the cut lands in, so
+  // a message is never filed under the one before it (whose NNNN was lost).
+  let last: RegExpExecArray | undefined;
+  for (const m of text.matchAll(HEADER)) {
+    if (m.index >= cut) break;
+    last = m;
+  }
   if (!last || text.slice(last.index, cut).includes(END)) return kept;
+  // A cut inside the header, or the gap mark an earlier trim put after it, keeps
+  // the text from the header on: a few characters over `max`, never the header lost.
+  const headerEnd = last.index + last[0].length;
+  const bodyAt = text.startsWith(GAP, headerEnd) ? headerEnd + GAP.length : headerEnd;
+  if (cut <= bodyAt) return text.slice(last.index);
   return `${last[0]}${GAP}${kept}`;
 }
 

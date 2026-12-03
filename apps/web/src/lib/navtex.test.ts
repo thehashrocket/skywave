@@ -107,6 +107,26 @@ describe("navtex", () => {
     expect(trimToMessage("Y".repeat(50), 20)).toBe("Y".repeat(20));
   });
 
+  // Value: protects=a message longer than the cap keeps its header when its text arrives a few characters at a time, as the service's 0.5 s batches send NAVTEX, so its type stays filterable; fails_when=a cut shorter than the kept header (the buffer starts at it) drops it and the body reads as unplaced text; why_new=the trim test's cuts are all 20+ characters, longer than any header (#216 /ship coverage audit); seam=none; no_claim=the real batch sizes on the air (radio service)
+  it("keeps a long message's header when its text comes a few characters at a time", () => {
+    const msg = "ZCZC KE01\n" + "0123456789".repeat(20);
+    let buf = "";
+    // About 3 to 4 characters per batch at NAVTEX's rate (session.py DECODED_INTERVAL_S).
+    for (let i = 0; i < msg.length; i += 4) buf = trimToMessage(buf + msg.slice(i, i + 4), 40);
+    expect(buf.startsWith("ZCZC KE01[…]")).toBe(true);
+    expect(buf.endsWith(msg.slice(-20))).toBe(true); // the newest text stays
+  });
+
+  // Value: protects=a cut through a message's header never files that message's body under the header before it (whose NNNN was lost), so hiding forecasts can't hide a navigational warning; fails_when=the trim looks for the last header only in the text before the cut and misses one straddling it; why_new=no trim case cuts through a header (#216 /ship coverage audit); seam=none; no_claim=how often a fade loses NNNN on the air
+  it("never files a message under the header before it when the cut lands in its header", () => {
+    const text = "ZCZC KE01\nFAIR\nZCZC KA02\nWRECK AHEAD";
+    for (const cut of [16, 18, 20]) {
+      const kept = trimToMessage(text, text.length - cut);
+      const types = splitMessages(kept).flatMap((s) => (s.kind === "message" ? [s.header.type] : []));
+      expect(types, kept).not.toContain("E");
+    }
+  });
+
   // Value: protects=a damaged, foreign or blocked saved filter hides nothing it doesn't know and never throws, so the NAVTEX panel (and the page, which has no error boundary) still renders and the audio keeps playing; fails_when=the try/catch or the isGroup filter goes and a bad key throws in DecodePanel's state init or hides an unknown group; why_new=DecodePanel.test.tsx stores only valid values; seam=localStorage; no_claim=a full storage quota on save
   it("reads a bad or blocked saved filter as nothing hidden", () => {
     localStorage.setItem("skywave.navtexHidden", "{bad");
