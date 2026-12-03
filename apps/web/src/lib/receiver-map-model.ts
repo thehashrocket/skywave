@@ -138,22 +138,71 @@ export const CARD_LIMIT = 10;
 /** Hit radius in CSS pixels: a finger is wider than a pointer. */
 export const HIT_RADIUS = { mouse: 10, touch: 22 } as const;
 
+/** What a point mark on the map is (D11): a receiver (Listen) or a station site (Tune). */
+export type MarkKind = "receiver" | "station";
+
+/** A point mark where it's drawn on screen, in CSS pixels. */
+export type ScreenMark = { key: string; kind: MarkKind; x: number; y: number };
+
+/** The marks under a click, by kind: each list nearest first, cut at the card's limit. */
+export type MarkHits = Record<MarkKind, { keys: string[]; more: boolean }>;
+
 /**
- * The receivers under a click: every dot within `radius` pixels, nearest
- * first, so a site with several ports (or dots too close to tell apart)
- * lists them all. `more` says some were left out.
+ * The marks under a click (D11): every mark within `radius` pixels, nearest
+ * first, so a site with several ports (or marks too close to tell apart)
+ * lists them all, split by kind for the card's two sections ("Receivers" and
+ * "On the air from here"), each cut at `limit` with `more` saying some were
+ * left out. `keep` drops marks before anything is grouped (X1, E5): points on
+ * the far side of the globe, and stations the Stations toggle hides; see
+ * markFilter.
+ */
+export function hitMarks(
+  marks: readonly ScreenMark[],
+  at: { x: number; y: number },
+  radius: number,
+  keep: (m: ScreenMark) => boolean = () => true,
+  limit = CARD_LIMIT,
+): MarkHits {
+  const near = marks
+    .filter(keep)
+    .map((m) => ({ key: m.key, kind: m.kind, d: Math.hypot(m.x - at.x, m.y - at.y) }))
+    .filter((m) => m.d <= radius)
+    .sort((a, b) => a.d - b.d || a.key.localeCompare(b.key));
+  const of = (kind: MarkKind) => {
+    const hits = near.filter((m) => m.kind === kind);
+    return { keys: hits.slice(0, limit).map((m) => m.key), more: hits.length > limit };
+  };
+  return { receiver: of("receiver"), station: of("station") };
+}
+
+/**
+ * Which marks a click or hover may hit (X1, E5, DD26): none on the far side
+ * of the globe (`farSide`, the adapter's occlusion test; always false on the
+ * flat map), and with the Stations toggle off no ordinary station. A site
+ * scheduled on the dial (`onDial`, station-map-model's dialSummary) stays
+ * drawn with the toggle off, so it stays clickable.
+ */
+export function markFilter(o: {
+  farSide: (m: ScreenMark) => boolean;
+  stationsShown: boolean;
+  onDial: ReadonlySet<string>;
+}): (m: ScreenMark) => boolean {
+  return (m) => !o.farSide(m) && (m.kind !== "station" || o.stationsShown || o.onDial.has(m.key));
+}
+
+/**
+ * The receivers under a click: hitMarks for receivers alone, for a caller
+ * with no station layer. `keep` as hitMarks'.
  */
 export function hitGroup(
   dots: readonly { key: string; x: number; y: number }[],
   at: { x: number; y: number },
   radius: number,
   limit = CARD_LIMIT,
+  keep?: (m: ScreenMark) => boolean,
 ): { keys: string[]; more: boolean } {
-  const near = dots
-    .map((d) => ({ key: d.key, d: Math.hypot(d.x - at.x, d.y - at.y) }))
-    .filter((d) => d.d <= radius)
-    .sort((a, b) => a.d - b.d || a.key.localeCompare(b.key));
-  return { keys: near.slice(0, limit).map((d) => d.key), more: near.length > limit };
+  const marks = dots.map((d) => ({ key: d.key, kind: "receiver" as const, x: d.x, y: d.y }));
+  return hitMarks(marks, at, radius, keep, limit).receiver;
 }
 
 /**
@@ -293,4 +342,26 @@ export function cameraTarget(
   const key = receiverKey(playing);
   const r = receivers.find((x) => receiverKey(x) === key);
   return r && r.lat !== undefined && r.lon !== undefined ? [r.lon, r.lat] : null;
+}
+
+/** The closest a location move brings the camera (D14, CX1): far enough out that the tiles it loads don't show a neighbourhood. */
+export const LOCATION_MAX_ZOOM = 4;
+
+/**
+ * Where the camera goes when the listener's location arrives (D9, D14), if
+ * anywhere. Only for the first fix after "Show my location" is pressed
+ * (`armed`; the caller disarms after asking, move or not). With the point
+ * already in view, nothing. Else centre on it, panning only: never zooming
+ * in, and never closer than LOCATION_MAX_ZOOM (a view closer than that zooms
+ * out to it). A move counts as the listener's own (`follow: "stay"`): the
+ * camera stops following the receiver playing until Center, as after a pan.
+ * `inView` is the adapter's test: the map's bounds, or the globe's near side.
+ */
+export function locationCamera(
+  armed: boolean,
+  fix: LatLon | null,
+  view: { zoom: number; inView: (p: LatLon) => boolean },
+): { center: [number, number]; zoom: number; follow: Follow } | null {
+  if (!armed || !fix || view.inView(fix)) return null;
+  return { center: [fix.lon, fix.lat], zoom: Math.min(view.zoom, LOCATION_MAX_ZOOM), follow: "stay" };
 }
