@@ -646,6 +646,20 @@ describe("usePickBest", () => {
       expect(hook.result.current.dropCount()).toBe(before + 1);
     });
 
+    // Value: protects=a run detached by a newer pick (Find a station picking another station on its frequency) forgets its choice and, still going, moves on after a refusal without noting a new one, so a later answer carries no context ranked for the old station (#61); fails_when=detach only drops the current choice and the run's next tune writes a fresh context, or detach stops the run moving on; why_new=/ship final review (red team, native, specialist, 2026-12-03), owner chose the fix; seam=none; no_claim=the page calls it (page test)
+    it("detaches a running chain: it moves on after a refusal but notes no choice", () => {
+      const { hook, report, tuned } = setup();
+      act(() => hook.result.current.start([rx("a"), rx("b")], undefined, run));
+      expect(hook.result.current.pickedFor("a", 8073)).not.toBeNull();
+      act(() => hook.result.current.detach());
+      expect(hook.result.current.pickedFor("a", 8073)).toBeNull();
+      report(fail("a", "busy"));
+      // The run still moves on, so the listener isn't left in silence...
+      expect(tuned().at(-1)).toBe("b");
+      // ...but notes nothing about how it chose.
+      expect(hook.result.current.pickedFor("b", 8073)).toBeNull();
+    });
+
     // Value: protects=a caller that doesn't say what started the run stores no half-filled context; fails_when=start records context with an undefined source; why_new=run is optional on start; seam=none; no_claim=none beyond protects
     it("records nothing for a run started without a source", () => {
       const { hook } = setup();

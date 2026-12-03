@@ -2658,6 +2658,53 @@ describe("ListenPage", () => {
       expect(submitGroupReport).not.toHaveBeenCalled();
     });
 
+    /** WWV's Listen on 10 MHz has played, then a station is picked by name in Find a station there. */
+    function listenWwvThenFind(name: string, later = false) {
+      timeSignals10();
+      if (later) {
+        // A station on 10 MHz three hours from now, for a row Find a station lists as later.
+        const minute = new Date().getUTCHours() * 60 + new Date().getUTCMinutes();
+        const start = (minute + 180) % 1380;
+        schedule.data!.broadcasts.push({ khz: 10_000, start, end: start + 60, days: "", station: "Later Test Radio", lang: "E", target: "USA" });
+      }
+      receiverList.data = { receivers: [listed, backup] };
+      window.history.replaceState(null, "", "/?f=10000&m=am&sig=wwv");
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen" })));
+      const { host, port } = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number }])[0];
+      radio.status = { state: "listening", host, port, freqKhz: 10_000, mode: "am" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: name } });
+      fireEvent.click(screen.getAllByRole("button", { name: /^10,000 kHz/ })[0]!);
+      act(() => vi.advanceTimersByTime(62_000));
+    }
+
+    // Value: protects=WWVH picked in Find a station after WWV's Listen on 10 MHz ends the WWV pick, so the question asks which was heard rather than "Did you hear WWV?" while the offer judges WWVH, and the answer carries no context from the run ranked for WWV (#61); fails_when=a Find a station pick of another station leaves the signal pick standing, so question and offer disagree, or the WWV run's context rides on the WWV-or-WWVH answer; why_new=/ship review of the pass 2 fix (2026-12-03), owner chose the fix; seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
+    it("asks which was heard once WWVH is picked in Find a station after WWV's Listen", () => {
+      listenWwvThenFind("wwvh");
+      expect(line().textContent).toMatch(/^Which did you hear on the receiver .* on 10,000 kHz: WWV or WWVH\?/);
+      // The Listen's run was ranked for WWV alone, so the answer goes without its context (#61).
+      fireEvent.click(screen.getByRole("button", { name: "Heard WWVH (a woman's voice)" }));
+      expect((submitGroupReport.mock.lastCall as unknown[])[3]).toBeUndefined();
+    });
+
+    // Value: protects=a Find a station row that isn't on now leaves WWV's Listen pick (nothing else was picked on the air); fails_when=noteSearchPick ends the signal pick for any station name, on the air or not; why_new=/ship final review (red team, 2026-12-03), owner chose the fix; seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
+    it("keeps asking about WWV when a later row on its frequency is clicked in Find a station", () => {
+      listenWwvThenFind("later test", true);
+      expect(line().textContent).toMatch(/^Did you hear WWV \(a man's voice\) on the receiver .* on 10,000 kHz\?/);
+    });
+
+    // Value: protects=WWV picked by name after its own Listen keeps the Listen's single WWV question and its run's context; fails_when=any Find a station pick ends the signal pick, even of the same station; why_new=/ship review of the pass 2 fix (2026-12-03); seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
+    it("keeps asking about WWV when WWV itself is picked in Find a station after its Listen", () => {
+      listenWwvThenFind("wwv colorado");
+      expect(line().textContent).toMatch(/^Did you hear WWV \(a man's voice\) on the receiver .* on 10,000 kHz\?/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "signal" });
+    });
+
     // Value: protects=a WWV Listen on 20 MHz (WWV's alone) followed by a hand-tune to 10 MHz, which WWVH shares, asks which was heard, not "Did you hear WWV?", while the pick itself stays (#150 review); fails_when=the Listen pick on one channel decides the question on another that catalog stations share, so a WWVH signal is filed as WWV heard; why_new=#150 review (important); seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
     it("asks which was heard after a WWV Listen on 20 MHz is tuned by hand to 10 MHz", () => {
       timeSignals10();
@@ -3179,6 +3226,198 @@ describe("ListenPage", () => {
         pickSource: "better",
         candidates: [`${seoul.host}:8073`, `${busan.host}:8073`, `${tokyo.host}:${tokyo.port}`],
       });
+      resetServerClock();
+    });
+
+    // Value: protects=a utility station picked in Find a station on a frequency it shares with another placed station drives a path offer from its own transmitter, with the shorter utility reach, where the same frequency tuned by hand gets none; fails_when=StationSearch stops passing the station, the page drops searchPick before Pick best or the offer reads it, or the utility reach is lost, or the pick outlives a hand tune away and back; why_new=owner chose (2026-12-03) Find a station picks and a 4,000 km utility reach after New York Radio on 6640 kHz gave FREITAL static and no offer; leaving the frequency added by the /ship coverage audit; seam=useRadio, useSchedule and the list hook mocked, system time set; no_claim=whether the station is on the air at that moment (it only speaks when there's traffic)
+    it("offers a nearer receiver for New York Radio picked in Find a station on a shared frequency", () => {
+      // About 19:30 UTC on 3 December: the path from Barnegat to Freital is dark, so only the reach can fault it.
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 6_500, mode: "usb" }));
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [
+          { khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" },
+          { khz: 6_640, start: 0, end: 1440, days: "", station: "San Francisco R. LDOC", lang: "E", target: "Oc", site: "USA-dx" },
+        ],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      // K1VL moved to Freital (about 6,600 km from Barnegat); Backup in Montreal (about 650 km). Same listed SNR.
+      receiverList.data = { receivers: [{ ...listed, snr: 20, lat: 51.0, lon: 13.65 }, { ...backup, snr: 20, lat: 45.5, lon: -73.6 }] };
+      savePin({ host: listed.host, port: listed.port, fromList: true, label: "K1VL" });
+      radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 6_500, mode: "usb" };
+      render(<ListenPage />);
+      // Tuned by hand: two stations share it, so nothing says which transmitter to judge by.
+      const readout = screen.getByLabelText("Frequency in kilohertz") as HTMLInputElement;
+      act(() => readout.focus());
+      fireEvent.change(readout, { target: { value: "6640" } });
+      fireEvent.submit(readout.form!);
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(document.querySelector(".switch-prompt")!.textContent).toBe("");
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "new york" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(document.querySelector(".switch-prompt")!.textContent).toContain("from New York Radio's transmitter, too far to hear it well.");
+      expect(screen.getByRole("button", { name: "Switch to Backup" })).toBeTruthy();
+      // Leaving the frequency ends the pick: back on 6640 kHz by hand, the shared frequency names no transmitter again.
+      for (const value of ["6500", "6640"]) {
+        act(() => readout.focus());
+        fireEvent.change(readout, { target: { value } });
+        fireEvent.submit(readout.form!);
+        act(() => vi.advanceTimersByTime(1_500));
+      }
+      expect(document.querySelector(".switch-prompt")!.textContent).toBe("");
+      resetServerClock();
+    });
+
+    // Value: protects=Pick best from a Find a station note on a frequency two placed stations share ranks by the picked utility station's path and reach, so a nearer receiver with a lower listed SNR goes first; fails_when=pickBestAt or the note's button drops the station, transmitterAt ignores the pick (SNR order), or startPickBest loses the utility reach; why_new=the offer test covers the better-receiver prompt, not the Pick best ranking a v15 run records (/ship coverage audit); seam=useRadio, useSchedule and the list hook mocked, system time set; no_claim=whether the station is on the air or the path tests predict reception (#61 replay)
+    it("ranks a Find a station Pick best by the picked station on a shared frequency", () => {
+      // About 19:30 UTC on 3 December: the Barnegat paths to Freital and Montreal are both dark, so only reach differs.
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [
+          { khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" },
+          { khz: 6_640, start: 0, end: 1440, days: "", station: "San Francisco R. LDOC", lang: "E", target: "Oc", site: "USA-dx" },
+        ],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      // Freital (listed 30 dB) is about 6,600 km from Barnegat, past the utility reach; Montreal (listed 10 dB) about 650 km.
+      const freital = { ...listed, snr: 30, lat: 51.0, lon: 13.65 };
+      const montreal = { ...backup, snr: 10, lat: 45.5, lon: -73.6 };
+      receiverList.data = { receivers: [freital, montreal] };
+      render(<ListenPage />);
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "new york" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: montreal.host, freqKhz: 6_640 }));
+      resetServerClock();
+    });
+
+    // Value: protects=a Find a station pick of another station replacing an earlier one on the same frequency detaches the earlier pick's Pick best run, so the next answer carries no context ranked for the earlier station (#61); fails_when=noteSearchPick only detaches when a signal pick ends, so New York Radio's run context rides on the answer after San Francisco is picked; why_new=/ship final review (native, specialist, 2026-12-03), owner chose the fix; seam=useRadio, useSchedule, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("drops a Find a station Pick best run's context once another station there is picked", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [
+          { khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" },
+          { khz: 6_640, start: 0, end: 1440, days: "", station: "San Francisco R. LDOC", lang: "E", target: "Oc", site: "USA-dx" },
+        ],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      const freital = { ...listed, snr: 30, lat: 51.0, lon: 13.65 };
+      const montreal = { ...backup, snr: 10, lat: 45.5, lon: -73.6 };
+      receiverList.data = { receivers: [freital, montreal] };
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      const view = render(<ListenPage />);
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "new york" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      const { mode } = (radio.tune.mock.lastCall as unknown as [{ mode: "usb" }])[0];
+      radio.status = { state: "listening", host: montreal.host, port: montreal.port, freqKhz: 6_640, mode };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(20_000));
+      // San Francisco picked by name on the same frequency.
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "san francisco" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => vi.advanceTimersByTime(62_000));
+      expect(line().textContent).toMatch(/San Francisco R\. LDOC/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      // The run was ranked for New York Radio alone, so the answer goes without its context (#61).
+      expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
+    // Value: protects=a later pick of another kind (a Signal stations Listen) ends an earlier Find a station pick on the same frequency, so once a run or a hand switch clears the signal pick the offer doesn't fall back to judging the older station; fails_when=listenToSignal stops clearing searchPick, so a WWVH found by name comes back after a WWV Listen and a hand switch; why_new=/ship adversarial review (2026-12-03), owner chose the fix; seam=useRadio, useSchedule, the list hook and the receiver table mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("drops a Find a station pick once a Signal stations Listen picks another station there", () => {
+      // 06:00 UTC at the equinox: K1VL in Sydney is about 8,100 km from WWVH, past the reach.
+      vi.setSystemTime(Date.UTC(2026, 2, 20, 6));
+      resetServerClock();
+      timeSignals10();
+      const sydney = { ...listed, lat: -33.9, lon: 151.2 };
+      const dallas = { ...backup, lat: 32.8, lon: -96.8 };
+      const tokyo = { ...listed, id: "tokyo", name: "Tokyo", host: "tokyo.example", port: 8073, lat: 35.7, lon: 139.7 };
+      receiverList.data = { receivers: [sydney, dallas, tokyo] };
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 10_000, mode: "am" }));
+      savePin({ host: sydney.host, port: sydney.port, fromList: true, label: "K1VL" });
+      radio.status = { state: "listening", host: sydney.host, port: sydney.port, freqKhz: 10_000, mode: "am" };
+      const view = render(<ListenPage />);
+      const offer = () => document.querySelector(".switch-prompt")!.textContent;
+      // WWVH found by name: judged alone on the shared frequency.
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "wwvh" } });
+      fireEvent.click(screen.getAllByRole("button", { name: /^10,000 kHz/ })[0]!);
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(offer()).toContain("from WWVH's transmitter, too far to hear it well.");
+      // Then WWV's Listen: its run lands on Backup in Dallas.
+      act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to WWV on/ })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: dallas.host, freqKhz: 10_000 }));
+      radio.status = { state: "listening", host: dallas.host, port: dallas.port, freqKhz: 10_000, mode: "am" };
+      view.rerender(<ListenPage />);
+      // Back to K1VL by hand, which ends the signal pick: WWVH mustn't be judged again.
+      act(() => fireEvent.click(screen.getByRole("button", { name: "choose listed" })));
+      radio.status = { state: "listening", host: sydney.host, port: sydney.port, freqKhz: 10_000, mode: "am" };
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(offer()).toBe("");
+      resetServerClock();
+    });
+
+    // Value: protects=a station picked in Find a station on a shared frequency wins over an earlier signal-station pick there, so the newest pick is judged; fails_when=transmitterAt checks signalPick before a held searchPick, so WWV picked by link keeps judging after WWVH is picked by name; why_new=/ship adversarial review pass 2 (2026-12-03), owner chose the fix; seam=useRadio, useSchedule and the list hook mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("judges a station picked in Find a station over an earlier signal-station pick there", () => {
+      // 06:00 UTC at the equinox: K1VL in Sydney is past the reach of both WWV and WWVH.
+      vi.setSystemTime(Date.UTC(2026, 2, 20, 6));
+      resetServerClock();
+      timeSignals10();
+      const sydney = { ...listed, lat: -33.9, lon: 151.2 };
+      const dallas = { ...backup, lat: 32.8, lon: -96.8 };
+      const tokyo = { ...listed, id: "tokyo", name: "Tokyo", host: "tokyo.example", port: 8073, lat: 35.7, lon: 139.7 };
+      receiverList.data = { receivers: [sydney, dallas, tokyo] };
+      window.history.replaceState(null, "", "/?f=10000&m=am&sig=wwv");
+      savePin({ host: sydney.host, port: sydney.port, fromList: true, label: "K1VL" });
+      radio.status = { state: "listening", host: sydney.host, port: sydney.port, freqKhz: 10_000, mode: "am" };
+      render(<ListenPage />);
+      const offer = () => document.querySelector(".switch-prompt")!.textContent;
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(offer()).toContain("from WWV's transmitter");
+      // WWVH picked by name afterwards: the newer pick is the one judged.
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "wwvh" } });
+      fireEvent.click(screen.getAllByRole("button", { name: /^10,000 kHz/ })[0]!);
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(offer()).toContain("from WWVH's transmitter, too far to hear it well.");
+      resetServerClock();
+    });
+
+    // Value: protects=a Find a station row that isn't on the air at the click holds no pick, so when its slot starts later the offer still judges the WWV picked by link; fails_when=noteSearchPick holds an off-air pick and transmitterAt starts judging it once its slot begins, with no new click; why_new=/ship final review (Codex, red team, native, 2026-12-03), owner chose the fix; seam=useRadio, useSchedule and the list hook mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("keeps judging the signal pick when a later row picked in Find a station comes on the air", () => {
+      // 06:00 UTC at the equinox: K1VL in Sydney is past WWV's reach.
+      vi.setSystemTime(Date.UTC(2026, 2, 20, 6));
+      resetServerClock();
+      timeSignals10();
+      schedule.data!.broadcasts.push({ khz: 10_000, start: 370, end: 430, days: "", station: "Later Test Radio", lang: "E", target: "USA" });
+      const sydney = { ...listed, lat: -33.9, lon: 151.2 };
+      const dallas = { ...backup, lat: 32.8, lon: -96.8 };
+      const tokyo = { ...listed, id: "tokyo", name: "Tokyo", host: "tokyo.example", port: 8073, lat: 35.7, lon: 139.7 };
+      receiverList.data = { receivers: [sydney, dallas, tokyo] };
+      window.history.replaceState(null, "", "/?f=10000&m=am&sig=wwv");
+      savePin({ host: sydney.host, port: sydney.port, fromList: true, label: "K1VL" });
+      radio.status = { state: "listening", host: sydney.host, port: sydney.port, freqKhz: 10_000, mode: "am" };
+      render(<ListenPage />);
+      const offer = () => document.querySelector(".switch-prompt")?.textContent ?? "";
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(offer()).toContain("from WWV's transmitter");
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "later test" } });
+      fireEvent.click(screen.getAllByRole("button", { name: /^10,000 kHz/ })[0]!);
+      // Into its slot at 06:10 UTC, with no new click.
+      act(() => vi.advanceTimersByTime(12 * 60_000));
+      expect(offer()).toContain("from WWV's transmitter");
       resetServerClock();
     });
 

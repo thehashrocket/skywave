@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.72.0.0",
+    date: "2026-12-03",
+    title: "Get a better receiver for the station you picked",
+    body: "Pick a station in Find a station and skywave judges receivers for that station, even on a frequency others share, so you’re pointed to one close enough to hear it. Utility stations in USB, like aircraft and ship traffic, are treated as shorter range.",
+  },
+  {
     version: "0.71.0.0",
     date: "2026-12-03",
     title: "Get pointed to a receiver that can hear the station",

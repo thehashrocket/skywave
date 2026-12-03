@@ -63,12 +63,14 @@ type Props = {
   idle: boolean;
   /** Whether the receiver playing reaches a frequency; undefined when that's unknown. */
   reaches?: (freqKhz: number) => boolean;
-  onTune: (freqKhz: number, mode: Mode) => void;
+  /** Tune a clicked row; `station` names it, so a shared frequency's offer judges the one picked. */
+  onTune: (freqKhz: number, mode: Mode, station: string) => void;
   /**
    * Pick best for the clicked row's frequency and mode: pick source "search"
    * for a row found by name, "browse" for one from the on-now list (eng D9).
+   * `station` names the row, as for onTune.
    */
-  onPickBest: (freqKhz: number, mode: Mode, source: "search" | "browse") => void;
+  onPickBest: (freqKhz: number, mode: Mode, source: "search" | "browse", station: string) => void;
   /** Where the receiver playing is, when the list gives its position: the area filter suggests its region (eng D2). */
   receiverPlace?: { lat: number; lon: number };
   /**
@@ -220,7 +222,7 @@ function spokenLabel(
  * A note under the count, after a click (design 6B, 7A): "idle" and "range"
  * show while still true; "later" is worded from the clock each minute.
  */
-type Note = { kind: "idle" | "range"; khz: number; mode: Mode; browse: boolean } | { kind: "later"; row: FoundBroadcast };
+type Note = { kind: "idle" | "range"; khz: number; mode: Mode; browse: boolean; station: string } | { kind: "later"; row: FoundBroadcast };
 
 const NO_NAMES: Readonly<Record<string, string>> = {};
 
@@ -359,10 +361,10 @@ export function StationSearch({
 
   const tune = (f: FoundBroadcast) => {
     const mode = f.mode ?? clickMode(f.khz, f.lang, f.station);
-    onTune(f.khz, mode);
+    onTune(f.khz, mode, f.station);
     const browse = !typed;
-    if (idle) setNote({ kind: "idle", khz: f.khz, mode, browse });
-    else if (reaches && !reaches(f.khz)) setNote({ kind: "range", khz: f.khz, mode, browse });
+    if (idle) setNote({ kind: "idle", khz: f.khz, mode, browse, station: f.station });
+    else if (reaches && !reaches(f.khz)) setNote({ kind: "range", khz: f.khz, mode, browse, station: f.station });
     else if (!f.onNow && f.startsAt !== undefined) setNote({ kind: "later", row: f });
     else setNote(null);
   };
@@ -565,7 +567,7 @@ export function StationSearch({
             <button
               type="button"
               className="link-button inline"
-              onClick={() => onPickBest(note.khz, note.mode, note.browse ? "browse" : "search")}
+              onClick={() => onPickBest(note.khz, note.mode, note.browse ? "browse" : "search", note.station)}
             >
               Pick best for {khz(note.khz)} kHz
             </button>

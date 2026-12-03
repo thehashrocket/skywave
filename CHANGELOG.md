@@ -2,6 +2,15 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.72.0.0] - 2026-12-03
+
+### Added
+- **A station you pick in Find a station is the one skywave judges, even on a frequency other stations share.** Pick New York Radio on 6,640 kHz while you're on a receiver in Germany and you're now offered a receiver in North America that's close enough to hear it, and its Pick best ranks receivers by New York Radio's transmitter. Before, a shared frequency fell back to listed signal strength and gave no such offer. The pick lasts while the dial stays on that frequency.
+
+### Changed
+- **Aeronautical, VOLMET, ship and other utility stations that Find a station tunes in USB now count as heard out to about 4,000 km,** not the 8,000 km used for broadcasters, so a receiver farther away than that is called too far and a nearer one is offered. Signal stations such as UVB-76 and The Pip keep their own rules.
+- **Your newest pick on a frequency is the one skywave goes by.** Picking WWVH in Find a station after listening to WWV from Signal stations makes the offer and Pick best follow WWVH, and "Did you hear it?" asks which of the two you heard. A later Listen in Signal stations takes over in turn. A row that isn't on the air yet isn't picked, though clicking it ends an earlier Find a station pick on that frequency.
+
 ## [0.71.0.0] - 2026-12-03
 
 ### Added
