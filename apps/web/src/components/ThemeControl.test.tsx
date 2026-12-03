@@ -52,14 +52,15 @@ describe("ThemeControl", () => {
     expect(screen.getByRole("radio", { name: "Auto (dark)" })).toBeTruthy();
   });
 
-  // Value: protects=after a mouse pick of a mode, ← → go back to page tuning instead of flipping the theme, while a keyboard pick keeps focus on the switch; fails_when=the click blur is dropped or blurs keyboard picks too; why_new=ship red team: a focused radio owns the arrows (tuning-keys); seam=none; no_claim=real browser focus-on-click rules (jsdom click with detail)
+  // Value: protects=after a mouse pick of a mode, ← → go back to page tuning instead of flipping the theme, and focus sits on the anchor right after the switch (so Tab goes on from there, not the page top), while a keyboard pick keeps focus on the switch; fails_when=the click handoff is dropped, becomes a bare blur, or moves keyboard picks too; why_new=ship red team and adversarial: a focused radio owns the arrows (tuning-keys); seam=none; no_claim=real browser focus-on-click rules (jsdom click with detail)
   it("hands the arrow keys back to tuning after a mouse pick", () => {
-    render(<ThemeControl />);
+    const { container } = render(<ThemeControl />);
     const dark = within(group()).getByRole("radio", { name: "Dark" });
     dark.focus();
     fireEvent.click(dark, { detail: 1 });
     expect(checked()?.getAttribute("value")).toBe("dark");
     expect(keepsArrowKeys(document.activeElement)).toBe(false);
+    expect(document.activeElement).toBe(container.querySelector(".theme-control + .mode-anchor"));
 
     const light = within(group()).getByRole("radio", { name: "Light" });
     light.focus();
@@ -86,7 +87,8 @@ describe("ThemeControl", () => {
     expect(container.textContent).toContain("Auto");
     expect(container.textContent).not.toContain("(dark)");
     document.body.append(container);
-    root().setAttribute("data-theme", "dark"); // what the head script did
+    localStorage.setItem(THEME_STORAGE_KEY, "dark");
+    root().setAttribute("data-theme", "dark"); // what the head script did with it
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     render(<ThemeControl />, { container, hydrate: true });
     expect(errors).not.toHaveBeenCalled();

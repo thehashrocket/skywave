@@ -64,6 +64,11 @@ export function currentTheme(root: HTMLElement = document.documentElement): Them
  * Calls `onChange` when the choice or the device's setting changes: a choice in
  * this tab, a choice in another tab (applied here first, D6), or the OS
  * flipping light/dark. Returns the unsubscribe, for useSyncExternalStore.
+ *
+ * It also re-reads storage on subscribe and when the page comes back from the
+ * back/forward cache, for a storage event this page never got: another tab
+ * chose while this one was cached or not yet subscribed, or the head script
+ * was blocked. Where storage throws, the attribute stands.
  */
 export function subscribeTheme(onChange: () => void): () => void {
   const otherTab = (e: StorageEvent) => {
@@ -71,15 +76,33 @@ export function subscribeTheme(onChange: () => void): () => void {
     applyTheme(parseTheme(e.newValue));
     onChange();
   };
+  const resync = () => {
+    let stored: string | null;
+    try {
+      stored = localStorage.getItem(THEME_STORAGE_KEY);
+    } catch {
+      return;
+    }
+    const theme = parseTheme(stored);
+    if (theme === currentTheme()) return;
+    applyTheme(theme);
+    onChange();
+  };
+  const restored = (e: PageTransitionEvent) => {
+    if (e.persisted) resync();
+  };
   const media = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: light)") : null;
   window.addEventListener(THEME_CHANGE_EVENT, onChange);
   window.addEventListener("storage", otherTab);
+  window.addEventListener("pageshow", restored);
   // Safari before 14 has only the older addListener on a media query list.
   if (media?.addEventListener) media.addEventListener("change", onChange);
   else media?.addListener?.(onChange);
+  resync();
   return () => {
     window.removeEventListener(THEME_CHANGE_EVENT, onChange);
     window.removeEventListener("storage", otherTab);
+    window.removeEventListener("pageshow", restored);
     if (media?.removeEventListener) media.removeEventListener("change", onChange);
     else media?.removeListener?.(onChange);
   };

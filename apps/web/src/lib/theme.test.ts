@@ -99,6 +99,49 @@ describe("theme", () => {
     expect(currentTheme()).toBe("auto");
   });
 
+  // Value: protects=a choice this page never heard about (another tab chose while it sat in the back/forward cache or before it subscribed, or the head script was blocked) is picked up from storage on subscribe and on a bfcache restore, and blocked storage leaves the page's choice alone; fails_when=the subscribe or pageshow resync is dropped, fires on an ordinary load, or throws where storage throws; why_new=ship adversarial (Claude + Codex): missed storage events left a stale theme; seam=PageTransitionEvent; no_claim=a real bfcache restore
+  it("re-reads storage on subscribe and after a back/forward restore", () => {
+    fakeDevice(false);
+    localStorage.setItem(THEME_STORAGE_KEY, "light");
+    const onChange = vi.fn();
+    const stop = subscribeTheme(onChange);
+    expect(currentTheme()).toBe("light");
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    localStorage.setItem(THEME_STORAGE_KEY, "dark"); // another tab, event missed
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }));
+    expect(currentTheme()).toBe("light");
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(currentTheme()).toBe("dark");
+    expect(onChange).toHaveBeenCalledTimes(2);
+
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    expect(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))).not.toThrow();
+    expect(currentTheme()).toBe("dark");
+    stop();
+  });
+
+  // Value: protects=a browser whose media query list has only addListener/removeListener (Safari before 14) still hears the OS flip and is let go on unsubscribe, without throwing; fails_when=the fallback branch is removed or addEventListener is called unguarded (a TypeError on every page's footer); why_new=fakeDevice stubs only addEventListener, so the fallback never ran; seam=a stub matchMedia; no_claim=a real Safari 13 (stub media list)
+  it("falls back to addListener on an older media query list", () => {
+    const listeners = new Set<() => void>();
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: false,
+      addListener: (f: () => void) => listeners.add(f),
+      removeListener: (f: () => void) => listeners.delete(f),
+    }));
+    const onChange = vi.fn();
+    let stop = () => {};
+    expect(() => (stop = subscribeTheme(onChange))).not.toThrow();
+    expect(listeners.size).toBe(1);
+    for (const f of listeners) f();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    stop();
+    expect(listeners.size).toBe(0);
+  });
+
   // Value: protects=without matchMedia (old or embedded browsers, jsdom) Auto reads as dark, as the stylesheet's default, and subscribing doesn't throw; fails_when=deviceScheme or subscribeTheme calls matchMedia unguarded; why_new=#227; seam=none; no_claim=none
   it("treats a browser without matchMedia as dark", () => {
     vi.stubGlobal("matchMedia", undefined);
