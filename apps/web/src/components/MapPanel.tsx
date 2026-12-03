@@ -2,7 +2,14 @@
 
 import { Component, lazy, Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { receiverKey, type Receiver } from "@/lib/kiwi-list";
-import type { BeaconLayer, Follow, MapPlaying, Place } from "@/lib/receiver-map-model";
+import {
+  navtexSenders,
+  type BeaconLayer,
+  type Follow,
+  type MapPlaying,
+  type NavtexLayer,
+  type Place,
+} from "@/lib/receiver-map-model";
 import { formatHostPort } from "@/lib/receiver";
 import type { SolarClock } from "@/lib/use-solar-clock";
 
@@ -86,6 +93,8 @@ type Props = {
   onBrowse: () => void;
   /** The IBP beacons to draw (beacon mode), or null. */
   beacons?: BeaconLayer | null;
+  /** The NAVTEX stations to draw (NAVTEX decoder on, #217), or null. */
+  navtex?: NavtexLayer | null;
   /** Shown under the map, whether or not it draws: the beacon band strip. */
   children?: ReactNode;
 };
@@ -105,9 +114,13 @@ export function MapPanel({
   onListen,
   onBrowse,
   beacons = null,
+  navtex = null,
   children,
 }: Props) {
   const [follow, setFollow] = useState<Follow>("follow");
+  // How many stations the map rings as the last NAVTEX message's sender (#217):
+  // the legend names the ring only when one is drawn.
+  const senders = useMemo(() => (navtex ? navtexSenders(navtex).length : 0), [navtex]);
   const [centerRequest, setCenterRequest] = useState(0);
   // Why the map can't show, and whether its code may be gone (a deploy
   // replaced it), which a reload fixes and Retry can't.
@@ -169,6 +182,7 @@ export function MapPanel({
                 onListen={onListen}
                 onFail={onFail}
                 beacons={beacons}
+                navtex={navtex}
               />
             </Suspense>
           </MapBoundary>
@@ -257,6 +271,25 @@ export function MapPanel({
                 ○
               </span>{" "}
               beacon
+            </>
+          )}
+          {navtex && (
+            <>
+              {" · "}
+              {navtex.khz !== null && (
+                <>
+                  <span className="key-navtex" aria-hidden="true">
+                    ●
+                  </span>{" "}
+                  NAVTEX on {navtex.khz.toLocaleString("en-US")} kHz, by letter ·{" "}
+                </>
+              )}
+              <span className="key-navtex" aria-hidden="true">
+                ○
+              </span>{" "}
+              {navtex.khz !== null ? "other NAVTEX" : "NAVTEX station"}
+              {senders === 1 && " · red ring: likely sender of the last message"}
+              {senders > 1 && " · red rings: possible senders of the last message"}
             </>
           )}
         </span>

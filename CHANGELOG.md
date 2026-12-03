@@ -2,6 +2,16 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.68.0.0] - 2026-12-02 ([#217](https://github.com/thehashrocket/skywave/issues/217))
+
+### Added
+- **Each NAVTEX message now names the station that likely sent it,** as in "Station K (Niton, UK) · Weather forecast · No. 03". Station letters repeat around the world, so skywave names the station with that letter, on the frequency the message came in on, nearest the receiver that heard it. That is a best guess. When the receiver's position is unknown, the header lists up to three candidates and how many more there are. A message that came in off the three NAVTEX frequencies gets no name. Each message keeps the name it got when it arrived, even after you retune, switch receivers or the receiver list refreshes.
+- **The map shows NAVTEX stations while the NAVTEX decoder is on.** Stations on the frequency you're tuned to are drawn by letter, the others more faintly, and a red ring marks the likely sender of the last message the panel shows (rings when it could be several). A message type you've hidden is never the one ringed.
+- **A new page, NAVTEX stations (/signals/navtex),** lists every station by NAVAREA and frequency with its letter and its 10-minute slot times every 4 hours, plus the stations listed as suspended or planned, which skywave never names. It is linked from Signals under "Maritime safety". The list comes from the IMO's GMDSS Master Plan, read 2 December 2026.
+
+### Changed
+- **Text from two frequencies no longer runs together into one message header.** When you move the dial by hand or switch receivers while a line is half decoded, the new text starts on a new line after a `[…]` gap mark, so the end of one station's text and the start of another's can't read as a message neither sent. Nudging the dial a little for better copy (less than 0.5 kHz) doesn't break the line.
+
 ## [0.67.0.0] - 2026-12-02 ([#216](https://github.com/thehashrocket/skywave/issues/216))
 
 ### Added
