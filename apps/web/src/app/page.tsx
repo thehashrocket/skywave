@@ -819,6 +819,7 @@ export default function ListenPage() {
     // row that isn't on yet changes nothing, even once its slot starts.
     const mine = picked ? onAirAtRef.current(picked.khz).filter((r) => r.station === picked.station) : [];
     const pick = mine.length > 0 ? picked : null;
+    const before = searchPickRef.current;
     searchPickRef.current = pick;
     setSearchPick(pick);
     if (!pick) return;
@@ -830,6 +831,9 @@ export default function ListenPage() {
     // is saved without its context (#61).
     if (signalPick?.khzs.some((k) => onKhz(pick.khz, k)) && !mine.some((r) => r.slug === signalPick.slug)) {
       setSignalPick(null);
+      detachPick();
+    } else if (before && onKhz(before.khz, pick.khz) && before.station !== pick.station) {
+      // The same for an earlier Find a station pick of another station there.
       detachPick();
     }
   }, [signalPick, detachPick]);
