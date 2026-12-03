@@ -23,6 +23,13 @@ export function parseTheme(stored: string | null): Theme {
   return stored === "light" || stored === "dark" ? stored : "auto";
 }
 
+/**
+ * A choice this page made that storage refused to save (full, or blocked).
+ * Storage then holds an older choice, so the resync below must not read it
+ * back over this one: the choice stands until a save or another tab's works.
+ */
+let unsaved = false;
+
 /** Sets `<html data-theme>` for a choice; Auto removes it and leaves the media query in charge. */
 function applyTheme(theme: Theme, root: HTMLElement = document.documentElement): void {
   if (theme === "auto") root.removeAttribute("data-theme");
@@ -37,8 +44,9 @@ export function chooseTheme(theme: Theme): void {
   try {
     if (theme === "auto") localStorage.removeItem(THEME_STORAGE_KEY);
     else localStorage.setItem(THEME_STORAGE_KEY, theme);
+    unsaved = false;
   } catch {
-    /* applied for this page only */
+    unsaved = true; // applied for this page only; storage still holds the old choice
   }
   applyTheme(theme);
   window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
@@ -73,10 +81,12 @@ export function currentTheme(root: HTMLElement = document.documentElement): Them
 export function subscribeTheme(onChange: () => void): () => void {
   const otherTab = (e: StorageEvent) => {
     if (e.key !== THEME_STORAGE_KEY && e.key !== null) return; // null: storage cleared
+    unsaved = false; // another tab's choice was saved, so storage is current again
     applyTheme(parseTheme(e.newValue));
     onChange();
   };
   const resync = () => {
+    if (unsaved) return;
     let stored: string | null;
     try {
       stored = localStorage.getItem(THEME_STORAGE_KEY);

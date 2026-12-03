@@ -21,10 +21,11 @@ function otherTab(newValue: string | null, key: string | null = THEME_STORAGE_KE
 }
 
 afterEach(() => {
-  localStorage.clear();
-  root().removeAttribute("data-theme");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  chooseTheme("auto"); // a saved Auto also clears a refused save's flag
+  localStorage.clear();
+  root().removeAttribute("data-theme");
 });
 
 describe("theme", () => {
@@ -119,6 +120,21 @@ describe("theme", () => {
       throw new Error("blocked");
     });
     expect(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))).not.toThrow();
+    expect(currentTheme()).toBe("dark");
+    stop();
+  });
+
+  // Value: protects=a choice storage refused to save still stands when the switch remounts (a client-side page change) or the page comes back from the bfcache, instead of the stale stored choice being read back over it; fails_when=the resync ignores the refused save; why_new=ship round 2: the resync regressed currentTheme's refused-save promise; seam=a throwing setItem; no_claim=real quota or private-mode storage
+  it("keeps a choice storage refused through a remount and a restore", () => {
+    fakeDevice(false);
+    localStorage.setItem(THEME_STORAGE_KEY, "light");
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("quota");
+    });
+    chooseTheme("dark");
+    const stop = subscribeTheme(() => {});
+    expect(currentTheme()).toBe("dark");
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     expect(currentTheme()).toBe("dark");
     stop();
   });
