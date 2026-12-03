@@ -718,6 +718,22 @@ describe("ReceiverMap world map layers", () => {
     expect(map().layout.get("station-dial-label.text-field")).toBe("6,000");
   });
 
+  // Value: protects=DD14 a new minute's layer unlights a site that left the dial while staying on the air (MapLibre keeps feature-state across setData); fails_when=the layer refresh forgets which sites were lit, so the old ring, size and label stay; why_new=feature-dev review (minute rollover left stale rings); seam=mocked map; no_claim=MapLibre's own feature-state retention
+  it("unlights a site that leaves the dial when a new minute's layer arrives", () => {
+    const { rerender } = setup({ stationLayer: LAYER, stationSites: SITES_NOW, dialKeys: new Set(["eibi:near"]) });
+    load();
+    map().setFeatureState.mockClear();
+    // Next minute: Nauen's slot on the dial ended, but it's still on the air elsewhere; the dial now lights Away.
+    const nextMinute = stationFeatures([AWAY, NEAR]);
+    expect(nextMinute).not.toBe(LAYER);
+    rerender({ stationLayer: nextMinute, dialKeys: new Set(["eibi:away"]) });
+    const calls = map().setFeatureState.mock.calls as unknown as [{ source: string }, unknown][];
+    expect(calls.filter(([id]) => id.source === "stations")).toEqual([
+      [{ source: "stations", id: "eibi:near" }, { onDial: false }],
+      [{ source: "stations", id: "eibi:away" }, { onDial: true }],
+    ]);
+  });
+
   // Value: protects=D8/D11/X5/D22 a click on a spot with a receiver and a station opens one card with both: Listen for the receiver, and the site's rows with a new-tab page link and Tune, DRM rows without Tune; Tune hands the row and site to the page and closes the card; fails_when=stations can't be clicked, the card shows only one kind, a DRM row can be tuned, or the link leaves the player; why_new=D8, D11, X5, D22; seam=mocked map; no_claim=the page's tune path (page test)
   it("lists receivers and stations together, and Tune hands the row to the page", () => {
     const onTune = vi.fn();
@@ -743,7 +759,9 @@ describe("ReceiverMap world map layers", () => {
     const { rerender } = setup({ stationLayer: LAYER, stationSites: SITES_NOW });
     load();
     click(50, 50);
-    expect((screen.getByRole("button", { name: "Tune to rf station, 6,000 kHz" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Tune to rf station, 6,000 kHz" }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
     rerender({ stationSites: [NEAR], stationLayer: stationFeatures([NEAR]) });
     const tune = screen.getByRole("button", { name: "Tune to rf station, 6,000 kHz" });
     expect((tune as HTMLButtonElement).disabled).toBe(true);

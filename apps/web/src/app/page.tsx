@@ -74,7 +74,7 @@ import type { PickSource } from "@/lib/pick-context";
 import { usePickBest, WATCH_MS } from "@/lib/use-pick-best";
 import { LIST_FAILED_TEXT, listFailed, useMapList, useReceiverList } from "@/lib/use-receiver-list";
 import { useWorldMapLayers } from "@/lib/use-world-map-layers";
-import { khzText, type HeardVia, type StationRow } from "@/lib/station-map-model";
+import { type HeardVia, type StationRow } from "@/lib/station-map-model";
 import { noiseKey, rankByNoise } from "@/lib/noise-rank";
 import { channelAtDial, lastShownMessage, type NavtexChannel, type NavtexGroup } from "@/lib/navtex";
 import { useNoise } from "@/lib/use-noise";
@@ -89,7 +89,7 @@ import type { LatLon } from "@/lib/great-circle";
 import { useReceptionPrompt } from "@/lib/use-reception-prompt";
 import { useSubmitGroupReport, useSubmitReport } from "@/lib/use-submit-report";
 import { useNextSeasonHints, useSchedule } from "@/lib/use-schedule";
-import { stationSlug } from "@/lib/station-pages";
+import { khzText, stationSlug } from "@/lib/station-pages";
 import { useSolarClock } from "@/lib/use-solar-clock";
 import { bandAt, DEFAULT_SPAN, nextView, spanKhz, type SpanStep, type WideView } from "@/lib/wide-view";
 
@@ -1775,23 +1775,37 @@ export default function ListenPage() {
    * Tune on a map row (D8, D17, X5): with a receiver playing, the dial moves there
    * (the better-receiver offer judges that station, as a Find a station pick);
    * with nothing playing, Pick best starts for it, ranked by its transmitter. A
-   * catalog station becomes the signal pick; any other row ends one, so a report
-   * isn't put down to the wrong station (CX4).
+   * catalog station becomes the signal pick, not listened to (with nothing
+   * playing, the run ranks by its transmitter's path); any other row ends one,
+   * so a report isn't put down to the wrong station (CX4).
    */
   const tuneStation = useCallback(
     (row: StationRow) => {
       const k = clampKhz(row.khz);
       const m = row.mode ?? guessMode(k);
+      const station = row.slug ? findStation(row.slug) : undefined;
+      const tx = station?.tx;
+      if (!busy && station && tx) {
+        // A catalog station with nothing playing: Pick best ranked by the path from its
+        // transmitter, as its Listen ranks, but not a Listen (owner 2026-12-03): no
+        // "Did you hear it?" and no signal-pick row, only the map Tune's own "station" run.
+        noteSearchPick({ station: row.listed, khz: k, mode: m });
+        listenAt(k, m, (list) => rankForSignal(list, tx, k, sunPosition(serverNow()), noiseRef.current), "station");
+        // With no list, the page message points at the drawer's Receiver field and Try again.
+        if (receivers === undefined) setDrawerOpen(true);
+        // After the run starts, which ends any earlier pick.
+        setSignalPick({ slug: station.slug, khzs: stationKhzs(station, k), listened: false });
+        return;
+      }
       if (busy) {
         noteSearchPick({ station: row.listed, khz: k, mode: m });
         notePick(k);
         changeFreq(k, m);
       } else pickBestAt(k, m, "station", row.listed);
-      const station = row.slug ? findStation(row.slug) : undefined;
       if (station?.tx) setSignalPick({ slug: station.slug, khzs: stationKhzs(station, k), listened: false });
       else setSignalPick(null);
     },
-    [busy, noteSearchPick, notePick, changeFreq, pickBestAt],
+    [busy, noteSearchPick, notePick, changeFreq, pickBestAt, listenAt, receivers],
   );
   // The offered receiver first, then the rest that cover the dial, minus the
   // one playing and any it would leave out; the whole list names the way back.

@@ -98,8 +98,10 @@ vi.mock("@/components/MapPanel", () => ({
     beacons,
     navtex,
     onTune,
+    busy,
     children,
   }: {
+    busy?: boolean;
     onTune?: (row: import("@/lib/station-map-model").StationRow, site: unknown) => void;
     admitted: boolean;
     last: { host: string; port: number } | null;
@@ -115,6 +117,7 @@ vi.mock("@/components/MapPanel", () => ({
       <output aria-label="map beacons off">{beacons?.off?.join(" ") ?? ""}</output>
       {children}
       <output aria-label="map admitted">{admitted ? "yes" : "no"}</output>
+      <output aria-label="map busy">{busy ? "yes" : "no"}</output>
       <output aria-label="map last">{last ? `${last.host}:${last.port}` : "none"}</output>
       <button type="button" onClick={() => onListen(listed)}>
         map listen
@@ -122,7 +125,7 @@ vi.mock("@/components/MapPanel", () => ({
       <button type="button" onClick={onBrowse}>
         map browse
       </button>
-      <button type="button" onClick={() => onTune?.(mapRow, null)}>
+      <button type="button" onClick={() => onTune?.(mapTuneRow.current, null)}>
         map tune
       </button>
     </>
@@ -141,6 +144,9 @@ const mapRow: import("@/lib/station-map-model").StationRow = {
   drm: false,
   href: "/stations/deutsche-welle",
 };
+
+// The row the mock's "map tune" hands over; a test may swap it (reset before each test).
+const mapTuneRow: { current: import("@/lib/station-map-model").StationRow } = { current: mapRow };
 
 const listed: Receiver = {
   id: "k1vl",
@@ -303,6 +309,7 @@ function savePin(p: { host: string; port: number; fromList?: boolean; secure?: b
 
 beforeEach(() => {
   localStorage.clear();
+  mapTuneRow.current = mapRow;
   receiverList.data = { receivers: [listed, backup] };
   receiverList.errorUpdatedAt = 0;
   radio.status = { state: "idle" };
@@ -809,6 +816,77 @@ describe("ListenPage", () => {
     render(<ListenPage />);
     act(() => fireEvent.click(screen.getByRole("button", { name: "Listen" })));
     expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: sydney.host, freqKhz, mode }));
+  });
+
+  // Value: protects=D17 a map row's Tune on a catalog station with nothing playing ranks Pick best by the path from its transmitter (a European receiver before a stronger Australian one for UVB-76), and the station becomes the pick (not a Listen, owner 2026-12-03); fails_when=Tune runs plain Pick best on the list's order, or the pick is set too late for the run's ranking; why_new=feature-dev review (Tune only tested on a non-catalog row); seam=MapPanel mocked (its row), useRadio and the list hook mocked; no_claim=the ranking rules (signal-rank tests)
+  it("ranks a map Tune on a catalog station by its path", () => {
+    const sydney = { ...listed, snr: 50, lat: -33.9, lon: 151.2 };
+    const berlin = { ...backup, snr: 5, lat: 52.5, lon: 13.4 };
+    receiverList.data = { receivers: [sydney, berlin] };
+    mapTuneRow.current = {
+      ...mapRow,
+      key: "uvb",
+      khz: 4_625,
+      mode: "usb",
+      station: "UVB-76",
+      listed: "UVB-76",
+      slug: "uvb-76",
+    };
+    render(<ListenPage />);
+    act(() => fireEvent.click(screen.getByRole("button", { name: "map tune" })));
+    expect(radio.tune).toHaveBeenLastCalledWith(
+      expect.objectContaining({ host: berlin.host, freqKhz: 4_625, mode: "usb" }),
+    );
+    // The station is the pick (Copy link names it), though not a Listen (owner 2026-12-03).
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("sig=uvb-76"));
+  });
+
+  // Value: protects=CX4 a map Tune while listening makes a catalog station the pick, and a later Tune on a non-catalog row ends it, so a reception report isn't put down to the old station; fails_when=a non-catalog Tune leaves the earlier signal pick in place, or a catalog Tune doesn't set it; why_new=feature-dev review (CX4 unguarded); seam=MapPanel mocked (its row), Copy link reads the pick; no_claim=the report prompt itself
+  it("picks a catalog station on a map Tune while listening, and a non-catalog Tune ends the pick", () => {
+    radio.status = { state: "listening", host: listed.host, port: listed.port };
+    radio.heardAudio = true;
+    mapTuneRow.current = {
+      ...mapRow,
+      key: "uvb",
+      khz: 4_625,
+      mode: "usb",
+      station: "UVB-76",
+      listed: "UVB-76",
+      slug: "uvb-76",
+    };
+    const view = render(<ListenPage />);
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: "map tune" }));
+    expect(radio.tune).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("sig=uvb-76"));
+
+    mapTuneRow.current = mapRow;
+    view.rerender(<ListenPage />);
+    fireEvent.click(screen.getByRole("button", { name: "map tune" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(writeText).toHaveBeenLastCalledWith(expect.not.stringContaining("sig="));
+  });
+
+  // Value: protects=D12/X2 the page tells the map a tune is under way (it holds its code and says it opens once the radio plays), and a map already admitted stays admitted through a later tune; fails_when=busy isn't passed, or admission drops when a tune starts; why_new=feature-dev review (busy wiring untested at page level); seam=MapPanel mocked, use-radio mocked, fake timers; no_claim=the code gate itself (MapPanel tests)
+  it("tells the map a tune is under way, and keeps it admitted through one", () => {
+    vi.useFakeTimers();
+    try {
+      const view = render(<ListenPage />);
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(screen.getByLabelText("map busy").textContent).toBe("no");
+      expect(screen.getByLabelText("map admitted").textContent).toBe("yes");
+      radio.status = { state: "connecting", host: listed.host, port: listed.port };
+      view.rerender(<ListenPage />);
+      expect(screen.getByLabelText("map busy").textContent).toBe("yes");
+      expect(screen.getByLabelText("map admitted").textContent).toBe("yes");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // Value: protects=a station link with its frequency but no mode tunes the station's mode (USB for UVB-76), not the mode this browser last saved, and Listen ranks by its path; fails_when=the saved mode (AM) wins; why_new=/ship review of #100; seam=useRadio and the list hook mocked; no_claim=none

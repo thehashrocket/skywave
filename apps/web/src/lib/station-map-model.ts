@@ -21,7 +21,7 @@ import { type Broadcast, languageNames, MATCH_KHZ, onAirAt, onAirBetween } from 
 import { type OnAirRow, stationNamed } from "./on-air";
 import type { Mode } from "./radio-types";
 import { SIGNAL_STATIONS, type SignalStation } from "./signal-stations";
-import { groupName, stationPageHref } from "./station-pages";
+import { groupName, khzText, stationPageHref } from "./station-pages";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -353,9 +353,6 @@ export function mergeEndedRows(
   rest.splice(Math.min(from, rest.length), 0, group);
   return rest;
 }
-
-/** "9,535 kHz", as the readout writes it. */
-export const khzText = (khz: number) => `${khz.toLocaleString("en-US", { maximumFractionDigits: 2 })} kHz`;
 
 /**
  * The receiver the audio comes through, for the caption's "heard via": its

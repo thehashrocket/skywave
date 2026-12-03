@@ -23,7 +23,12 @@ describe("MapStationRows", () => {
   it("shows eight rows, then all on request, marking the dial's", () => {
     const rows = Array.from({ length: 11 }, (_, i) => row(i));
     const { container } = render(
-      <MapStationRows site={{ key: "eibi:x", label: "Nauen, Germany", confidence: "known" }} rows={rows} khz={6_000} onTune={vi.fn()} />,
+      <MapStationRows
+        site={{ key: "eibi:x", label: "Nauen, Germany", confidence: "known" }}
+        rows={rows}
+        khz={6_000}
+        onTune={vi.fn()}
+      />,
     );
     expect(screen.getByRole("heading", { name: "Nauen, Germany" })).toBeTruthy();
     expect(screen.getAllByRole("listitem")).toHaveLength(SITE_ROWS);
@@ -32,6 +37,23 @@ describe("MapStationRows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show all 11" }));
     expect(screen.getAllByRole("listitem")).toHaveLength(11);
     expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+  });
+
+  // Value: protects=a keyboard user who presses Show all lands on the first row it revealed, not the page top (the button goes away); fails_when=focus is left on the removed button and falls to body; why_new=feature-dev review (focus lost on Show all); seam=none; no_claim=screen reader announcement of the new rows
+  it("moves focus to the first revealed row on Show all", () => {
+    const rows = Array.from({ length: 11 }, (_, i) => row(i));
+    render(
+      <MapStationRows
+        site={{ key: "eibi:x", label: "Nauen, Germany", confidence: "known" }}
+        rows={rows}
+        khz={6_000}
+        onTune={vi.fn()}
+      />,
+    );
+    const more = screen.getByRole("button", { name: "Show all 11" });
+    more.focus();
+    fireEvent.click(more);
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: /^Station 8/ }));
   });
 
   // Value: protects=DD21/D25 the precision note under a site's heading; fails_when=an approximate or country-only site reads as exact; why_new=DD21, D25; seam=none; no_claim=none
