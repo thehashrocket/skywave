@@ -15,7 +15,7 @@ import { MIN_SITES, sitesFromJson, sitesToJson } from "./src/lib/eibi-sites";
 const HEADER = "kHz:75;Time(UTC):93;Days:59;ITU:49;Station:201;Lng:49;Target:62;Remarks:135;P:35;Start:60;Stop:60;";
 
 describe("eibi:snapshot", () => {
-  // Value: protects=the refresh script asks for the season's file and EiBi's README, keeps the schedule as decoded Latin-1 text with its season and the README as its parsed site table, and refuses to write anything that isn't the schedule or a whole site list (the floor with no bundled table, 80% of the bundled one otherwise); fails_when=a moved file, error page or cut-short README becomes the bundled fallback, or accented names are garbled in it; why_new=owner decision: bundled snapshot; #72 D2/D11 (sites in the same file); seam=fetch; no_claim=eibispace.de's availability
+  // Value: protects=the refresh script asks for the season's file and EiBi's README, keeps the schedule as decoded Latin-1 text with its season and the README as its parsed site table (place names decoded as Latin-1 too, D31), and refuses to write anything that isn't the schedule or a whole site list (the floor with no bundled table, 80% of the bundled one otherwise); fails_when=a moved file, error page or cut-short README becomes the bundled fallback, or accented names are garbled in it; why_new=owner decision: bundled snapshot; #72 D2/D11 (sites in the same file); seam=fetch; no_claim=eibispace.de's availability
   it("saves the season's file and the site table, and only those", async () => {
     const file = `${HEADER}\r\n9580;0000-2400;;B;Rádio Nacional;P;SAm;;1;;\r\n`;
     const readme = (n: number) =>
@@ -35,7 +35,7 @@ describe("eibi:snapshot", () => {
     expect([count, siteCount]).toEqual([1, MIN_SITES]);
     const saved = JSON.parse(json);
     expect(saved).toMatchObject({ season: "b26", csv: file });
-    expect(saved.sites.B).toEqual({ country: "B", coords: [[-15.7833, -47.9167]] });
+    expect(saved.sites.B).toEqual({ country: "B", coords: [[-15.7833, -47.9167]], name: "Brasília" });
     fetchImpl.mockImplementation(async (url: string) => new Response(url.endsWith("README.TXT") ? readme(300) : file));
     await expect(run()).rejects.toThrow(/300 transmitter sites, under the first-parse floor/);
     // Against the bundled table it replaces, a slightly smaller one is taken.

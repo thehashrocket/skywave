@@ -174,7 +174,7 @@ describe("scheduleSource onFresh (#129)", () => {
 });
 
 describe("stations.schedule for the page (#72)", () => {
-  // Value: protects=the page gets broadcasts with no country or listed rows, plus the target names (station search), and a site key only where the table places it, with one point per site (a group's centre, marked; a group wider than the approx slack left unplaced), while the server keeps country and the full listing; fails_when=country or the listing leaks to the page, an unplaced key reaches it, a group isn't averaged and marked, or a wide group is placed; why_new=#72 D7/D13 kept sites server-only; the owner opened placed sites to the page for the better-receiver offer's path tests; seam=fetch; no_claim=compressed transfer size
+  // Value: protects=the page gets broadcasts with no country or listed rows, plus the target names (station search), and a site key only where the table places it, with one point per site (a group's centre, marked; a group wider than the approx slack left unplaced), while the server keeps each broadcast's own country and the full listing (with an empty country list, a placed site carries no country either); fails_when=a broadcast's country or the listing leaks to the page, an unplaced key reaches it, a group isn't averaged and marked, or a wide group is placed; why_new=#72 D7/D13 kept sites server-only; the owner opened placed sites to the page for the better-receiver offer's path tests; seam=fetch; no_claim=compressed transfer size
   it("keeps country on the server and gives the page placed sites", async () => {
     const { get } = setup();
     const schedule = await get();
@@ -188,7 +188,7 @@ describe("stations.schedule for the page (#72)", () => {
     expect(forPageSchedule(schedule, new Map([["KOR-k", { country: "KOR", coords: [] }]])).broadcasts[0]).toEqual(plain);
     // A group of two transmitters: their centre, marked.
     const table = new Map([["KOR-k", { country: "KOR", coords: [[37.0, 127.0], [37.5, 127.5]] as [number, number][] }]]);
-    const page = forPageSchedule(schedule, table);
+    const page = forPageSchedule(schedule, table, {});
     expect(page.broadcasts[0]).toEqual({ ...plain, site: "KOR-k" });
     expect(page.sites).toEqual({ "KOR-k": { lat: 37.25, lon: 127.25, group: true } });
     expect(page.broadcasts[0]).not.toHaveProperty("country");
@@ -198,6 +198,31 @@ describe("stations.schedule for the page (#72)", () => {
     const spread = forPageSchedule(schedule, wide);
     expect(spread.broadcasts[0]).toEqual(plain);
     expect(spread.sites).toEqual({});
+  });
+
+  // Value: protects=D31 a placed site reaches the page with its place name and its host country's display name (from the bundled README country list, through displayName: "Myanmar (Burma)" reads "Myanmar"), the host's country and not the broadcaster's, while a host code with no listed name leaves `country` out and a nameless site leaves `name` out (no blank strings); fails_when=the map caption gets an ITU code, the broadcaster's country, a blank, or "undefined" in place of a name, or the cache serves names for a different country table; why_new=D31 world map caption and list headings; seam=none; no_claim=how the page words a site with neither name
+  it("names a placed site and its host country", async () => {
+    const { get } = setup();
+    const schedule = await get();
+    const at = [[37.5, 127.0]] as [number, number][];
+    const countries = { KOR: "Korea, South", MYA: "Myanmar (Burma)" };
+    const named = forPageSchedule(schedule, new Map([["KOR-k", { country: "MYA", coords: at, name: "Kimjae" }]]), countries);
+    expect(named.sites).toEqual({ "KOR-k": { lat: 37.5, lon: 127, name: "Kimjae", country: "Myanmar" } });
+    // A host code the list doesn't name: no country, and no code in its place.
+    const unlisted = forPageSchedule(schedule, new Map([["KOR-k", { country: "XYZ", coords: at, name: "Kimjae" }]]), countries);
+    expect(unlisted.sites["KOR-k"]).toEqual({ lat: 37.5, lon: 127, name: "Kimjae" });
+    // A site EiBi gives no name: no name key.
+    const nameless = forPageSchedule(schedule, new Map([["KOR-k", { country: "KOR", coords: at }]]), countries);
+    expect(nameless.sites["KOR-k"]).toEqual({ lat: 37.5, lon: 127, country: "Korea, South" });
+    // The same schedule and site table with another country list isn't served from the cache.
+    const table = new Map([["KOR-k", { country: "KOR", coords: at, name: "Kimjae" }]]);
+    expect(forPageSchedule(schedule, table, countries).sites["KOR-k"]!.country).toBe("Korea, South");
+    expect(forPageSchedule(schedule, table, { KOR: "Korea" }).sites["KOR-k"]!.country).toBe("Korea");
+    // By default the bundled list names it (the real README's spelling).
+    expect(forPageSchedule(schedule, new Map([["KOR-k", { country: "D", coords: at, name: "Nauen" }]])).sites["KOR-k"]).toMatchObject({
+      name: "Nauen",
+      country: "Germany",
+    });
   });
 });
 

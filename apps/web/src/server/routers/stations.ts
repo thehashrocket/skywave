@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { forPage, parseEibi, scheduleUrl, seasonFor, type Broadcast, type ListedBroadcast } from "@/lib/eibi";
 import { unmappedNumbers } from "@/lib/on-air";
 import { parseSites, SITES_URL, sitesFromJson, type SiteTable } from "@/lib/eibi-sites";
-import { targetName, type TargetTable } from "@/lib/eibi-targets";
+import { displayName, targetName, type TargetTable } from "@/lib/eibi-targets";
 import { distanceKm } from "@/lib/great-circle";
 import { SLACK_KM } from "@/lib/signal-rank";
 import snapshot from "../eibi-snapshot.json";
@@ -220,22 +220,38 @@ export const getSchedule = scheduleSource({
   },
 });
 
-/** A transmitter site as the page gets it: one point, the centre of a group's transmitters (`group`). */
-export type PageSite = { lat: number; lon: number; group?: true };
+/**
+ * A transmitter site as the page gets it: one point, the centre of a group's
+ * transmitters (`group`), with its place name ("Nauen") and its host
+ * country's name ("Germany"), each left out when EiBi gives none (D31).
+ */
+export type PageSite = { lat: number; lon: number; group?: true; name?: string; country?: string };
+
+/** An ITU country code's name from the README's country list, as rows show it ("D" → "Germany"); undefined when unlisted. */
+function countryName(countries: Readonly<Record<string, string>>, code: string): string | undefined {
+  return Object.hasOwn(countries, code) ? displayName(countries[code]!) : undefined;
+}
 
 /**
  * What the page gets: the schedule without the server-only listing (#72 eng
  * review, D7), but with each broadcast's transmitter site when the site table
  * places it and its transmitters lie close together (placeSite; its key on the
- * row, the point once in `sites`), for the
- * better-receiver offer's path tests. Country, and a site the table doesn't
- * place, stay on the server. Worked out once per schedule and table: keyed
+ * row, the point once in `sites`), for the better-receiver offer's path tests
+ * and the world map. A placed site carries its place name and its host
+ * country's name, from `countries` (the README's country list bundled in the
+ * snapshot), for the map's caption and list headings (D31). A broadcast's own
+ * country (ITU column), the full listing, and a site the table doesn't
+ * place stay on the server. Worked out once per schedule and tables: keyed
  * on the broadcasts array, which each getSchedule() call shares, since the
  * object it returns is new every time.
  */
-export function forPageSchedule(schedule: ListedSchedule, sites?: SiteTable): Schedule & { sites: Record<string, PageSite> } {
+export function forPageSchedule(
+  schedule: ListedSchedule,
+  sites?: SiteTable,
+  countries: Readonly<Record<string, string>> = snapshot.targets.countries,
+): Schedule & { sites: Record<string, PageSite> } {
   const cached = placed.get(schedule.broadcasts);
-  if (cached && cached.table === sites) return cached.page;
+  if (cached && cached.table === sites && cached.countries === countries) return cached.page;
   const { listed, ...rest } = schedule;
   const points: Record<string, PageSite> = {};
   const unplaced = new Set<string>();
@@ -243,17 +259,19 @@ export function forPageSchedule(schedule: ListedSchedule, sites?: SiteTable): Sc
     const key = listed[i]?.site;
     if (!sites || !key || unplaced.has(key)) return b;
     if (!Object.hasOwn(points, key)) {
-      const point = placeSite(sites.get(key)?.coords ?? []);
-      if (!point) {
+      const site = sites.get(key);
+      const point = placeSite(site?.coords ?? []);
+      if (!site || !point) {
         unplaced.add(key);
         return b;
       }
-      points[key] = point;
+      const country = countryName(countries, site.country);
+      points[key] = { ...point, ...(site.name && { name: site.name }), ...(country && { country }) };
     }
     return { ...b, site: key };
   });
   const page = { ...rest, broadcasts, sites: points };
-  placed.set(schedule.broadcasts, { table: sites, page });
+  placed.set(schedule.broadcasts, { table: sites, countries, page });
   return page;
 }
 /**
@@ -272,7 +290,10 @@ function placeSite(coords: readonly (readonly [number, number])[]): PageSite | n
   const round = (n: number) => Math.round(n * 100) / 100;
   return { lat: round(centre.lat), lon: round(centre.lon), ...(coords.length > 1 && { group: true as const }) };
 }
-const placed = new WeakMap<Schedule["broadcasts"], { table: SiteTable | undefined; page: Schedule & { sites: Record<string, PageSite> } }>();
+const placed = new WeakMap<
+  Schedule["broadcasts"],
+  { table: SiteTable | undefined; countries: Readonly<Record<string, string>>; page: Schedule & { sites: Record<string, PageSite> } }
+>();
 
 type SiteOptions = Pick<Options, "fetchImpl" | "now" | "defer"> & {
   /** The fallback table, the one bundled in eibi-snapshot.json. */
