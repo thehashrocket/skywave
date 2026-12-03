@@ -3285,6 +3285,31 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
+    // Value: protects=a station picked in Find a station on a shared frequency wins over an earlier signal-station pick there, so the newest pick is judged; fails_when=transmitterAt checks signalPick before a held searchPick, so WWV picked by link keeps judging after WWVH is picked by name; why_new=/ship adversarial review pass 2 (2026-12-03), owner chose the fix; seam=useRadio, useSchedule and the list hook mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("judges a station picked in Find a station over an earlier signal-station pick there", () => {
+      // 06:00 UTC at the equinox: K1VL in Sydney is past the reach of both WWV and WWVH.
+      vi.setSystemTime(Date.UTC(2026, 2, 20, 6));
+      resetServerClock();
+      timeSignals10();
+      const sydney = { ...listed, lat: -33.9, lon: 151.2 };
+      const dallas = { ...backup, lat: 32.8, lon: -96.8 };
+      const tokyo = { ...listed, id: "tokyo", name: "Tokyo", host: "tokyo.example", port: 8073, lat: 35.7, lon: 139.7 };
+      receiverList.data = { receivers: [sydney, dallas, tokyo] };
+      window.history.replaceState(null, "", "/?f=10000&m=am&sig=wwv");
+      savePin({ host: sydney.host, port: sydney.port, fromList: true, label: "K1VL" });
+      radio.status = { state: "listening", host: sydney.host, port: sydney.port, freqKhz: 10_000, mode: "am" };
+      render(<ListenPage />);
+      const offer = () => document.querySelector(".switch-prompt")!.textContent;
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(offer()).toContain("from WWV's transmitter");
+      // WWVH picked by name afterwards: the newer pick is the one judged.
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "wwvh" } });
+      fireEvent.click(screen.getAllByRole("button", { name: /^10,000 kHz/ })[0]!);
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(offer()).toContain("from WWVH's transmitter, too far to hear it well.");
+      resetServerClock();
+    });
+
     // Value: protects=a WWV picked by link on 10 MHz, which four other stations share, still drives a path offer from its transmitter; fails_when=transmitterAt drops the signal-pick branch, so a shared channel gives no station; why_new=ship review: the branch had no test; seam=useRadio, useSchedule and the list hook mocked, system time set; no_claim=the path tests' accuracy (#61)
     it("offers a receiver better placed for a picked WWV on a shared channel", () => {
       // 18:00 UTC at the equinox: the sun is over the central US, so WWV to Dallas is sunlit.

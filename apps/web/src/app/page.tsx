@@ -803,8 +803,8 @@ export default function ListenPage() {
   // The station picked in Find a station and the mode it tuned, while the dial
   // stays on its frequency: on a shared frequency the better-receiver offer and
   // Pick best judge that one (stationOnDial). Kept in a ref too, since Pick best
-  // starts in the same click. A later pick of another kind (a signal station's
-  // Listen, a station page's Pick best) ends it, so the newest choice is judged.
+  // starts in the same click. It wins over an earlier signal-station pick there
+  // (transmitterAt); a later signal station's Listen or station page's Pick best ends it.
   const [searchPick, setSearchPick] = useState<SearchPick | null>(null);
   const searchPickRef = useRef<SearchPick | null>(null);
   if (searchPick && !onKhz(freqKhz, searchPick.khz)) {
@@ -1609,11 +1609,12 @@ export default function ListenPage() {
     return station ? signalAsk(station, freqKhz, priyom, now) : null;
   }, [signalPick, freqKhz, priyom, schedule, clock]);
   // The station on the dial, with its transmitter, for the better-receiver
-  // offer: the signal station a Listen (or a link) picked, else the one station
-  // on the air on the dial's frequency, a catalog station's transmitter or an
-  // EiBi broadcaster's placed site (stationOnDial). Several sharing it leave the
-  // offer to listed SNR, unless one of them is the station picked in Find a
-  // station (searchPick), which is then judged alone.
+  // offer: the station picked in Find a station (searchPick) while it's on the
+  // air there, else the signal station a Listen (or a link) picked, else the one
+  // station on the air on the dial's frequency, a catalog station's transmitter
+  // or an EiBi broadcaster's placed site (stationOnDial). Several sharing it
+  // leave the offer to listed SNR. A Find a station pick still held is the
+  // newest choice: a signal station's Listen ends it.
   // Pick best for the dial ranks by the same transmitter (startPickBest).
   const scheduleSites = scheduleQuery.data?.sites;
   const transmitterAt = useCallback(
@@ -1621,13 +1622,15 @@ export default function ListenPage() {
       // Only what's on the air there: a link naming a station whose slot is over
       // (or that's on another frequency) mustn't rank a run into silence (#148 D16).
       const rows = schedule ? listedOn(schedule, khz, serverNow()) : [];
-      // A picked signal station on the air there wins over others sharing it (WWV over WWVH).
-      if (signalPick?.khzs.some((k) => onKhz(khz, k)) && rows.some((r) => r.slug === signalPick.slug)) {
+      // The Find a station pick, on the air there, is newer than any signal pick (listenToSignal ends it).
+      const held = searchPickRef.current;
+      const picked = held && onKhz(khz, held.khz) && rows.some((r) => r.station === held.station) ? held : undefined;
+      // Else a picked signal station on the air there wins over others sharing it (WWV over WWVH).
+      if (!picked && signalPick?.khzs.some((k) => onKhz(khz, k)) && rows.some((r) => r.slug === signalPick.slug)) {
         const st = findStation(signalPick.slug);
         if (st?.tx) return { slug: st.slug, name: st.name, tx: st.tx };
       }
-      const picked = searchPickRef.current;
-      return stationOnDial(rows, scheduleSites, findStation, picked && onKhz(khz, picked.khz) ? picked : undefined);
+      return stationOnDial(rows, scheduleSites, findStation, picked);
     },
     [signalPick, searchPick, schedule, scheduleSites],
   );
