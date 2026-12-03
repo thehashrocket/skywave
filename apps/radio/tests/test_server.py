@@ -6042,7 +6042,7 @@ def test_status_lists_decode_modes():
     assert all(p["features"] == ["scan", "view", "decode"] for p in statuses)
 
 
-# Value: protects=a malformed decode request, for either mode, is answered as a decode error and never touches the audio or the status; fails_when=validation raises BadRequest (a status error the browser reads as stopped), accepts NaN/huge marks, or matches a mode name loosely ("NAVTEX"); why_new=new message type; navtex cases for #215; seam=none; no_claim=none
+# Value: protects=a malformed decode request, for either mode, is answered as a decode error and never touches the audio or the status; fails_when=validation raises BadRequest (a status error the browser reads as stopped), accepts NaN/huge marks, or matches a mode name loosely ("NAVTEX"), or names a mode it doesn't run on the error (#216); why_new=new message type; navtex cases for #215; seam=none; no_claim=none
 @pytest.mark.parametrize(
     "msg",
     [
@@ -6066,7 +6066,9 @@ def test_bad_decode_request_is_a_decode_error(msg):
         return seen, audio
 
     seen, audio = run_with_fake(body)
-    assert seen[-1]["state"] == "error" and seen[-1]["mode"] is None
+    # Tagged with the mode only when it's one the service runs (#216).
+    assert seen[-1]["state"] == "error"
+    assert seen[-1]["mode"] == (msg["mode"] if msg["mode"] in ("rtty", "navtex") else None)
     assert not [p for p in seen if p.get("type") == "status" and p["state"] == "error"]
     assert len(audio) >= 5
 
@@ -6121,7 +6123,7 @@ def test_decode_set_before_listen_and_reset_on_retune(mode, iq, needle):
     assert all(p["mode"] == mode for p in tagged)
 
 
-# Value: protects=a decoder of either mode that can't even be built (asked for before Listen, or while playing) turns decoding off with a decode error and never ends the audio; fails_when=_start_decoder's exception escapes into the pump (a "Something broke" status and silence), no decode reply goes out, or the NAVTEX decoder is built outside the guarded path; why_new=code review of PR 120; navtex rows for #215; seam=monkeypatched RttyDecoder/NavtexDecoder.__init__; no_claim=which real sample rates could make it fail
+# Value: protects=a decoder of either mode that can't even be built (asked for before Listen, or while playing) turns decoding off with a decode error and never ends the audio; fails_when=_start_decoder's exception escapes into the pump (a "Something broke" status and silence), no decode reply goes out, the error isn't tagged with the failed mode (#216), or the NAVTEX decoder is built outside the guarded path; why_new=code review of PR 120; navtex rows for #215; seam=monkeypatched RttyDecoder/NavtexDecoder.__init__; no_claim=which real sample rates could make it fail
 @pytest.mark.timeout(30)
 @pytest.mark.parametrize("mode", ["rtty", "navtex"])
 @pytest.mark.parametrize("before_listen", [True, False], ids=["asked before Listen", "asked while playing"])
@@ -6148,7 +6150,8 @@ def test_decoder_that_cannot_start_keeps_audio(monkeypatch, before_listen, mode)
 
     seen, audio = run_with_fake(body)
     errors = [p for p in seen if p.get("type") == "decode" and p["state"] == "error"]
-    assert errors and "audio plays on" in errors[0]["message"] and errors[0]["mode"] is None
+    # Tagged with the decoder that failed, so a browser that switched since can tell (#216).
+    assert errors and "audio plays on" in errors[0]["message"] and errors[0]["mode"] == mode
     assert not [p for p in seen if p.get("type") == "status" and p["state"] in ("error", "stopped")]
     assert len(audio) >= 20
 
@@ -6281,6 +6284,52 @@ async def test_text_flushed_after_a_decoder_breaks_keeps_its_mode():
     sent.clear()
     await session.handle({"type": "stop"})
     assert sent[0] == {"type": "decoded", "mode": "navtex", "text": "ZCZC KE01", "atMs": sent[0]["atMs"]}
+
+
+# Value: protects=a decoder that breaks while decoding sends its error tagged with its own mode, so a browser that has switched mode since drops it instead of turning its new decoder's panel off (#216 red team); fails_when=the error goes out with mode null (as before #216) or with the wrong mode; why_new=stale-error race across a mode switch; seam=a session with a stand-in decoder, no Kiwi; no_claim=the browser's dropping it (use-radio.test.ts)
+@pytest.mark.parametrize("mode", ["rtty", "navtex"])
+async def test_a_decoder_that_breaks_names_its_mode_on_the_error(mode):
+    from skywave_radio.session import ListenSession
+
+    sent: list[dict] = []
+
+    async def record(payload):
+        sent.append(payload)
+
+    class Breaks:
+        mark_hz, squelch_open = 1585.0, True
+
+        def process(self, samples):
+            raise RuntimeError("decoder bug")
+
+    session = ListenSession(settings(), record, _ignore)
+    session._decode, session._decoder = (mode, None, False), Breaks()
+    await session._feed_decoder(None)
+    errors = [p for p in sent if p.get("type") == "decode" and p["state"] == "error"]
+    assert len(errors) == 1 and errors[0]["mode"] == mode and "audio plays on" in errors[0]["message"]
+    assert session._decode is None
+
+
+# Value: protects=a decode request whose handling crashes (handle()'s catch-all) answers with a decode error tagged with the decoder asked for, not the one before it, and turns decoding off without a status error; fails_when=the catch-all's error goes out with mode null or the previous decoder's mode (the browser, now on the new mode, would drop it and wait on a decoder that's off), or it sends a status error; why_new=only _feed_decoder's and _start_decoder's own failures were tested for the tag (#216); seam=_start_decoder replaced by one that raises, no Kiwi; no_claim=which real faults reach the catch-all
+@pytest.mark.parametrize("mode,before", [("rtty", "navtex"), ("navtex", "rtty")])
+async def test_a_decode_request_that_crashes_names_the_mode_asked_for(mode, before, monkeypatch):
+    from skywave_radio.session import ListenSession
+
+    sent: list[dict] = []
+
+    async def record(payload):
+        sent.append(payload)
+
+    def broken():
+        raise RuntimeError("broke")
+
+    session = ListenSession(settings(), record, _ignore)
+    session._decode = (before, None, False)
+    monkeypatch.setattr(session, "_start_decoder", broken)
+    await session.handle({"type": "decode", "mode": mode})
+    assert sent == [{"type": "decode", "mode": mode, "state": "error",
+                     "message": "The decoder broke. Check the radio service's logs."}]
+    assert session._decode is None and session._decoder is None
 
 
 class _Says:

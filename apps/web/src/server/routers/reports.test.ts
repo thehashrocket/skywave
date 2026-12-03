@@ -159,7 +159,7 @@ const valid = {
 };
 
 describe("reports.submit", () => {
-  beforeEach(() => vi.useFakeTimers({ now: Date.UTC(2026, 10, 18, 12) })); // pregate-literal: PICK_CONTEXT_VERSION=10 the month (November), not the version
+  beforeEach(() => vi.useFakeTimers({ now: Date.UTC(2026, 10, 18, 12) })); // pregate-literal: PICK_CONTEXT_VERSION=12 the hour (noon) and the month (10, November), not the version
   afterEach(() => vi.useRealTimers());
 
   // Value: protects=a report is stored as one receiver (lowercase host) with a blank comment as none, and nothing beyond the fields asked for plus the server's own transmitter lookup (#72: here EiBi gives no site); fails_when=the host isn't normalised, a blank comment is stored, or extra fields slip in; why_new=reception reports; seam=in-memory db; no_claim=Postgres behaviour
@@ -253,7 +253,7 @@ describe("reports.submit", () => {
 
 describe("reports.submit checks what it's told", () => {
   // Noon UTC.
-  beforeEach(() => vi.useFakeTimers({ now: Date.UTC(2026, 10, 18, 12) })); // pregate-literal: PICK_CONTEXT_VERSION=10 the month (November), not the version
+  beforeEach(() => vi.useFakeTimers({ now: Date.UTC(2026, 10, 18, 12) })); // pregate-literal: PICK_CONTEXT_VERSION=12 the hour (noon) and the month (10, November), not the version
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
@@ -305,7 +305,7 @@ describe("reports.submit checks what it's told", () => {
   });
 
   describe("a beacon report", () => {
-    const NOON = Date.UTC(2026, 10, 18, 12); // pregate-literal: PICK_CONTEXT_VERSION=10 the month (November), not the version
+    const NOON = Date.UTC(2026, 10, 18, 12); // pregate-literal: PICK_CONTEXT_VERSION=12 the hour (noon) and the month (10, November), not the version
     // 11:57:00 opened the last cycle: 4U1UN on 14.100 until 11:57:10, then VE8AT.
     const SLOT = NOON - 180_000;
     const beacon = {
@@ -458,7 +458,7 @@ describe("reports.submit checks what it's told", () => {
 });
 
 describe("reports.submit with Pick best's context (#61)", () => {
-  const NOON = Date.UTC(2026, 10, 18, 12); // pregate-literal: PICK_CONTEXT_VERSION=10 the month (November), not the version
+  const NOON = Date.UTC(2026, 10, 18, 12); // pregate-literal: PICK_CONTEXT_VERSION=12 the hour (noon) and the month (10, November), not the version
   beforeEach(() => vi.useFakeTimers({ now: NOON }));
   afterEach(() => {
     vi.useRealTimers();
@@ -506,8 +506,8 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=a pick started from station search's Pick best button, a GhostNet row's Listen, a row of the on-now list (browse), or a signal station's Listen is stored with its own source, so #61 can tell those runs apart; fails_when="search", "ghostnet", "browse" or "signal" is missing from the sources the server takes (the answer loses its context) or is stored as another source; why_new=station search design 6bA, GhostNet owner D3/D11, then #109/#110 eng D9, then #99/#100; seam=in-memory db; no_claim=Postgres
-  it.each(["search", "ghostnet", "browse", "signal"] as const)("stores context from a %s pick", async (pickSource) => {
+  // Value: protects=a pick started from station search's Pick best button, a GhostNet row's Listen, a row of the on-now list (browse), a signal station's Listen, or a NAVTEX frequency button (#216) is stored with its own source, so #61 can tell those runs apart; fails_when="search", "ghostnet", "browse", "signal" or "navtex" is missing from the sources the server takes (the answer loses its context) or is stored as another source; why_new=station search design 6bA, GhostNet owner D3/D11, then #109/#110 eng D9, then #99/#100, then #216; seam=in-memory db; no_claim=Postgres
+  it.each(["search", "ghostnet", "browse", "signal", "navtex"] as const)("stores context from a %s pick", async (pickSource) => {
     const { data, warn } = await submit({ ...valid, pick: { ...pick, pickSource } });
     expect(data).toMatchObject({ ...stored, pickSource });
     expect(warn).not.toHaveBeenCalled();
@@ -555,7 +555,7 @@ describe("reports.submit with Pick best's context (#61)", () => {
     [
       "a rank past the head for a receiver the head names",
       {
-        rankPos: 12,
+        rankPos: 12, // pregate-literal: PICK_CONTEXT_VERSION=12 a rank position, not the version
         candidates: ["kiwi.example.org:8073", ...Array.from({ length: 9 }, (_, i) => `r${i}.example:8073`)],
       },
     ],
@@ -576,8 +576,8 @@ describe("reports.submit with Pick best's context (#61)", () => {
   // Value: protects=a receiver Pick best reached past the stored top 10 keeps its rank (owner answer: store rank, top 10 anyway); fails_when=such context is dropped or rankPos is capped; why_new=rank past 10 rule; seam=none; no_claim=none beyond protects
   it("keeps a rank past the stored top 10 when the list was that long", async () => { // pregate-literal: PICK_CONTEXT_VERSION=10 the stored top ten, not the version
     const candidates = Array.from({ length: 10 }, (_, i) => `r${i}.example:8073`); // pregate-literal: PICK_CONTEXT_VERSION=10 ten candidates, not the version
-    const { data, warn } = await submit({ ...valid, pick: { ...pick, rankPos: 12, candidates } });
-    expect(data).toMatchObject({ rankPos: 12, candidates });
+    const { data, warn } = await submit({ ...valid, pick: { ...pick, rankPos: 12, candidates } }); // pregate-literal: PICK_CONTEXT_VERSION=12 a rank past the stored top ten, not the version
+    expect(data).toMatchObject({ rankPos: 12, candidates }); // pregate-literal: PICK_CONTEXT_VERSION=12 a rank past the stored top ten, not the version
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -598,9 +598,9 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=a tab opened before the round 2, clock, round 3, scheduled clock, station search, GhostNet, on-now browse, signal stations, held-last or station pages deploy still sends version 2 to 11; its context is kept and stored as sent, so the replay can tell it from version 12; fails_when=the server accepts only the current version (old tabs lose context) or rewrites the version it stores; why_new=round 2 raised PICK_CONTEXT_VERSION to 3, the monotonic clock to 4, round 3 to 5, the scheduled clock to 6, station search's "search" source to 7, GhostNet's "ghostnet" source to 8, on-now browse's "browse" source to 9, signal stations' "signal" source to 10, held-last ordering (#155) to 11, station pages' "station" source (#129) to 12; seam=in-memory db; no_claim=Postgres
-  it.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])("keeps context from a tab on earlier version %i, storing that version", async (version) => { // pregate-literal: PICK_CONTEXT_VERSION=11 an earlier version on purpose
-    expect(PICK_CONTEXT_VERSION).toBe(12);
+  // Value: protects=a tab opened before the round 2, clock, round 3, scheduled clock, station search, GhostNet, on-now browse, signal stations, held-last, station pages or NAVTEX deploy still sends version 2 to 12; its context is kept and stored as sent, so the replay can tell it from version 13; fails_when=the server accepts only the current version (old tabs lose context) or rewrites the version it stores; why_new=round 2 raised PICK_CONTEXT_VERSION to 3, the monotonic clock to 4, round 3 to 5, the scheduled clock to 6, station search's "search" source to 7, GhostNet's "ghostnet" source to 8, on-now browse's "browse" source to 9, signal stations' "signal" source to 10, held-last ordering (#155) to 11, station pages' "station" source (#129) to 12, NAVTEX's "navtex" source (#216) to 13; seam=in-memory db; no_claim=Postgres
+  it.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])("keeps context from a tab on earlier version %i, storing that version", async (version) => { // pregate-literal: PICK_CONTEXT_VERSION=12 an earlier version on purpose
+    expect(PICK_CONTEXT_VERSION).toBe(13);
     const { data, warn } = await submit({ ...valid, pick: { ...pick, version } });
     expect(data).toMatchObject({ ...stored, pickVersion: version });
     expect(warn).not.toHaveBeenCalled();
@@ -679,7 +679,7 @@ describe("reports.submit with Pick best's context (#61)", () => {
 });
 
 describe("transmitter sites on an EiBi answer (#72)", () => {
-  const NOW = Date.UTC(2026, 10, 18, 12); // pregate-literal: PICK_CONTEXT_VERSION=10 the month (November), not the version
+  const NOW = Date.UTC(2026, 10, 18, 12); // pregate-literal: PICK_CONTEXT_VERSION=12 the hour (noon) and the month (10, November), not the version
   const sites: SiteTable = new Map([
     ["KOR-k", { country: "KOR", coords: [[37.5, 127]] }],
     ["KOR-h", { country: "KOR", coords: [[35.1, 129]] }],
@@ -787,7 +787,7 @@ describe("transmitter sites on an EiBi answer (#72)", () => {
 });
 
 describe("a signal-station report (#101)", () => {
-  const NOON = Date.UTC(2026, 10, 18, 12); // pregate-literal: PICK_CONTEXT_VERSION=10 the month (November), not the version
+  const NOON = Date.UTC(2026, 10, 18, 12); // pregate-literal: PICK_CONTEXT_VERSION=12 the hour (noon) and the month (10, November), not the version
   beforeEach(() => {
     vi.useFakeTimers({ now: NOON });
     cache.broadcasts = [];
@@ -996,7 +996,7 @@ describe("a signal-station report (#101)", () => {
 });
 
 describe("a shared-frequency report (#150)", () => {
-  const NOON = Date.UTC(2026, 10, 18, 12);
+  const NOON = Date.UTC(2026, 10, 18, 12); // pregate-literal: PICK_CONTEXT_VERSION=12 the hour (noon), not the version
   beforeEach(() => {
     vi.useFakeTimers({ now: NOON });
     cache.priyom = null;

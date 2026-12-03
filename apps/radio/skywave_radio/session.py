@@ -61,7 +61,10 @@ Service -> browser:
                (the decoder's state: on each decode request, and when it finds,
                moves or loses its tone pair. "locked" means text is coming
                out; markHz is set once a pair is found. "error": the request
-               was refused or the decoder failed and is off; the audio plays on)
+               was refused or the decoder failed and is off; the audio plays on.
+               Its "mode" names the decoder that failed, or null when the
+               request named none this service runs, so a browser that has
+               switched mode since can ignore it)
     JSON text: {"type": "decoded", "mode": "rtty|navtex", "text": "...", "atMs": 1764000000000}
                (decoded text, batched about every DECODED_INTERVAL_S; atMs is
                wall-clock ms when the batch went out)
@@ -596,6 +599,8 @@ class ListenSession:
         self._decode_sent: dict[str, Any] | None = None
         # Why the decoder couldn't be built, until the next decode reply says so.
         self._decode_error: str | None = None
+        # The mode of the decoder _decode_error is about, for the reply's tag (#216).
+        self._decode_error_mode: str | None = None
 
     @property
     def lookup_owner(self) -> Hashable:
@@ -668,9 +673,14 @@ class ListenSession:
             elif kind == "view":
                 await self._view_reply("error", message="The waterfall broke. Check the radio service's logs.")
             elif kind == "decode":
+                # Tagged with the decoder that failed, so a browser that has
+                # since switched mode can tell it isn't the new one's (#216).
+                failed = self._decode[0] if self._decode is not None else None
                 self._decode = None
                 self._decoder = None
-                await self._decode_reply("error", message="The decoder broke. Check the radio service's logs.")
+                await self._decode_reply(
+                    "error", mode=failed, message="The decoder broke. Check the radio service's logs."
+                )
             elif self._pump is None or self._pump.done():
                 await self._status("error", message="Something broke in the radio service. Try again.")
             elif kind == "tune" and self._pump_owns_receiver():
@@ -1315,7 +1325,13 @@ class ListenSession:
         ):
             # Answered as a decode error, never a status one: the audio is fine.
             self._decode_off()
-            await self._decode_reply("error", message="That isn't a decoder this service can run.")
+            # A mode it runs is named (the request was refused for its other
+            # fields); one it doesn't run never is.
+            await self._decode_reply(
+                "error",
+                mode=mode if mode in DECODE_MODES else None,
+                message="That isn't a decoder this service can run.",
+            )
             return
         self._decode = (mode, None if mark is None else float(mark), reverse)
         self._start_decoder()
@@ -1359,6 +1375,7 @@ class ListenSession:
             log.exception("building the %s decoder failed; turning it off", self._decode[0])
             self._decode = None
             self._decode_error = "The decoder couldn't start and was turned off. The audio plays on."
+            self._decode_error_mode = mode
 
     def _decode_state(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"type": "decode", "mode": None, "state": "off"}
@@ -1379,8 +1396,9 @@ class ListenSession:
     async def _decode_reply(self, state: str | None = None, **extra: Any) -> None:
         payload = self._decode_state()
         error, self._decode_error = self._decode_error, None
+        error_mode, self._decode_error_mode = self._decode_error_mode, None
         if state is None and error is not None:
-            state, extra = "error", {**extra, "message": error}
+            state, extra = "error", {**extra, "mode": error_mode, "message": error}
         if state is not None:
             payload["state"] = state
         payload.update({k: v for k, v in extra.items() if v is not None})
@@ -1394,10 +1412,13 @@ class ListenSession:
             text = decoder.process(samples)
         except Exception:
             # A decoder bug must never end the audio: turn it off and say so.
-            log.exception("the %s decoder failed; turning it off", self._decode[0])
+            failed = self._decode[0]
+            log.exception("the %s decoder failed; turning it off", failed)
             self._decode = None
             self._decoder = None
-            await self._decode_reply("error", message="The decoder broke and was turned off. The audio plays on.")
+            await self._decode_reply(
+                "error", mode=failed, message="The decoder broke and was turned off. The audio plays on."
+            )
             return
         self._add_decoded(self._decode[0], text)
         state = self._decode_state()

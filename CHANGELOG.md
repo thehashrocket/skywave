@@ -2,6 +2,19 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.67.0.0] - 2026-12-02 ([#216](https://github.com/thehashrocket/skywave/issues/216))
+
+### Added
+- **You can now read NAVTEX, the maritime safety and weather text broadcasts, in the decode panel.** The panel's choice is now Off, RTTY or NAVTEX. With NAVTEX on, three buttons tune 518 kHz (international, in English), 490 kHz (national languages) and 4209.5 kHz (HF). Each tunes USB 1.7 kHz below the listed frequency, so the two tones land mid-passband where the decoder finds them. With nothing playing, a button runs Pick best for that frequency; while you're listening, it retunes the receiver you already have. Moving to another channel empties the panel, so two stations' bulletins don't run together.
+- **Each NAVTEX message starts with a header you can read,** such as "Station K · Weather forecast · No. 01", above the text as it was decoded. `*` marks a character neither copy of which came through, and `[…]` marks text lost to a fade or trimmed from the top of a long message, which keeps its header.
+- **You can hide the kinds of message you don't want.** Navigational warnings, weather warnings, weather forecasts, search and rescue, ice reports and everything else can each be hidden. The panel says how many messages it hid, and your browser remembers the choice. A message whose type couldn't be read is always shown.
+- **"Did you hear it?" knows a NAVTEX pick.** An answer after a NAVTEX button's Pick best is saved with the pick source `navtex`.
+
+### Changed
+- **NAVTEX is offered only where the radio service runs it.** Against an older service, the choice shows RTTY only.
+- **Listen on a GhostNet RTTY net switches the decoder from NAVTEX to RTTY,** as it turns RTTY on when decoding is off.
+- **A decoder error from the radio service now names the mode that failed,** so the page ignores a late error from the decoder it just switched away from instead of turning the new one off.
+
 ## [0.66.0.0] - 2026-12-02 ([#215](https://github.com/thehashrocket/skywave/issues/215))
 
 ### Added

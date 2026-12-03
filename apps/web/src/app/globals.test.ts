@@ -359,9 +359,9 @@ describe("globals.css", () => {
     }
   });
 
-  // Value: protects=the Decode RTTY title and decoded text stay >= 4.5:1 on the page's --enamel ground (#178); fails_when=.decode-title or .decode-text goes back to --ink (dark ink meant for the dial glass, ~1.1:1 here) or a token is retuned below AA; why_new=no test read the decode panel's colours; seam=none; no_claim=computed from :root hex values on the body's --enamel only; source text, not rendering
+  // Value: protects=the decode panel's title and decoded text, and NAVTEX's header lines (#216), stay >= 4.5:1 on the page's --enamel ground (#178); fails_when=.decode-title, .decode-text, .navtex-header or .navtex-raw goes back to --ink (dark ink meant for the dial glass, ~1.1:1 here) or a token is retuned below AA; why_new=no test read the decode panel's colours; seam=none; no_claim=computed from :root hex values on the body's --enamel only; source text, not rendering
   it("keeps the decode panel's title and text at WCAG AA contrast on the page", () => {
-    for (const selector of [".decode-title", ".decode-text"]) {
+    for (const selector of [".decode-title", ".decode-text", ".navtex-header", ".navtex-raw"]) {
       const color = /(?:^|[\s;])color:\s*var\((--[\w-]+)\)/.exec(ruleBody(selector))?.[1];
       expect(color, `${selector} color`).toBeDefined();
       expect(contrast(token(color!), token("--enamel")), `${selector} ${color} on --enamel`).toBeGreaterThanOrEqual(4.5);

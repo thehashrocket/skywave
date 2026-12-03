@@ -62,6 +62,7 @@ import type { PickSource } from "@/lib/pick-context";
 import { usePickBest, WATCH_MS } from "@/lib/use-pick-best";
 import { LIST_FAILED_TEXT, listFailed, useReceiverList } from "@/lib/use-receiver-list";
 import { noiseKey, rankByNoise } from "@/lib/noise-rank";
+import type { NavtexChannel } from "@/lib/navtex";
 import { useNoise } from "@/lib/use-noise";
 import { useHeld } from "@/lib/use-held";
 import { useBetterReceiver } from "@/lib/use-better-receiver";
@@ -318,9 +319,16 @@ const STATE_TEXT = {
  */
 const AUTO_SCAN_MS = 10_000;
 
+/** The Decode choice under the mode buttons (#216): one decoder at a time, or none. */
+const DECODE_CHOICES = [
+  [null, "Off"],
+  ["rtty", "RTTY"],
+  ["navtex", "NAVTEX"],
+] as const;
+
 export default function ListenPage() {
   const radio = useRadio();
-  const { decodeState, setDecode } = radio;
+  const { decodeState, setDecode, clearDecoded, clearDecodedOn } = radio;
   const { status, meter, tune, refusal } = radio;
   const sun = useSolarClock();
   // The receiver the page is tuned to (or last was): where dial retunes go.
@@ -354,6 +362,12 @@ export default function ListenPage() {
   if (decodeSeenNext !== decodeSeenIn) setDecodeSeenIn(decodeSeenNext);
   // Nor while it holds focus: a letter key (A, C) can change the mode with focus on it (#179, owner D4).
   const [decodeFocused, setDecodeFocused] = useState(false);
+  // The decoder the Decode choice shows as on: none after an error, so it can be chosen again.
+  const decodeOn = decodeState === null || decodeState.state === "error" ? null : decodeState.mode;
+  // NAVTEX is offered where the service runs it, or before one has said; and while it's on or the
+  // choice holds focus, so it never vanishes from under the listener (#179, #216).
+  const navtexOffered =
+    decodeOn === "navtex" || decodeFocused || radio.decodeModes === null || radio.decodeModes.includes("navtex");
   // Not until the saved tuning is restored: saving first would overwrite it with the default.
   const [tuningRestored, setTuningRestored] = useState(false);
   const [volume, setVolume] = useState(0.8);
@@ -878,7 +892,7 @@ export default function ListenPage() {
       // whatever plays moves to the new frequency instead. A GhostNet Listen
       // that starts nothing leaves no earlier pick's context on that receiver,
       // so a #61 answer isn't credited to a run for another frequency (review D2).
-      if (!started && (source === "ghostnet" || source === "signal")) forgetPick();
+      if (!started && (source === "ghostnet" || source === "signal" || source === "navtex")) forgetPick();
       if (!started) sendRetune({ freqKhz: khz, mode: m });
       return started;
     },
@@ -939,8 +953,10 @@ export default function ListenPage() {
     (o: Occurrence) => {
       const { dialKhz, mode: m } = o.slot;
       if (dialKhz === null || m === null) return;
-      // The RTTY slot is text: turn the decoder on with it (#92).
-      if (o.slot.kind === "rtty" && (!decodeState || decodeState.state === "error")) setDecode({ mode: "rtty" });
+      // The RTTY slot is text: turn the decoder on with it (#92), switching
+      // from NAVTEX if that's on (#216), as listenToNavtex does the other way.
+      if (o.slot.kind === "rtty" && (!decodeState || decodeState.state === "error" || decodeState.mode !== "rtty"))
+        setDecode({ mode: "rtty" });
       if (ghostPick?.eventId === o.event.id && status.state === "listening") {
         // Following the picked net to its next slot: the receiver playing it
         // moves to the new dial; no Pick best, which could switch receivers and
@@ -963,6 +979,32 @@ export default function ListenPage() {
       });
     },
     [listenAt, ghostPick, status.state, sendRetune, decodeState, setDecode],
+  );
+  /**
+   * A NAVTEX frequency from the decode panel (#216): its dial in USB, with the
+   * NAVTEX decoder on. A receiver that's playing moves there, as a saved
+   * frequency does; with nothing playing, Pick best runs for it (owner, #216).
+   * Another channel starts with an empty panel, so stations' bulletins never
+   * run together (#216 outside review): a playing receiver's once it is
+   * listening there, after the old channel's last text, against the frequency
+   * it is on, not the dial (a click back before the move went out moves
+   * nothing); with nothing playing there's no late text, so at once, before
+   * Pick best's tries (one that fails mustn't keep the old text, #216 review).
+   */
+  const listenToNavtex = useCallback(
+    (ch: NavtexChannel) => {
+      const { dialKhz } = ch;
+      if (!decodeState || decodeState.state === "error" || decodeState.mode !== "navtex") setDecode({ mode: "navtex" });
+      const another = dialKhz !== (status.freqKhz ?? freqKhz);
+      if (status.state === "listening") {
+        if (another) clearDecodedOn(dialKhz);
+        changeFreq(dialKhz, "usb");
+        return;
+      }
+      if (another) clearDecoded();
+      listenAt(dialKhz, "usb", (list) => rankByNoise(rankReceivers(list, dialKhz), noiseRef.current, dialKhz), "navtex");
+    },
+    [decodeState, setDecode, clearDecoded, clearDecodedOn, freqKhz, status.state, status.freqKhz, changeFreq, listenAt],
   );
   /**
    * Listen on a Signal stations row (#100), or header Listen on a station a
@@ -1899,25 +1941,38 @@ export default function ListenPage() {
             />
             Letter keys change mode (A U L C)
           </label>
-          {/* RTTY is tuned in USB or LSB, so the switch shows there; and whenever a decoder is on or has
-              failed, so it can always be turned off after a mode change, staying until the next one once
-              it is. Its line is held either way. */}
+          {/* RTTY and NAVTEX are tuned in USB or LSB, so the choice shows there; and whenever a decoder
+              is on or has failed, so it can always be turned off after a mode change, staying until the
+              next one once it is. Its line is held either way. One decoder runs at a time, so it's one
+              choice (owner, #216); NAVTEX only where the service runs it, or before one has said. */}
           <div className="decode-slot">
             {(mode === "usb" || mode === "lsb" || decodeState !== null || decodeSeenIn === mode || decodeFocused) && (
-              <label className="letter-keys">
-                <input
-                  type="checkbox"
-                  checked={decodeState !== null && decodeState.state !== "error"}
-                  onChange={(e) => setDecode(e.target.checked ? { mode: "rtty" } : null)}
-                  onFocus={() => setDecodeFocused(true)}
-                  // Not when the window loses focus: the switch stays the active element, and focus
-                  // comes back to it on return (owner D5).
-                  onBlur={(e) => {
-                    if (document.activeElement !== e.currentTarget) setDecodeFocused(false);
-                  }}
-                />
-                Decode RTTY
-              </label>
+              <div
+                className="decode-choice"
+                role="radiogroup"
+                aria-label="Decode"
+                onFocus={() => setDecodeFocused(true)}
+                // Not when the window loses focus: the choice stays the active element, and focus
+                // comes back to it on return (owner D5). Nor when focus moves to another of its options.
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget) && document.activeElement !== e.target) {
+                    setDecodeFocused(false);
+                  }
+                }}
+              >
+                <span aria-hidden="true">Decode:</span>
+                {DECODE_CHOICES.filter(([m]) => m !== "navtex" || navtexOffered).map(([m, label]) => (
+                  <label key={m ?? "off"} className="letter-keys">
+                    <input
+                      type="radio"
+                      name="decode"
+                      checked={decodeOn === m}
+                      onChange={() => setDecode(m === null ? null : { mode: m })}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
             )}
           </div>
         </div>
@@ -2115,11 +2170,13 @@ export default function ListenPage() {
         <DecodePanel
           state={decodeState}
           text={radio.decoded}
-          canDecode={radio.canDecode}
+          canDecode={radio.decodeModes?.includes(decodeState.mode) === true}
           playing={status.state === "listening"}
-          onReverse={() => setDecode({ mode: "rtty", reverse: !decodeState.reverse })}
+          tunedKhz={freqKhz}
+          onReverse={() => setDecode({ mode: decodeState.mode, reverse: !decodeState.reverse })}
           onClear={radio.clearDecoded}
           onOff={() => setDecode(null)}
+          onTuneNavtex={listenToNavtex}
         />
       )}
 

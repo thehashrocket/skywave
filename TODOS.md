@@ -46,7 +46,7 @@
 
 **Why:** #144's "herding" cause: everyone on a popular frequency gets the same ranked list. Deferred by the owner (2026-11-27) until the data shows it still matters. `skywave_cap` (one Skywave listener per receiver) and trying held receivers last (v0.63) already cover most of it; what's left is the up-to-a-minute-old `/held` answer.
 
-**Context:** `apps/web/src/lib/use-pick-best.ts` (`start`, candidate order). Changing the order a run walks needs `PICK_CONTEXT_VERSION` 13 in `apps/web/src/lib/pick-context.ts` (12 is the station pages' `station` source, #129) and a note for #61's queries, which group versions 6 to 12 as one rule set.
+**Context:** `apps/web/src/lib/use-pick-best.ts` (`start`, candidate order). Changing the order a run walks needs `PICK_CONTEXT_VERSION` 14 in `apps/web/src/lib/pick-context.ts` (13 is NAVTEX's `navtex` source, #216) and a note for #61's queries, which group versions 6 to 13 as one rule set.
 
 **Effort:** S
 **Priority:** P3
@@ -229,6 +229,36 @@ F06 (#148, owner 2026-11-25): Priyom lists its slots as RTTY ("F06a 17532kHz RTT
 **Effort:** S
 **Priority:** P2
 **Depends on:** #91 merged, or the #93 recording session; for F06, #148 merged
+
+### NAVTEX: confirm which tone is mark on a live 518 kHz signal (#216 follow-up)
+
+**What:** Tune a NAVTEX frequency from the decode panel (518 kHz, dial 516.3 USB) on a Kiwi near a coast, during a station's slot, and see whether the decoder locks and prints clean text with Reverse off. If it only decodes with Reverse on, make reversed the default for NAVTEX (the `{ mode: "navtex" }` requests in `apps/web/src/app/page.tsx`, or the radio decoder's default for that mode).
+
+**Why:** Issue #216 asked to confirm which tone is mark and set `reverse` to match. That needs a live signal, so it couldn't be done in the PR. The decoder treats the higher tone as mark, and the 4-of-7 check fails on every character when that's wrong, so a wrong default shows as a panel that never prints text unless the listener finds Reverse.
+
+**Context:** Owner (#216): the dial sits 1.7 kHz below the listed frequency (`NAVTEX_DIAL_OFFSET_KHZ`, `apps/web/src/lib/navtex.ts`), so the tones are at about 1615 and 1785 Hz. USB keeps RF order, so the higher RF tone is the higher audio tone. Stations send every 4 hours in fixed slots, so check the slot times for a nearby station first.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** #216 deployed, with #215 live on the radio service
+
+### NAVTEX panel: text it keeps or empties in rare sequences (#216 follow-up)
+
+**What:** Close the panel-text edge cases the #216 reviews left, each with a test:
+1. A coded status error (an ending with a `code`) doesn't drop a channel clear already armed, nor does a "listening" at another frequency, so a later Listen on that dial empties the panel (`apps/web/src/lib/use-radio.ts`, the status handler's `clearAtRef` branch; the service sends coded endings from `apps/radio/skywave_radio/session.py` after the pump stops). Drop it on any `error`.
+2. A NAVTEX button while already on that dial in LSB, CW or AM switches to USB without a clear, so text decoded in the wrong mode stays (`listenToNavtex` in `apps/web/src/app/page.tsx` compares frequency only). Count a mode change as another channel.
+3. Tuning the dial by hand onto another NAVTEX channel's dial clears nothing, and that channel's button then reads "already there". Decide whether only the buttons clear.
+4. The service can send a few characters of the old channel after the "listening" status the panel clears on: during `_flush_decoded`'s sends the old decoder (attached until `_start_decoder`) keeps adding text to the new batch (`_tune`'s same-receiver path in `session.py`).
+5. A message that lost its NNNN, followed by a header too garbled to match, keeps absorbing later text in `splitMessages` (`apps/web/src/lib/navtex.ts`), and hiding its type hides that text too. Consider ending an open message at a long gap.
+6. Smaller ones noted in the #216 PR: an uncoded refusal for an earlier tune still in flight drops a later NAVTEX click's clear (reviewer confidence 5/10); a late old-channel flush during an in-flight receiver switch can land after an immediate clear (owner D12 kept the immediate clear); a quick click back to the first channel lets a little of the second's text in; arrowing through the Decode radios sends a decode request per step and empties the panel each time; hidden-type messages still count toward the 4000-character cap; `saveHiddenGroups`' catch has no test.
+
+**Why:** Owner D16 (2026-12-03) shipped #216 with these as notes: none touch audio, Kiwi channels or report data, and each needs an unusual sequence. They decide only which NAVTEX text the panel shows.
+
+**Context:** The clear logic is `clearDecodedOn`/`clearAskRef`/`clearAtRef`/`dropClear` in `use-radio.ts` and `listenToNavtex` in `page.tsx`; the trim is `trimToMessage` in `navtex.ts`. Each review round on this logic found new cases, so fix them together and review once.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** #216 deployed
 
 ### Signal stations with several transmitter sites (#148 follow-up)
 
@@ -624,6 +654,18 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Priority:** P2
 **Depends on:** The #129 deploy
 **Completed:** 2026-11-29. Production saved all 520 rows: one batch, `lastSeason` b26, `firstSeenAt` 2026-11-29 01:58:38.226 UTC, 4 s after the #129 production deploy went live (01:58:34) and during its first requests; no preview was built near then (last #129 preview 01:28). No `stations.seen: not recorded` warning in production logs since the deploy. A row's time is the only way to tell which deploy wrote it, since previews share the database and a row changes only when its season does. The next real test is the March 2027 season change (a27).
+
+### After the #216 deploy: count pick version 13 in #61 (#61)
+
+**What:** Once NAVTEX in the decode panel deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 13 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 13 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 13, with `navtex` (a Pick best started from a NAVTEX frequency in the decode panel with nothing playing, ranked by frequency) new in 13. The `apps/web/prisma/schema.prisma` comments already say "2 to 13" and list `navtex`.
+
+**Why:** Every Pick best answer from a current tab carries version 13 after the deploy, whatever button started it; a filter that stops at 12 drops them all, and without the cutoff they're labelled by the wrong rules.
+
+**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, not in the repo; the #216 session couldn't edit it (outside its worktree), so the IN list wasn't changed ahead of the deploy as 12's was.
+
+**Effort:** XS
+**Priority:** P1
+**Depends on:** The #216 deploy
 
 ### After the #129 deploy: count pick version 12 in #61 (#61)
 
