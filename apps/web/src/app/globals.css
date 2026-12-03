@@ -2504,6 +2504,97 @@ html:has(.tuning-bar:not([hidden])) {
   cursor: default;
 }
 
+/* The world map's station rows, in a card and in the on-air list (DD18, DD21). */
+.map-card-section,
+.map-site-heading {
+  margin: 0;
+  font-family: var(--font-instrument);
+  font-weight: 600;
+  font-size: 1.05rem;
+  color: var(--text-strong);
+}
+
+.map-card-list + .map-card-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+
+.map-site {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  padding-right: 28px;
+}
+
+.map-site-note,
+.map-row-meta,
+.map-row-drm {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.map-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.map-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0 10px;
+}
+
+.map-row-name,
+.map-row-meta {
+  grid-column: 1;
+}
+
+.map-row-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+.map-row[data-dial] .map-row-khz {
+  color: var(--lamp);
+}
+
+.map-tune,
+.map-row-drm {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.map-row-drm {
+  max-width: 9em;
+  text-align: right;
+}
+
+.map-tune {
+  min-height: 36px;
+  padding: 0 14px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--brass-bright);
+  background: transparent;
+  border: 1px solid var(--brass);
+  border-radius: var(--radius-knob);
+  cursor: pointer;
+}
+
+.map-tune:hover:not(:disabled) {
+  background: rgba(193, 154, 75, 0.12);
+}
+
+.map-tune:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .map-legend {
   display: flex;
   flex-wrap: wrap;
@@ -3151,6 +3242,7 @@ html:has(.tuning-bar:not([hidden])) {
     inset: -6px;
   }
   .map-listen,
+  .map-tune,
   .map-card-close,
   .map-frame .maplibregl-ctrl-group button {
     min-height: 44px;
