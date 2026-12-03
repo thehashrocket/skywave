@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { SiteAnalytics } from "@/components/SiteAnalytics";
 import { AnalyticsConsent } from "@/components/AnalyticsConsent";
 import { siteUrl } from "@/lib/site-url";
+import { THEME_SCRIPT } from "@/lib/theme";
 import { Providers } from "@/lib/trpc";
 import "./globals.css";
 
@@ -20,8 +21,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    // The head script sets data-theme before React hydrates, so the attribute differs from the server's HTML on purpose.
+    <html lang="en" suppressHydrationWarning>
       <head>
+        {/* First, so a saved Light or Dark applies before the first paint (#227). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link
