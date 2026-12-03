@@ -62,7 +62,7 @@ import type { PickSource } from "@/lib/pick-context";
 import { usePickBest, WATCH_MS } from "@/lib/use-pick-best";
 import { LIST_FAILED_TEXT, listFailed, useReceiverList } from "@/lib/use-receiver-list";
 import { noiseKey, rankByNoise } from "@/lib/noise-rank";
-import { channelAtDial, lastStationLetter, type NavtexChannel } from "@/lib/navtex";
+import { channelAtDial, lastShownMessage, type NavtexChannel, type NavtexGroup } from "@/lib/navtex";
 import { useNoise } from "@/lib/use-noise";
 import { useHeld } from "@/lib/use-held";
 import { useBetterReceiver } from "@/lib/use-better-receiver";
@@ -1436,13 +1436,18 @@ export default function ListenPage() {
     [radio.decodedOrigins, receivers],
   );
   // The NAVTEX stations the map draws while the NAVTEX decoder is on (#217): the
-  // frequency tuned, and the letter of the last message, its sender ringed as
-  // the decode panel names it. Primitives first, so the layer is a new object
-  // only when one changes.
+  // frequency tuned, and the letter of the last message the decode panel shows
+  // (#217 final review: not one its type filter hides), its sender ringed as the
+  // panel names it. Primitives first, so the layer is a new object only when one changes.
   const navtexOn = decodeOn === "navtex";
   const navtexKhz = navtexOn ? (channelAtDial(freqKhz)?.khz ?? null) : null;
-  const navtexHeard = useMemo(() => (navtexOn ? lastStationLetter(radio.decoded) : null), [navtexOn, radio.decoded]);
-  const heardFrom = headerOrigins.at(-1);
+  const [navtexHidden, setNavtexHidden] = useState<ReadonlySet<NavtexGroup>>(() => new Set());
+  const lastShown = useMemo(
+    () => (navtexOn ? lastShownMessage(radio.decoded, navtexHidden) : null),
+    [navtexOn, radio.decoded, navtexHidden],
+  );
+  const navtexHeard = lastShown?.station ?? null;
+  const heardFrom = lastShown ? headerOrigins[lastShown.index] : undefined;
   const heardKhz = heardFrom?.khz ?? null;
   const heardLat = heardFrom?.place?.lat;
   const heardLon = heardFrom?.place?.lon;
@@ -2226,6 +2231,7 @@ export default function ListenPage() {
           onClear={radio.clearDecoded}
           onOff={() => setDecode(null)}
           onTuneNavtex={listenToNavtex}
+          onHiddenChange={setNavtexHidden}
         />
       )}
 

@@ -4860,7 +4860,7 @@ describe("ListenPage", () => {
     expect(radio.setDecode).toHaveBeenLastCalledWith(null);
   });
 
-  // Value: protects=#217 the map gets a NAVTEX layer only while the NAVTEX decoder is on, carrying the NAVTEX frequency the dial is on (null off all three), the last decoded header's letter, and the frequency and receiver position that message came in with (review D6/D7), and the decode panel names each message's station from its own origin, even while the decoder shows an error; fails_when=the page passes the dial (516.3) rather than the channel (518), takes the first header's letter, names or rings a message for the dial or receiver now rather than where it came in, renames one when a list refresh drops its receiver (final review D9), drops names while the decoder errs, or keeps the layer with RTTY on; why_new=ship coverage audit: page.tsx's navtexLayer wiring had no test (MapPanel mocked without navtex); seam=MapPanel and useRadio mocked (decodedOrigins as use-radio gives it); no_claim=the map's drawing (model and adapter tests), where use-radio says text came from (use-radio tests)
+  // Value: protects=#217 the map gets a NAVTEX layer only while the NAVTEX decoder is on, carrying the NAVTEX frequency the dial is on (null off all three), the letter of the last message the type filter shows (final review D13), and the frequency and receiver position that message came in with (review D6/D7), and the decode panel names each message's station from its own origin, even while the decoder shows an error; fails_when=the page passes the dial (516.3) rather than the channel (518), takes the first header's letter, names or rings a message for the dial or receiver now rather than where it came in, renames one when a list refresh drops its receiver (final review D9), rings a message the filter hides, drops names while the decoder errs, or keeps the layer with RTTY on; why_new=ship coverage audit: page.tsx's navtexLayer wiring had no test (MapPanel mocked without navtex); seam=MapPanel and useRadio mocked (decodedOrigins as use-radio gives it); no_claim=the map's drawing (model and adapter tests), where use-radio says text came from (use-radio tests)
   it("hands the map and decode panel the NAVTEX layer while NAVTEX decodes", () => {
     const elsewhere = { host: "far.example", port: 8073 };
     receiverList.data = { receivers: [{ ...listed, lat: 51.5, lon: -0.1 }] };
@@ -4907,6 +4907,12 @@ describe("ListenPage", () => {
     expect(JSON.parse(layer()!)).toEqual({ khz: 518, heard: "K", heardKhz: 518 });
     expect(headers().at(-1)).toMatch(/^Station K \([^;]+; [^;]+; [^;]+ \+\d+ more\) · Weather forecast · No. 04$/);
     expect(headers().at(-2)).toBe("Station K (Niton, UK) · Weather forecast · No. 03");
+    // Forecasts hidden: the map rings the last message the panel shows, from where it came in (final review D13).
+    act(() => fireEvent.click(screen.getByRole("checkbox", { name: "Weather forecasts" })));
+    expect(headers()).toEqual(["Station O · Navigational warning · No. 01"]);
+    expect(JSON.parse(layer()!)).toEqual({ khz: 518, heard: "O", heardKhz: null });
+    act(() => fireEvent.click(screen.getByRole("checkbox", { name: "Weather forecasts" })));
+    expect(JSON.parse(layer()!)).toEqual({ khz: 518, heard: "K", heardKhz: 518 });
   });
 
   // Value: protects=the panel offers only the modes the service lists; fails_when=navtex is offered to a service that refuses it, or hidden before any service has said (nothing playing), while it's the decoder on, or from under keyboard focus when the first status says the service lacks it; why_new=one mode before (#216); seam=use-radio status (decodeModes) mocked; no_claim=decode quality

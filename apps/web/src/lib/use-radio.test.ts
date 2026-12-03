@@ -1741,6 +1741,30 @@ describe("useRadio", () => {
       expect(result.current.decodedOrigins).toEqual([]);
     });
 
+    // Value: protects=#217 final review D13: a hand retune that lands mid-line can't join the old frequency's half header to the new one's text, while a dial nudged on one NAVTEX frequency (review D2) or a repeated status keeps a split header whole; fails_when=the old "ZCZC K" and the new "E02" form a header named for a station that never sent it, or a nudge splits a real header with a gap mark; why_new=Codex final review (owner chose the fix, D13); seam=FakeSocket; no_claim=the gap mark's look (DecodePanel tests)
+    it("never joins two frequencies' text into one NAVTEX header", async () => {
+      const { result } = renderHook(() => useRadio());
+      await act(() => result.current.tune(tuning));
+      const ws = FakeSocket.instances[0]!;
+      const modes = { ...on, decodeModes: ["rtty", "navtex"] };
+      act(() => ws.status("listening", { ...modes, freqKhz: 516.3 }));
+      act(() => result.current.setDecode({ mode: "navtex" }));
+      const say = (t: string) => act(() => text(ws, { type: "decoded", mode: "navtex", text: t, atMs: 1 }));
+      const here = (freqKhz: number) => ({ host: on.host, port: on.port, freqKhz });
+      // A nudge and a repeated status on 518: the split header is whole.
+      say("ZCZC K");
+      act(() => ws.status("listening", { ...modes, freqKhz: 516.31 }));
+      act(() => ws.status("listening", { ...modes, freqKhz: 516.31 }));
+      say("A01\nFAIR\nNNNN\nZCZC O");
+      expect(result.current.decoded).toBe("ZCZC KA01\nFAIR\nNNNN\nZCZC O");
+      expect(result.current.decodedOrigins).toEqual([here(516.31)]);
+      // A retune to 490 while "ZCZC O" is unfinished: the new text starts a new line.
+      act(() => ws.status("listening", { ...modes, freqKhz: 488.3 }));
+      say("E02\nRAIN\n");
+      expect(result.current.decoded).toBe("ZCZC KA01\nFAIR\nNNNN\nZCZC O[…]\nE02\nRAIN\n");
+      expect(result.current.decodedOrigins).toEqual([here(516.31)]);
+    });
+
     // Value: protects=a NAVTEX channel change empties the text once the service is listening on the new frequency, after the old decoder's flushed text, and only for a tune that went there; fails_when=the clear runs at once, never runs, survives a later tune elsewhere, a refusal, a closed socket or a decoder change and wipes a later visit, or is lost to a receiver switch's connecting; why_new=#216 final reviews (five readers); seam=FakeSocket; no_claim=the service's flush order (test_server.py) or the page's click handling (page.test.tsx)
     it("empties the text for a new channel once a tune there has landed", async () => {
       const { result } = renderHook(() => useRadio());

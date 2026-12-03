@@ -92,6 +92,7 @@ export function DecodePanel({
   onClear,
   onOff,
   onTuneNavtex,
+  onHiddenChange,
 }: {
   state: DecodeState;
   text: string;
@@ -110,6 +111,8 @@ export function DecodePanel({
   onClear: () => void;
   onOff: () => void;
   onTuneNavtex: (channel: NavtexChannel) => void;
+  /** Told the types the filter hides, on mount and on each change, so the map rings the message the panel ends on (#217 final review). */
+  onHiddenChange?: (hidden: ReadonlySet<NavtexGroup>) => void;
 }) {
   const logRef = useRef<HTMLPreElement>(null);
   const followRef = useRef(true);
@@ -117,6 +120,7 @@ export function DecodePanel({
   const { name } = LABELS[state.mode];
   // The panel only mounts after a listener action, never in the server render.
   const [hidden, setHidden] = useState<ReadonlySet<NavtexGroup>>(loadHiddenGroups);
+  useEffect(() => onHiddenChange?.(hidden), [hidden, onHiddenChange]);
   // Messages the filter keeps (a type it couldn't read always stays), and how many it hid.
   // Each names the station its letter is on the frequency it came in on, nearest
   // the receiver that heard it (#217); one that came in off the three frequencies, none.

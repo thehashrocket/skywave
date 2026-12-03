@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadIdent } from "./listener-ident";
-import { appendTagged, type TaggedText } from "./navtex";
+import { appendTagged, channelAtDial, type TaggedText } from "./navtex";
 import { inTuneRange, isMode, type Mode } from "./radio-types";
 import type { WideView } from "./wide-view";
 
@@ -172,6 +172,17 @@ export const DECODED_MAX_CHARS = 4000;
 export type DecodedOrigin = { host: string; port: number; freqKhz: number };
 
 const NO_DECODED: TaggedText<DecodedOrigin> = { text: "", tags: [] };
+
+/**
+ * Two origins are one place when the receiver and the NAVTEX frequency match
+ * (or both are unknown): a repeated status, or a dial nudged for better copy
+ * (#217 review D2), is no retune, so a header split across them stays whole.
+ */
+function sameOrigin(a: DecodedOrigin | null, b: DecodedOrigin | null): boolean {
+  if (a === null || b === null) return a === b;
+  const channel = (o: DecodedOrigin) => channelAtDial(o.freqKhz)?.khz ?? o.freqKhz;
+  return a.host === b.host && a.port === b.port && channel(a) === channel(b);
+}
 
 type SpectrumListener = (row: Float32Array, sampleRate: number) => void;
 
@@ -647,7 +658,7 @@ export function useRadio() {
         const origin = onAirRef.current;
         setDecodedLog((old) =>
           mode === "navtex"
-            ? appendTagged(old, text, origin, DECODED_MAX_CHARS)
+            ? appendTagged(old, text, origin, DECODED_MAX_CHARS, sameOrigin)
             : { text: (old.text + text).slice(-DECODED_MAX_CHARS), tags: [] },
         );
       } else if (msg.type === "meter") {

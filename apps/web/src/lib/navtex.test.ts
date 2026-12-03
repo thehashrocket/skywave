@@ -7,7 +7,7 @@ import {
   channelAtDial,
   groupOf,
   headerLine,
-  lastStationLetter,
+  lastShownMessage,
   loadHiddenGroups,
   parseHeader,
   splitMessages,
@@ -45,7 +45,7 @@ describe("navtex", () => {
     expect(parseHeader("text ZCZC KE01")).toBeNull();
   });
 
-  // Value: protects=#217 the header names the station when one is known and reads as before when not, the dial maps to its NAVTEX frequency even nudged for better copy, and the map gets the last message's letter; fails_when=4209.5's dial (4207.8, a float sum) misses its channel, a dial nudged 10 Hz loses the names (review D2), a dial half a kHz or more off counts as NAVTEX, the note changes the line without a station, or an earlier header is taken for the last; why_new=station lookup (#217); seam=none; no_claim=which station a letter is (navtex-stations tests)
+  // Value: protects=#217 the header names the station when one is known and reads as before when not, the dial maps to its NAVTEX frequency even nudged for better copy, and the map gets the letter of the last message the type filter shows; fails_when=4209.5's dial (4207.8, a float sum) misses its channel, a dial nudged 10 Hz loses the names (review D2), a dial half a kHz or more off counts as NAVTEX, the note changes the line without a station, an earlier header is taken for the last, or a message the filter hides is taken (final review D13) or its place miscounted; why_new=station lookup (#217); seam=none; no_claim=which station a letter is (navtex-stations tests)
   it("finds the channel, names the station, and reads the last letter", () => {
     expect([516.3, 488.3, 4207.8].map((k) => channelAtDial(k)?.khz)).toEqual([518, 490, 4209.5]);
     expect([516.31, 516.2, 516.79, 487.9, 4208.1].map((k) => channelAtDial(k)?.khz)).toEqual([518, 518, 518, 490, 4209.5]);
@@ -54,28 +54,39 @@ describe("navtex", () => {
     const h = parseHeader("ZCZC KE01")!;
     expect(headerLine(h, "Niton, UK")).toBe("Station K (Niton, UK) · Weather forecast · No. 01");
     expect(headerLine(h, null)).toBe(headerLine(h));
-    expect(lastStationLetter("ZCZC KA01\nX\nNNNN\nZCZC OE02\nY")).toBe("O");
-    expect(lastStationLetter("ZCZC KA01\nNNNN\nZCZC *E02")).toBeNull();
-    expect(lastStationLetter("no header")).toBeNull();
+    const all = new Set<never>();
+    expect(lastShownMessage("ZCZC KA01\nX\nNNNN\nZCZC OE02\nY", all)).toEqual({ station: "O", index: 1 });
+    expect(lastShownMessage("ZCZC KA01\nNNNN\nZCZC *E02", all)).toEqual({ station: null, index: 1 });
+    expect(lastShownMessage("no header", all)).toBeNull();
+    // The last message the type filter shows, counted among all of them (final review D13).
+    const noForecasts = new Set(["wx-forecast"] as const);
+    expect(lastShownMessage("ZCZC KA01\nX\nNNNN\nZCZC OE02\nY", noForecasts)).toEqual({ station: "K", index: 0 });
+    expect(lastShownMessage("ZCZC KE01\nX\nNNNN\nZCZC OE02\nY", noForecasts)).toBeNull();
+    // A type it can't read is always shown, as in the panel.
+    expect(lastShownMessage("ZCZC KA01\nNNNN\nZCZC O*02\nY", noForecasts)).toEqual({ station: "O", index: 1 });
   });
 
-  // Value: protects=#217 review D6: each message header keeps the tag of the chunk that completed it, through the trim dropping messages from the front, a trim that re-sends a header ahead of a gap mark, and repeated bulletins with identical headers; fails_when=a trim shifts tags onto the wrong messages (Codex: two identical KE01 headers, the first dropped, the survivor takes the dropped one's tag), new headers take an old tag, or a header split across chunks is lost; why_new=per-message origin (review D6, replaces after-the-fact header matching); seam=none; no_claim=where the service was (use-radio tests)
+  // Value: protects=#217 review D6: each message header keeps the tag of the chunk that completed it, through the trim dropping messages from the front, a trim that re-sends a header ahead of a gap mark, and repeated bulletins with identical headers; text from two places never joins into one header (final review D13); fails_when=a trim shifts tags onto the wrong messages (Codex: two identical KE01 headers, the first dropped, the survivor takes the dropped one's tag), new headers take an old tag, a header split across one place's chunks is lost, two places' text forms a header, or a finished line gets a gap mark; why_new=per-message origin (review D6, replaces after-the-fact header matching); seam=none; no_claim=where the service was (use-radio tests)
   it("tags each header with the chunk that brought it", () => {
     const none: TaggedText<string> = { text: "", tags: [] };
     const msg = "ZCZC KE01\nA\nNNNN\n"; // 17 characters
     const a = appendTagged(none, msg, "518", 1000);
-    expect(a).toEqual({ text: msg, tags: ["518"] });
+    expect(a).toEqual({ text: msg, tags: ["518"], last: "518" });
     // The same bulletin again, from 490: identical header, its own tag.
     const b = appendTagged(a, msg, "490", 1000);
     expect(b.tags).toEqual(["518", "490"]);
     // The trim drops the first copy: the survivor is the 490 one.
-    expect(appendTagged(b, "", null, msg.length)).toEqual({ text: msg, tags: ["490"] });
+    expect(appendTagged(b, "", null, msg.length)).toEqual({ text: msg, tags: ["490"], last: "490" });
     // A trim and a third copy in one chunk: the first dropped, the rest in order.
     expect(appendTagged(b, msg, "4209.5", 2 * msg.length).tags).toEqual(["490", "4209.5"]);
-    // A header split across chunks is the one that completes it's.
+    // A header split across two chunks from one place is whole, with their tag.
     const half = appendTagged(none, "ZCZC K", "518", 1000);
     expect(half.tags).toEqual([]);
-    expect(appendTagged(half, "E01\nX", "490", 1000).tags).toEqual(["490"]);
+    expect(appendTagged(half, "E01\nX", "518", 1000).tags).toEqual(["518"]);
+    // From two places, the old line ends at a gap mark and no header forms (final review D13).
+    expect(appendTagged(half, "E01\nX", "490", 1000)).toEqual({ text: "ZCZC K[…]\nE01\nX", tags: [], last: "490" });
+    // A finished line needs no mark: a header can't span lines.
+    expect(appendTagged(appendTagged(none, "NNNN\n", "518", 1000), "ZCZC KE01", "490", 1000).text).toBe("NNNN\nZCZC KE01");
     // A message longer than the cap keeps its header (and tag) ahead of a gap mark.
     const long = appendTagged(none, `ZCZC KE01\n${"A".repeat(30)}`, "518", 20);
     expect(long.text.startsWith("ZCZC KE01[…]")).toBe(true);
