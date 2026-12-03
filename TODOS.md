@@ -666,6 +666,7 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Effort:** XS
 **Priority:** P1
 **Depends on:** The #216 deploy
+**Completed:** 2026-12-03. v13 live 2026-12-03 02:49:24 UTC per Vercel "Deployment has completed" for 6afc266; posted on #61; SQL IN list and cutoff updated.
 
 ### After the #129 deploy: count pick version 12 in #61 (#61)
 
