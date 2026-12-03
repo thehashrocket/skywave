@@ -260,6 +260,18 @@ F06 (#148, owner 2026-11-25): Priyom lists its slots as RTTY ("F06a 17532kHz RTT
 **Priority:** P3
 **Depends on:** #216 deployed
 
+### NAVTEX stations: re-export the GISIS list yearly (#217 follow-up)
+
+**What:** Once a year, export IMO GISIS's GMDSS Master Plan "7: NAVTEX service" page again (a free public account), regenerate `NAVTEX_STATIONS` in `apps/web/src/lib/navtex-stations.ts`, and bump `NAVTEX_SOURCE.read`. First read 2026-12-02.
+
+**Why:** The weekly freshness report (`apps/web/src/lib/signal-freshness.ts`) checks only the signal stations catalog's `checked` dates, not this table, so nothing flags it when it goes stale. Stations change letter, move to 4209.5 kHz or are suspended (Guam and Honolulu moved, Ferndale and Pass Lake were suspended in 2026).
+
+**Context:** The table is generated from the PDF the GISIS page prints: one row per site, positions from "Position of Antenna". The file's header lists what was left out (486 and 424 kHz stations, Surt with no position, Kuwait's mistyped Hamala) and the two spellings corrected; check those again on each export. Adding `read` to the freshness report is the alternative if a yearly reminder isn't enough.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** #217 deployed
+
 ### Signal stations with several transmitter sites (#148 follow-up)
 
 **What:** Give stations that transmit from several sites either a lower transmitter confidence or support for more than one site in the catalog (`Transmitter` in `apps/web/src/lib/signal-stations.ts`), so receiver ranking for Listen uses a site the slot could really come from.

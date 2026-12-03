@@ -4,9 +4,10 @@
  * whether the camera follows the receiver playing.
  */
 
-import { greatCirclePath } from "./great-circle";
+import { greatCirclePath, type LatLon } from "./great-circle";
 import { BEACONS, beaconOnBand, findBeacon, IBP_BANDS_KHZ } from "./ibp";
 import { covers, isFull, receiverKey, type Receiver } from "./kiwi-list";
+import { lettersOn, NAVTEX_STATIONS, onAirAnywhere, stationsFor, type NavtexStation } from "./navtex-stations";
 import { isNight, type SunPosition } from "./solar";
 
 export type Place = { host: string; port: number };
@@ -196,6 +197,47 @@ export function beaconFeatures(layer: BeaconLayer) {
                 ? b.call
                 : "",
         },
+      };
+    }),
+  };
+}
+
+/**
+ * The NAVTEX station layer (#217), while the NAVTEX decoder is on: `khz` the
+ * NAVTEX frequency tuned (null off all three), `heard` the letter of the last
+ * message decoded and `heardKhz` the frequency it came in on (null off all
+ * three), and `place` the playing receiver's, to tell which station of
+ * several with that letter it was.
+ */
+export type NavtexLayer = { khz: number | null; heard: string | null; heardKhz: number | null; place?: LatLon };
+
+/**
+ * The stations that may have sent the last message: the one nearest the
+ * receiver with its letter on the frequency it came in on, or with the
+ * receiver's place unknown all of them; none when nothing on the air matches.
+ */
+export function navtexSenders(layer: NavtexLayer, stations: readonly NavtexStation[] = NAVTEX_STATIONS) {
+  const { heard, heardKhz, place } = layer;
+  return heard !== null && heardKhz !== null ? stationsFor(heard, heardKhz, place, stations) : [];
+}
+
+/**
+ * Every NAVTEX station on the air on some frequency, as points. Those on the
+ * air on the frequency tuned are filled and labeled with their letters there
+ * ("E K" for Niton on 518); the rest are faint. The last message's possible
+ * senders (navtexSenders) are marked `heard`.
+ */
+export function navtexFeatures(layer: NavtexLayer, stations: readonly NavtexStation[] = NAVTEX_STATIONS) {
+  const { khz } = layer;
+  const sent = new Set(navtexSenders(layer, stations));
+  return {
+    type: "FeatureCollection" as const,
+    features: stations.filter(onAirAnywhere).map((s) => {
+      const letters = khz === null ? [] : lettersOn(s, khz);
+      return {
+        type: "Feature" as const,
+        geometry: { type: "Point" as const, coordinates: [s.lon, s.lat] },
+        properties: { onTuned: letters.length > 0, heard: sent.has(s), label: letters.join(" ") },
       };
     }),
   };

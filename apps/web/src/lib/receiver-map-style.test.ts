@@ -33,4 +33,15 @@ describe("buildStyle", () => {
     expect(order.indexOf("night")).toBeLessThan(order.indexOf("receiver-dots"));
     expect(JSON.stringify(layer("receiver-dots"))).toContain("#abcdef");
   });
+
+  // Value: protects=#217 NAVTEX stations draw over the receivers and under the beacons, in their own color, lettered only where a label is set; fails_when=the NAVTEX layers hide the beacons or sit under the receiver dots, take another layer's color, or label every station with an empty string; why_new=NAVTEX map layer (#217); seam=none; no_claim=MapLibre's behaviour
+  it("draws NAVTEX stations between the receivers and the beacons", () => {
+    expect(style.sources.navtex).toMatchObject({ type: "geojson" });
+    const order = style.layers.map((l) => l.id);
+    expect(order.indexOf("receiver-dots")).toBeLessThan(order.indexOf("navtex-dots"));
+    expect(order.indexOf("navtex-dots")).toBeLessThan(order.indexOf("navtex-labels"));
+    expect(order.indexOf("navtex-labels")).toBeLessThan(order.indexOf("beacon-dots"));
+    expect(JSON.stringify(layer("navtex-dots"))).toContain(FALLBACK_TOKENS.navtex);
+    expect(layer("navtex-labels")).toMatchObject({ filter: ["!=", ["get", "label"], ""] });
+  });
 });

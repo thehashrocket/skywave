@@ -3,13 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PASSBANDS } from "./radio-types";
 import {
   NAVTEX_CHANNELS,
+  assignHeaderChannels,
+  channelAtDial,
   groupOf,
   headerLine,
+  lastStationLetter,
   loadHiddenGroups,
   parseHeader,
   splitMessages,
   trimToMessage,
   typeName,
+  type HeaderChannels,
 } from "./navtex";
 
 afterEach(() => {
@@ -18,7 +22,7 @@ afterEach(() => {
 });
 
 describe("navtex", () => {
-  // Value: protects=a NAVTEX header becomes station, type in words and serial; fails_when=B2 codes map to the wrong type or a bad header crashes the panel; why_new=no header parsing before; seam=none; no_claim=station names (needs #217)
+  // Value: protects=a NAVTEX header becomes station, type in words and serial; fails_when=B2 codes map to the wrong type or a bad header crashes the panel; why_new=no header parsing before; seam=none; no_claim=which station a letter names (navtex-stations tests, #217)
   it("spells out a header", () => {
     expect(parseHeader("ZCZC KE01")).toEqual({ station: "K", type: "E", serial: "01" });
     expect(headerLine(parseHeader("ZCZC KE01")!)).toBe("Station K · Weather forecast · No. 01");
@@ -39,6 +43,36 @@ describe("navtex", () => {
     expect(parseHeader("ZCZC")).toBeNull();
     expect(parseHeader("Z*ZC KE01")).toBeNull();
     expect(parseHeader("text ZCZC KE01")).toBeNull();
+  });
+
+  // Value: protects=#217 the header names the station when one is known and reads as before when not, the dial maps to its NAVTEX frequency even nudged for better copy, and the map gets the last message's letter; fails_when=4209.5's dial (4207.8, a float sum) misses its channel, a dial nudged 10 Hz loses the names (review D2), a dial half a kHz or more off counts as NAVTEX, the note changes the line without a station, or an earlier header is taken for the last; why_new=station lookup (#217); seam=none; no_claim=which station a letter is (navtex-stations tests)
+  it("finds the channel, names the station, and reads the last letter", () => {
+    expect([516.3, 488.3, 4207.8].map((k) => channelAtDial(k)?.khz)).toEqual([518, 490, 4209.5]);
+    expect([516.31, 516.2, 516.79, 487.9, 4208.1].map((k) => channelAtDial(k)?.khz)).toEqual([518, 518, 518, 490, 4209.5]);
+    expect(channelAtDial(516.8)).toBeUndefined();
+    expect(channelAtDial(518)).toBeUndefined();
+    const h = parseHeader("ZCZC KE01")!;
+    expect(headerLine(h, "Niton, UK")).toBe("Station K (Niton, UK) · Weather forecast · No. 01");
+    expect(headerLine(h, null)).toBe(headerLine(h));
+    expect(lastStationLetter("ZCZC KA01\nX\nNNNN\nZCZC OE02\nY")).toBe("O");
+    expect(lastStationLetter("ZCZC KA01\nNNNN\nZCZC *E02")).toBeNull();
+    expect(lastStationLetter("no header")).toBeNull();
+  });
+
+  // Value: protects=#217 review D4: each message keeps the NAVTEX frequency it came in on after the dial moves, through the trim dropping messages from the front and a clear; fails_when=messages already in are reassigned the frequency tuned now, the trim shifts frequencies onto the wrong messages, or a cleared panel keeps old ones; why_new=per-message frequency (review D4); seam=none; no_claim=decoder lag right after a retune (a header that arrives then gets the new frequency)
+  it("keeps the frequency each message came in on", () => {
+    const none: HeaderChannels = { text: "", raws: [], khz: [] };
+    const a = assignHeaderChannels(none, "ZCZC KE01\nFAIR\nNNNN\n", 518);
+    expect(a.khz).toEqual([518]);
+    // Same text, dial moved: unchanged. More text on 490: the new message is 490's.
+    expect(assignHeaderChannels(a, a.text, 490).khz).toEqual([518]);
+    const b = assignHeaderChannels(a, `${a.text}ZCZC KE01\nRAIN\nNNNN\nZCZC TA02\n`, 490);
+    expect(b.khz).toEqual([518, 490, 490]);
+    // The trim drops the first message: the rest keep theirs; one more arrives off the three.
+    const c = assignHeaderChannels(b, "ZCZC KE01\nRAIN\nNNNN\nZCZC TA02\nWRECK\nNNNN\nZCZC KE03\n", null);
+    expect(c.khz).toEqual([490, 490, null]);
+    // Cleared, then new text: the frequency tuned then.
+    expect(assignHeaderChannels(assignHeaderChannels(c, "", 518), "ZCZC KE04\n", 4209.5).khz).toEqual([4209.5]);
   });
 
   // Value: protects=decoded text splits into messages at ZCZC and NNNN without losing a character; fails_when=text between messages is dropped, a message with a lost NNNN swallows the next one, or a message cut off at the end disappears; why_new=no message parsing before (#216); seam=none; no_claim=what the decoder emits (radio tests)

@@ -20,6 +20,7 @@
   --brass-ink: #6b5226; /* broadcast band labels on the dial glass */
   --ham-ink: #265a56; /* ham band labels on the dial glass: --ham is 3.65:1 at the glass's darker foot, this is 4.9:1 */
   --meter-mid: #6fb29e; /* the S-meter gradient's midpoint */
+  --sea-signal: #7fb8c9; /* NAVTEX stations on the map and its legend (#217): apart from the brass beacons and the lamp-yellow playing dot */
 
   /* Waterfall colormap, low to high: read by Waterfall.tsx (FALLBACK_STOPS keeps these values). */
   --wf-0: var(--enamel-deep);
@@ -47,6 +48,7 @@
   --map-playing: var(--lamp);
   --map-last: rgba(212, 230, 216, 0.45);
   --map-beacon: var(--brass); /* IBP beacons and the selected one's path */
+  --map-navtex: var(--sea-signal); /* NAVTEX stations (#217) */
   --map-height: 360px;
   /* The sticky tuning bar's height (#90): also the room scrolling leaves above focus while it shows. rem, so text zoom grows both. */
   --tuning-bar-h: 3.75rem;
@@ -2430,6 +2432,10 @@ html:has(.tuning-bar:not([hidden])) {
 
 .key-beacon {
   color: var(--map-beacon);
+}
+
+.key-navtex {
+  color: var(--map-navtex);
 }
 
 /* The schedule strips under the map (BeaconStrip, GhostNetStrip; #91 D10): folded like the

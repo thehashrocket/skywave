@@ -14,6 +14,8 @@ import {
   type NavtexGroup,
   type NavtexSegment,
 } from "@/lib/navtex";
+import type { LatLon } from "@/lib/great-circle";
+import { stationNote } from "@/lib/navtex-stations";
 import { formatKhz } from "@/lib/radio-types";
 
 const LABELS: Record<DecodeMode, { name: string; signal: string }> = {
@@ -51,14 +53,20 @@ function withGaps(text: string): ReactNode {
   );
 }
 
-/** NAVTEX text as shown: each message's header spelled out over its raw ZCZC line, gaps marked. */
-function navtexText(segments: readonly NavtexSegment[]): ReactNode {
+/** A segment as shown: a message carries the station its letter names (#217), or null. */
+type ShownSegment = Extract<NavtexSegment, { kind: "text" }> | (Extract<NavtexSegment, { kind: "message" }> & { note: string | null });
+
+/**
+ * NAVTEX text as shown: each message's header spelled out over its raw ZCZC
+ * line, with the station its letter names (#217) when known, gaps marked.
+ */
+function navtexText(segments: readonly ShownSegment[]): ReactNode {
   return segments.map((s, i) =>
     s.kind === "text" ? (
       <Fragment key={i}>{withGaps(s.text)}</Fragment>
     ) : (
       <Fragment key={i}>
-        <span className="navtex-header">{headerLine(s.header)}</span>
+        <span className="navtex-header">{headerLine(s.header, s.note)}</span>
         <span className="navtex-raw">{withGaps(s.raw)}</span>
         {withGaps(s.body)}
       </Fragment>
@@ -79,6 +87,8 @@ export function DecodePanel({
   canDecode,
   playing,
   tunedKhz,
+  headerKhz,
+  place,
   onReverse,
   onClear,
   onOff,
@@ -91,6 +101,13 @@ export function DecodePanel({
   playing: boolean;
   /** Where the dial is, to show which NAVTEX frequency is tuned. */
   tunedKhz: number;
+  /**
+   * The NAVTEX frequency each message header in `text` came in on, in order
+   * (useHeaderChannels), to name its station on that frequency (#217).
+   */
+  headerKhz?: readonly (number | null)[];
+  /** The playing receiver's position, to name the nearest station a NAVTEX letter may be (#217). */
+  place?: LatLon;
   onReverse: () => void;
   onClear: () => void;
   onOff: () => void;
@@ -103,16 +120,26 @@ export function DecodePanel({
   // The panel only mounts after a listener action, never in the server render.
   const [hidden, setHidden] = useState<ReadonlySet<NavtexGroup>>(loadHiddenGroups);
   // Messages the filter keeps (a type it couldn't read always stays), and how many it hid.
+  // Each names the station its letter is on the frequency it came in on, nearest
+  // the receiver (#217); one that came in off the three frequencies, none.
   const { shown, hiddenCount } = useMemo(() => {
     if (!navtex) return { shown: [], hiddenCount: 0 };
     const all = splitMessages(text);
-    const shown = all.filter((s) => {
-      if (s.kind === "text") return true;
+    let at = 0;
+    const shown: ShownSegment[] = [];
+    for (const s of all) {
+      if (s.kind === "text") {
+        shown.push(s);
+        continue;
+      }
+      const khz = headerKhz?.[at++] ?? undefined;
       const g = groupOf(s.header.type);
-      return g === null || !hidden.has(g);
-    });
+      if (g === null || !hidden.has(g)) shown.push({ ...s, note: stationNote(s.header.station, khz, place) });
+    }
     return { shown, hiddenCount: all.length - shown.length };
-  }, [navtex, text, hidden]);
+  }, [navtex, text, hidden, headerKhz, place]);
+  // Memoized: the page re-renders on every S-meter update.
+  const navtexLog = useMemo(() => (navtex ? navtexText(shown) : null), [navtex, shown]);
 
   // A new decoder's text, or a new channel's in an emptied panel (#216), starts at
   // the bottom, wherever the last text was scrolled to.
@@ -171,7 +198,7 @@ export function DecodePanel({
           followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
         }}
       >
-        {navtex ? navtexText(shown) : text}
+        {navtex ? navtexLog : text}
       </pre>
     </section>
   );

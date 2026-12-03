@@ -62,9 +62,10 @@ import type { PickSource } from "@/lib/pick-context";
 import { usePickBest, WATCH_MS } from "@/lib/use-pick-best";
 import { LIST_FAILED_TEXT, listFailed, useReceiverList } from "@/lib/use-receiver-list";
 import { noiseKey, rankByNoise } from "@/lib/noise-rank";
-import type { NavtexChannel } from "@/lib/navtex";
+import { channelAtDial, lastStationLetter, type NavtexChannel } from "@/lib/navtex";
 import { useNoise } from "@/lib/use-noise";
 import { useHeld } from "@/lib/use-held";
+import { useHeaderChannels } from "@/lib/use-header-channels";
 import { useBetterReceiver } from "@/lib/use-better-receiver";
 import { useMapAdmission } from "@/lib/use-map-admission";
 import { useListenTracking } from "@/lib/use-listen-tracking";
@@ -1411,6 +1412,19 @@ export default function ListenPage() {
         : undefined,
     [playingListed],
   );
+  // The NAVTEX stations the map draws while the NAVTEX decoder is on (#217): the
+  // frequency tuned, and the letter of the last message, its sender ringed on the
+  // frequency it came in on (headerKhz, which the decode panel names stations by).
+  // Primitives first, so the layer is a new object only when one changes.
+  const navtexOn = decodeOn === "navtex";
+  const navtexKhz = navtexOn ? (channelAtDial(freqKhz)?.khz ?? null) : null;
+  const headerKhz = useHeaderChannels(navtexOn ? radio.decoded : "", navtexKhz);
+  const navtexHeard = useMemo(() => (navtexOn ? lastStationLetter(radio.decoded) : null), [navtexOn, radio.decoded]);
+  const heardKhz = headerKhz.at(-1) ?? null;
+  const navtexLayer = useMemo(
+    () => (navtexOn ? { khz: navtexKhz, heard: navtexHeard, heardKhz, place: receiverPlace } : null),
+    [navtexOn, navtexKhz, navtexHeard, heardKhz, receiverPlace],
+  );
   // Where audio comes from, as the strip, the status row and the tuning bar all name it.
   const playingPlace = playingNow ? listedPlace || playingNow.host : "";
   // Back names its receiver the way the strip does: by place when the list has
@@ -1836,6 +1850,7 @@ export default function ListenPage() {
               onListen={chooseReceiver}
               onBrowse={openBrowse}
               beacons={beaconLayer}
+              navtex={navtexLayer}
             >
               <BeaconStrip
                 open={beaconMode}
@@ -2173,6 +2188,8 @@ export default function ListenPage() {
           canDecode={radio.decodeModes?.includes(decodeState.mode) === true}
           playing={status.state === "listening"}
           tunedKhz={freqKhz}
+          headerKhz={headerKhz}
+          place={receiverPlace}
           onReverse={() => setDecode({ mode: decodeState.mode, reverse: !decodeState.reverse })}
           onClear={radio.clearDecoded}
           onOff={() => setDecode(null)}

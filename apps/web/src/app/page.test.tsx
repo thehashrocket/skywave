@@ -86,6 +86,7 @@ vi.mock("@/components/MapPanel", () => ({
     onListen,
     onBrowse,
     beacons,
+    navtex,
     children,
   }: {
     admitted: boolean;
@@ -93,9 +94,11 @@ vi.mock("@/components/MapPanel", () => ({
     onListen: (r: Receiver) => void;
     onBrowse: () => void;
     beacons?: { atMs: number; selected: string | null; off?: readonly string[] } | null;
+    navtex?: { khz: number | null; heard: string | null; place?: { lat: number; lon: number } } | null;
     children?: React.ReactNode;
   }) => (
     <>
+      <output aria-label="map navtex">{navtex ? JSON.stringify(navtex) : "off"}</output>
       <output aria-label="map beacons">{beacons ? `on, selected ${beacons.selected ?? "none"}` : "off"}</output>
       <output aria-label="map beacons off">{beacons?.off?.join(" ") ?? ""}</output>
       {children}
@@ -4853,6 +4856,34 @@ describe("ListenPage", () => {
     expect(screen.getByRole("region", { name: "Decoded NAVTEX" })).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: "Off" }));
     expect(radio.setDecode).toHaveBeenLastCalledWith(null);
+  });
+
+  // Value: protects=#217 the map gets a NAVTEX layer only while the NAVTEX decoder is on, carrying the NAVTEX frequency the dial is on (null off all three), the last decoded header's letter, the frequency that message came in on (review D4) and the playing receiver's position, and the decode panel names each message's station for its own frequency, nearest that receiver; fails_when=the page passes the dial (516.3) rather than the channel (518), takes the first header's letter, renames or rings a message already in after a retune, drops receiverPlace from the layer or the panel, or keeps the layer with RTTY on; why_new=ship coverage audit: page.tsx's navtexLayer and place wiring had no test (MapPanel mocked without navtex); seam=MapPanel and useRadio mocked; no_claim=the map's drawing (model and adapter tests), decoder lag right after a retune
+  it("hands the map and decode panel the NAVTEX layer while NAVTEX decodes", () => {
+    receiverList.data = { receivers: [{ ...listed, lat: 51.5, lon: -0.1 }] };
+    radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 7_000, mode: "usb" };
+    radio.decodeModes = ["rtty", "navtex"];
+    radio.decodeState = { mode: "rtty", state: "locked", markHz: 2125, reverse: false };
+    radio.decoded = "ZCZC OA01\nX\nNNNN\nZCZC KE02\nFAIR\n";
+    const view = render(<ListenPage />);
+    const layer = () => screen.getByLabelText("map navtex").textContent;
+    expect(layer()).toBe("off");
+    radio.decodeState = { mode: "navtex", state: "locked", reverse: false };
+    view.rerender(<ListenPage />);
+    // Both came in off the three frequencies: no frequency, so nothing to ring or name.
+    expect(JSON.parse(layer()!)).toEqual({ khz: null, heard: "K", heardKhz: null, place: { lat: 51.5, lon: -0.1 } });
+    act(() => fireEvent.click(screen.getByRole("button", { name: "518 kHz" })));
+    view.rerender(<ListenPage />);
+    expect(JSON.parse(layer()!)).toEqual({ khz: 518, heard: "K", heardKhz: null, place: { lat: 51.5, lon: -0.1 } });
+    // A message that comes in on 518 is 518's: ringed and named; the one before stays unnamed.
+    radio.decoded += "NNNN\nZCZC KE03\nRAIN\n";
+    view.rerender(<ListenPage />);
+    expect(JSON.parse(layer()!)).toEqual({ khz: 518, heard: "K", heardKhz: 518, place: { lat: 51.5, lon: -0.1 } });
+    const headers = [...screen.getByLabelText("Decoded text").querySelectorAll(".navtex-header")].map((e) => e.textContent);
+    expect(headers.slice(-2)).toEqual([
+      "Station K · Weather forecast · No. 02",
+      "Station K (Niton, UK) · Weather forecast · No. 03",
+    ]);
   });
 
   // Value: protects=the panel offers only the modes the service lists; fails_when=navtex is offered to a service that refuses it, or hidden before any service has said (nothing playing), while it's the decoder on, or from under keyboard focus when the first status says the service lacks it; why_new=one mode before (#216); seam=use-radio status (decodeModes) mocked; no_claim=decode quality

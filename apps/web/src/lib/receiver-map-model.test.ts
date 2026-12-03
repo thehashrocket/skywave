@@ -9,9 +9,13 @@ import {
   dotStates,
   hitGroup,
   markFeatures,
+  navtexFeatures,
+  navtexSenders,
   receiverFeatures,
   shortName,
+  type NavtexLayer,
 } from "./receiver-map-model";
+import type { NavtexStation } from "./navtex-stations";
 
 function rx(host: string, over: Partial<Receiver> = {}): Receiver {
   return {
@@ -237,5 +241,60 @@ describe("beacon layer", () => {
     expect(beaconPathFeatures(null, playing, [here]).features).toEqual([]);
     expect(beaconPathFeatures(layer, null, [here]).features).toEqual([]);
     expect(beaconPathFeatures(layer, playing, [{ ...here, lat: undefined, lon: undefined }]).features).toEqual([]);
+  });
+
+  // Value: protects=#217 the NAVTEX layer fills and letters the stations on the frequency tuned, rings the one the last message's letter names on the frequency it came in on (nearest the receiver, or every candidate with no position), and never draws one off the air; fails_when=a station on another frequency is lettered, the far station of a repeated letter is ringed, the ring follows the dial rather than the message's frequency, or a quiet station is drawn; why_new=NAVTEX map layer (#217, review D4); seam=receiver position; no_claim=that the station is actually transmitting
+  it("draws the NAVTEX stations", () => {
+    const uk: NavtexStation = {
+      name: "A",
+      country: "UK",
+      areas: [1],
+      lat: 50.6,
+      lon: -1.3,
+      freqs: [
+        { khz: 518, b1: "E" },
+        { khz: 518, b1: "K" },
+      ],
+    };
+    const ak: NavtexStation = { name: "B", country: "USA", areas: [12], lat: 57.8, lon: -152.5, freqs: [{ khz: 518, b1: "K" }] };
+    const fr: NavtexStation = {
+      name: "C",
+      country: "France",
+      areas: [2],
+      lat: 48.4,
+      lon: -4.6,
+      freqs: [
+        { khz: 490, b1: "E" },
+        { khz: 518, b1: "A", quiet: "planned" },
+      ],
+    };
+    const quiet: NavtexStation = { ...fr, name: "D", freqs: [{ khz: 490, b1: "E", quiet: "suspended" }] };
+    const stations = [uk, ak, fr, quiet];
+    const props = (layer: NavtexLayer) => navtexFeatures(layer, stations).features.map((f) => f.properties);
+    const london = { lat: 51.5, lon: -0.1 };
+    expect(props({ khz: 518, heard: "K", heardKhz: 518, place: london })).toEqual([
+      { onTuned: true, heard: true, label: "E K" },
+      { onTuned: true, heard: false, label: "K" },
+      // On the air on 490 only: faint on 518, its planned A unlettered.
+      { onTuned: false, heard: false, label: "" },
+    ]);
+    // No position: every station with that letter there is a possible sender.
+    expect(props({ khz: 518, heard: "K", heardKhz: 518 }).map((p) => p.heard)).toEqual([true, true, false]);
+    expect(navtexSenders({ khz: 518, heard: "K", heardKhz: 518 }, stations).map((s) => s.name)).toEqual(["A", "B"]);
+    expect(props({ khz: 490, heard: null, heardKhz: null }).map((p) => p.label)).toEqual(["", "", "E"]);
+    // The dial moved off after a 518 message: it stays ringed, nothing lettered.
+    expect(props({ khz: null, heard: "K", heardKhz: 518, place: london })).toEqual([
+      { onTuned: false, heard: true, label: "" },
+      { onTuned: false, heard: false, label: "" },
+      { onTuned: false, heard: false, label: "" },
+    ]);
+    // A 518 message after the dial moved to 490 rings the 518 sender, not a 490 station with that letter.
+    expect(props({ khz: 490, heard: "E", heardKhz: 518, place: london }).map((p) => p.heard)).toEqual([true, false, false]);
+    // A message that came in off the three frequencies, or a letter no station there uses, rings none.
+    expect(props({ khz: 518, heard: "K", heardKhz: null }).map((p) => p.heard)).toEqual([false, false, false]);
+    expect(navtexSenders({ khz: 518, heard: "Z", heardKhz: 518 }, stations)).toEqual([]);
+    expect(navtexFeatures({ khz: null, heard: null, heardKhz: null }, stations).features[0]!.geometry.coordinates).toEqual([
+      -1.3, 50.6,
+    ]);
   });
 });

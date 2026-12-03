@@ -32,6 +32,15 @@ export const NAVTEX_CHANNELS: readonly NavtexChannel[] = [
   channel(4209.5, "HF"),
 ];
 
+/**
+ * The NAVTEX frequency a dial is on (#217), or undefined off all three. Within
+ * 0.5 kHz of a channel's dialKhz, as the decoder still copies a dial nudged
+ * for better copy (#217 review); the channels are 28 kHz and more apart.
+ */
+export function channelAtDial(dialKhz: number): NavtexChannel | undefined {
+  return NAVTEX_CHANNELS.find((ch) => Math.abs(ch.dialKhz - dialKhz) < 0.5);
+}
+
 /** What the B2 letter says a message is (IMO NAVTEX Manual). Letters not listed are reserved. */
 const TYPE_NAMES: Readonly<Record<string, string>> = {
   A: "Navigational warning",
@@ -65,9 +74,13 @@ export function typeName(type: string | null): string {
   return TYPE_NAMES[type] ?? `Reserved type ${type}`;
 }
 
-/** One readable line for a header: "Station K · Weather forecast · No. 01". */
-export function headerLine(h: NavtexHeader): string {
-  return `Station ${h.station ?? "?"} · ${typeName(h.type)} · No. ${h.serial ?? "??"}`;
+/**
+ * One readable line for a header: "Station K · Weather forecast · No. 01", or
+ * with the station a letter names (#217) "Station K (Niton, UK) · …".
+ */
+export function headerLine(h: NavtexHeader, station?: string | null): string {
+  const named = station ? ` (${station})` : "";
+  return `Station ${h.station ?? "?"}${named} · ${typeName(h.type)} · No. ${h.serial ?? "??"}`;
 }
 
 // ZCZC, then B1B2B3B4, a space between allowed; any of the four may be the placeholder.
@@ -92,6 +105,35 @@ function headerOf(m: RegExpMatchArray): NavtexHeader {
 export function parseHeader(text: string): NavtexHeader | null {
   const m = HEADER_AT_START.exec(text);
   return m ? headerOf(m) : null;
+}
+
+/**
+ * The station letter of the last message header in the text (#217), for the
+ * map to mark where it came from; null with no header, or its letter unread.
+ */
+export function lastStationLetter(text: string): string | null {
+  let last: RegExpMatchArray | undefined;
+  for (const m of text.matchAll(HEADER)) last = m;
+  return last ? headerOf(last).station : null;
+}
+
+/** Each message header in a decoded text, in order, and the NAVTEX frequency it came in on. */
+export type HeaderChannels = { text: string; raws: readonly string[]; khz: readonly (number | null)[] };
+
+/**
+ * The NAVTEX frequency each message header in `text` came in on (#217 review),
+ * so a message keeps its station's name after the dial moves: headers `prev`
+ * already had keep theirs, and new ones get `khz`, the frequency tuned now
+ * (null off all three). The trim drops whole messages from the front, so the
+ * old headers are found as the new list's start after the fewest dropped.
+ */
+export function assignHeaderChannels(prev: HeaderChannels, text: string, khz: number | null): HeaderChannels {
+  const raws = [...text.matchAll(HEADER)].map((m) => m[0]);
+  const old = prev.raws;
+  let dropped = 0;
+  while (dropped < old.length && !old.slice(dropped).every((r, i) => i >= raws.length || raws[i] === r)) dropped++;
+  const kept = prev.khz.slice(dropped, dropped + raws.length);
+  return { text, raws, khz: raws.map((_, i) => (i < kept.length ? kept[i]! : khz)) };
 }
 
 export type NavtexSegment =
