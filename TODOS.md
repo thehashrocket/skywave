@@ -46,7 +46,7 @@
 
 **Why:** #144's "herding" cause: everyone on a popular frequency gets the same ranked list. Deferred by the owner (2026-11-27) until the data shows it still matters. `skywave_cap` (one Skywave listener per receiver) and trying held receivers last (v0.63) already cover most of it; what's left is the up-to-a-minute-old `/held` answer.
 
-**Context:** `apps/web/src/lib/use-pick-best.ts` (`start`, candidate order). Changing the order a run walks needs `PICK_CONTEXT_VERSION` 15 in `apps/web/src/lib/pick-context.ts` (14 is the better-receiver offer's transmitter-path runs) and a note for #61's queries, which group versions 6 to 14 as one rule set.
+**Context:** `apps/web/src/lib/use-pick-best.ts` (`start`, candidate order). Changing the order a run walks needs `PICK_CONTEXT_VERSION` 16 in `apps/web/src/lib/pick-context.ts` (14 is the better-receiver offer's transmitter-path runs, 15 the Find a station pick and utility reach) and a note for #61's queries, which group versions 6 to 15 as one rule set.
 
 **Effort:** S
 **Priority:** P3
@@ -681,7 +681,7 @@ RBN live goes through #69's single connection in the radio service once its logi
 
 **What:** Once the Find a station pick and utility reach deploy, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 15 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 15 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 15, splitting at 14 and at 15 anything that reads the ranked order: from 15 a path ranking on a shared frequency can follow the station picked in Find a station, and an EiBi row Find a station tunes in USB (`clickMode`) is judged with a 4,000 km reach (`UTILITY_MAX_KM`) instead of 8,000. The `apps/web/prisma/schema.prisma` comments already say "2 to 15".
 
-Which station a version 15 run was judged by isn't stored, and unlike 14 a shared-frequency pick can't be inferred from the schedule: the replay can still infer the reach (USB-tuned row or not) for a frequency with one placed station, but should treat a v15 run on a shared frequency whose candidates follow neither station's path order as unknown.
+Which station a version 15 run was judged by isn't stored, and unlike 14 a shared-frequency pick can't be inferred from the schedule: the replay can still infer the reach (USB-tuned row or not) for a frequency with one placed station, but should treat a v15 run on a shared frequency whose candidates follow neither station's path order as unknown. Only the ranked order tells a v15 path-ranked run from one ranked by listed SNR, and until the next item lands a few v15 answers on a shared frequency can carry a run ranked for another station there, so treat v15 shared-frequency rows with care.
 
 **Why:** Every Pick best answer from a current tab carries version 15 after the deploy; a filter that stops at 14 drops them all, and without the cutoff they're labelled by the wrong rules.
 
@@ -690,6 +690,18 @@ Which station a version 15 run was judged by isn't stored, and unlike 14 a share
 **Effort:** XS
 **Priority:** P1
 **Depends on:** The utility-reach deploy
+
+### Pick best: remember which station a run was ranked for (#61)
+
+**What:** Have a Pick best run remember, in the browser only, the station it was ranked for (the `transmitterAt` result's slug or name, or none for a listed-SNR run), and detach the run (`detach` in `apps/web/src/lib/use-pick-best.ts`) whenever the station the question or offer now goes by differs from it, instead of the per-click checks in `noteSearchPick` (`apps/web/src/app/page.tsx`).
+
+**Why:** A "Did you hear it?" answer can still carry a context ranked for a different station on the same frequency. Two sequences found in the 0.72.0.0 final review: Pick best for New York Radio, a click on a row that isn't on yet (the pick clears without a detach), then San Francisco picked by name; and a plain Pick best on 6,640 kHz while only New York Radio is on, then San Francisco comes on and is picked by name. Each per-click patch in that review exposed a neighbouring case, because the run never knows its station.
+
+**Context:** Owner chose to ship 0.72.0.0 with this as a follow-up (2026-12-03). No database change: the station stays out of the stored context (owner: "Don't store it"). Cover both sequences above with page tests asserting the answer goes without context. A related older path: `listenAt` with no receiver list calls `forgetPick`, not `detach`.
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** None
 
 ### Update bar: live check on the next listener release (#225 follow-up)
 
