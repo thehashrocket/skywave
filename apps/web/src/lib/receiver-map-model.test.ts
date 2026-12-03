@@ -8,12 +8,17 @@ import {
   changedStates,
   dotStates,
   hitGroup,
+  hitMarks,
+  LOCATION_MAX_ZOOM,
+  locationCamera,
   markFeatures,
+  markFilter,
   navtexFeatures,
   navtexSenders,
   receiverFeatures,
   shortName,
   type NavtexLayer,
+  type ScreenMark,
 } from "./receiver-map-model";
 import type { NavtexStation } from "./navtex-stations";
 
@@ -136,6 +141,60 @@ describe("hitGroup", () => {
     expect(keys[0]).toBe("r0:8073");
     expect(more).toBe(true);
   });
+
+  // Value: protects=X1 a receiver-only caller can still drop far-side points before grouping; fails_when=hitGroup ignores `keep`; why_new=X1 (globe); seam=occlusion predicate; no_claim=the adapter's occlusion test
+  it("drops what `keep` rejects before grouping", () => {
+    expect(hitGroup(dots, { x: 0, y: 0 }, 10, 10, (m) => m.key !== "a:8073").keys).toEqual(["b:8074"]);
+  });
+});
+
+describe("hitMarks", () => {
+  const marks: ScreenMark[] = [
+    { key: "a:8073", kind: "receiver", x: 0, y: 0 },
+    { key: "b:8073", kind: "receiver", x: 3, y: 0 },
+    { key: "eibi:D-n", kind: "station", x: 1, y: 0 },
+    { key: "eibi:F-i", kind: "station", x: 5, y: 0 },
+    { key: "far:8073", kind: "receiver", x: 40, y: 0 },
+  ];
+  const none = { receiver: { keys: [], more: false }, station: { keys: [], more: false } };
+
+  // Value: protects=D11 one click lists receivers and stations in their own sections, each nearest first: Kiwi only, station only, both; fails_when=a station key lands in the receivers' list (Listen on a station), or the nearer kind hides the other; why_new=D11 A (one card, two sections); seam=none; no_claim=the card's look
+  it("splits the marks under a click by kind", () => {
+    expect(hitMarks(marks, { x: 0, y: 0 }, 10)).toEqual({
+      receiver: { keys: ["a:8073", "b:8073"], more: false },
+      station: { keys: ["eibi:D-n", "eibi:F-i"], more: false },
+    });
+    expect(hitMarks(marks.filter((m) => m.kind === "receiver"), { x: 0, y: 0 }, 2)).toEqual({
+      ...none,
+      receiver: { keys: ["a:8073"], more: false },
+    });
+    expect(hitMarks(marks, { x: 6, y: 0 }, 1)).toEqual({ ...none, station: { keys: ["eibi:F-i"], more: false } });
+    expect(hitMarks(marks, { x: 100, y: 100 }, 22)).toEqual(none);
+  });
+
+  // Value: protects=D11 each section stops at 10 on its own and says there are more; fails_when=one kind's crowd uses up the other's places; why_new=D11 (up to 10 each); seam=none; no_claim=the zoom-in action
+  it("cuts each kind at the limit", () => {
+    const crowd: ScreenMark[] = [
+      ...Array.from({ length: 12 }, (_, i) => ({ key: `r${i}:8073`, kind: "receiver" as const, x: i, y: 0 })),
+      { key: "eibi:X", kind: "station", x: 15, y: 0 },
+    ];
+    const hits = hitMarks(crowd, { x: 0, y: 0 }, 22);
+    expect(hits.receiver.keys).toHaveLength(10);
+    expect(hits.receiver.more).toBe(true);
+    expect(hits.station).toEqual({ keys: ["eibi:X"], more: false });
+  });
+
+  // Value: protects=X1/E5/DD26 points behind the globe and stations hidden by the Stations toggle are never hit, while a site scheduled on the dial stays clickable with the toggle off; fails_when=a click on the globe's face opens a card for a receiver on the far side, a hidden station still opens, or the lit site can't be clicked; why_new=X1, E5, DD26; seam=occlusion predicate stands in for the adapter's; no_claim=the adapter's occlusion maths
+  it("drops far-side points and hidden stations before grouping", () => {
+    const farSide = (m: ScreenMark) => m.key === "a:8073";
+    const hidden = markFilter({ farSide, stationsShown: false, onDial: new Set(["eibi:F-i"]) });
+    expect(hitMarks(marks, { x: 0, y: 0 }, 10, hidden)).toEqual({
+      receiver: { keys: ["b:8073"], more: false },
+      station: { keys: ["eibi:F-i"], more: false },
+    });
+    const shown = markFilter({ farSide: () => false, stationsShown: true, onDial: new Set() });
+    expect(hitMarks(marks, { x: 0, y: 0 }, 10, shown).station.keys).toEqual(["eibi:D-n", "eibi:F-i"]);
+  });
 });
 
 describe("cameraTarget", () => {
@@ -155,6 +214,29 @@ describe("cameraTarget", () => {
   // Value: protects=a switch that's still connecting (and may fail) doesn't drag the view away; fails_when=the camera follows a connecting receiver; why_new=browser QA (PR 2b): the map panned to a receiver that then refused; seam=none; no_claim=easing
   it("waits until the receiver is listening", () => {
     expect(cameraTarget("follow", on("a.example", "connecting"), list)).toBeNull();
+  });
+});
+
+describe("locationCamera", () => {
+  const london = { lat: 51.5, lon: -0.1 };
+  const view = (zoom: number, visible: boolean) => ({ zoom, inView: () => visible });
+
+  // Value: protects=D9 the first fix after Show my location moves the map only when the dot is off-screen, and a move stops follow until Center; fails_when=the camera jumps when the dot is already visible, moves on a later fix (or a reload's granted fix), or keeps following the receiver after; why_new=D9 A; seam=inView stands in for the adapter's bounds test; no_claim=easing or reduced motion
+  it("moves once, only to bring an off-screen dot into view", () => {
+    expect(locationCamera(true, london, view(2, true))).toBeNull();
+    expect(locationCamera(false, london, view(2, false))).toBeNull();
+    expect(locationCamera(true, null, view(2, false))).toBeNull();
+    const move = locationCamera(true, london, view(2, false));
+    expect(move).toEqual({ center: [-0.1, 51.5], zoom: 2, follow: "stay" });
+    // After the move, following is off: the receiver playing no longer pulls the camera.
+    expect(cameraTarget(move!.follow, { host: "a.example", port: 8073, phase: "listening" }, [rx("a.example")])).toBeNull();
+  });
+
+  // Value: protects=D14/CX1 a location move pans only: never zooms in, and never leaves the camera closer than zoom 4, so the tiles it fetches never show the listener's neighbourhood; fails_when=the move zooms in to the dot, or a close view stays close around it; why_new=D14 A (OpenFreeMap tiles); seam=none; no_claim=what the tile server logs
+  it("never zooms in, and never closer than zoom 4", () => {
+    expect(locationCamera(true, london, view(1.5, false))!.zoom).toBe(1.5);
+    expect(locationCamera(true, london, view(4, false))!.zoom).toBe(4);
+    expect(locationCamera(true, london, view(7, false))!.zoom).toBe(LOCATION_MAX_ZOOM);
   });
 });
 
