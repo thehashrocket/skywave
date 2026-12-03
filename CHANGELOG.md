@@ -9,7 +9,7 @@ Notable changes to skywave, newest first. Versions come from `VERSION` (four par
 
 ### Changed
 - **Aeronautical, VOLMET, ship and other utility stations that Find a station tunes in USB now count as heard out to about 4,000 km,** not the 8,000 km used for broadcasters, so a receiver farther away than that is called too far and a nearer one is offered. Signal stations such as UVB-76 and The Pip keep their own rules.
-- **Your newest pick on a frequency is the one skywave goes by.** Picking WWVH in Find a station after listening to WWV from Signal stations makes the offer and Pick best follow WWVH, and "Did you hear it?" asks which of the two you heard. A later Listen in Signal stations takes over in turn. A row that isn't on the air yet changes nothing.
+- **Your newest pick on a frequency is the one skywave goes by.** Picking WWVH in Find a station after listening to WWV from Signal stations makes the offer and Pick best follow WWVH, and "Did you hear it?" asks which of the two you heard. A later Listen in Signal stations takes over in turn. A row that isn't on the air yet isn't picked, though clicking it ends an earlier Find a station pick on that frequency.
 
 ## [0.71.0.0] - 2026-12-03
 
