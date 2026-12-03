@@ -5,6 +5,7 @@ import { Dial } from "@/components/Dial";
 import { FrequencyReadout } from "@/components/FrequencyReadout";
 import { MapPanel } from "@/components/MapPanel";
 import { Presets } from "@/components/Presets";
+import { SectionBody, SectionHeading } from "@/components/SectionHeading";
 import { ReceiverPicker, type Playing } from "@/components/ReceiverPicker";
 import { SignalList } from "@/components/SignalList";
 import { StationSearch } from "@/components/StationSearch";
@@ -24,7 +25,17 @@ import { usePriyomCopy, usePriyomSchedule } from "@/lib/use-priyom-schedule";
 import { onAirSchedule, stationNamed, type OnAirRow } from "@/lib/on-air";
 import { useSignalLastHeard } from "@/lib/use-signal-last-heard";
 import { type Fold, loadFolded, saveFolded, type SectionId } from "@/lib/section-folds";
-import { eventEnd, eventStart, EVENTS, isTuned, onSlotFrequency, rankForRegion, WEEK_MS, type Occurrence, type Slot } from "@/lib/ghostnet";
+import {
+  eventEnd,
+  eventStart,
+  EVENTS,
+  isTuned,
+  onSlotFrequency,
+  rankForRegion,
+  WEEK_MS,
+  type Occurrence,
+  type Slot,
+} from "@/lib/ghostnet";
 import { rankForBeacon } from "@/lib/beacon-rank";
 import { beaconOnBand, IBP_BANDS_KHZ, ibpBandIndex, SLOT_MS } from "@/lib/ibp";
 import { serverClockSettled, serverNow, settleServerClock } from "@/lib/server-clock";
@@ -61,7 +72,9 @@ import { keepsArrowKeys, keepsLetterKeys, modeForKey, pageStepKhz, steppedKhz } 
 import { buildShareLink, parseShareLink } from "@/lib/share-link";
 import type { PickSource } from "@/lib/pick-context";
 import { usePickBest, WATCH_MS } from "@/lib/use-pick-best";
-import { LIST_FAILED_TEXT, listFailed, useReceiverList } from "@/lib/use-receiver-list";
+import { LIST_FAILED_TEXT, listFailed, useMapList, useReceiverList } from "@/lib/use-receiver-list";
+import { useWorldMapLayers } from "@/lib/use-world-map-layers";
+import { khzText, type HeardVia, type StationRow } from "@/lib/station-map-model";
 import { noiseKey, rankByNoise } from "@/lib/noise-rank";
 import { channelAtDial, lastShownMessage, type NavtexChannel, type NavtexGroup } from "@/lib/navtex";
 import { useNoise } from "@/lib/use-noise";
@@ -286,6 +299,11 @@ function wss(secure: boolean) {
   return secure ? { secure: true as const } : {};
 }
 
+/** The World map heading's fold toggle: where focus returns from the drawer opened by Browse receivers (D29, E3). */
+function focusMapHeading() {
+  document.querySelector<HTMLElement>("#map-heading button")?.focus();
+}
+
 /** False until `on` is first true, then true for good. */
 function useLatch(on: boolean): boolean {
   const [latched, setLatched] = useState(false);
@@ -408,11 +426,17 @@ export default function ListenPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
+  // The drawer was opened by the World map's Browse receivers (DD19): Back to map shows, and closing returns focus there (D29).
+  const [fromMap, setFromMap] = useState(false);
+  const fromMapRef = useRef(false);
+  fromMapRef.current = fromMap;
   // Set when Pick best had no list to rank, shown in the status row. A fresh
   // object each press, so it's the newest message again; the text follows the
   // list as it loads or fails. `from` names the control to press again: after
   // the error link, Listen would redial the receiver that just failed.
-  const [pageMessage, setPageMessage] = useState<{ from: "listen" | "link" | "search" | "browse" | "station" | "clock" } | null>(null);
+  const [pageMessage, setPageMessage] = useState<{
+    from: "listen" | "link" | "search" | "browse" | "station" | "clock";
+  } | null>(null);
   // A broadcaster page's Listen (#129) opened this page with `pick=1`: the status row
   // offers Pick best for that frequency, whatever is pinned, until something plays or
   // the dial moves. A link can't start audio, so it's the listener's click.
@@ -496,7 +520,8 @@ export default function ListenPage() {
     // frequencies come from Priyom's schedule) the one the link gives. A station off the
     // air for good, a numbers station named without its frequency, or a frequency that
     // isn't the station's just brings the panel into view.
-    const onStation = linkKhz === undefined ? stationCh !== null : linkCh !== undefined || station?.priyom !== undefined;
+    const onStation =
+      linkKhz === undefined ? stationCh !== null : linkCh !== undefined || station?.priyom !== undefined;
     if (station?.tx && station.schedule.kind !== "defunct" && onStation)
       setSignalPick({ slug: station.slug, khzs: stationKhzs(station, startKhz), listened: false });
     setTuningRestored(true);
@@ -814,29 +839,32 @@ export default function ListenPage() {
   }
   // What's on the air at a frequency now, for the click below (set once the schedule is read).
   const onAirAtRef = useRef<(khz: number) => OnAirRow[]>(() => []);
-  const noteSearchPick = useCallback((picked: SearchPick | null) => {
-    // Judged once, at the click: only a station on the air there now is held, so a
-    // row that isn't on yet changes nothing, even once its slot starts.
-    const mine = picked ? onAirAtRef.current(picked.khz).filter((r) => r.station === picked.station) : [];
-    const pick = mine.length > 0 ? picked : null;
-    const before = searchPickRef.current;
-    searchPickRef.current = pick;
-    setSearchPick(pick);
-    if (!pick) return;
-    // It ends a signal-station pick on that frequency unless it's that same station,
-    // so the offer and the "Did you hear it?" question both follow the newest pick
-    // (WWVH by name after WWV's Listen asks which was heard). A run ranked for the
-    // signal station no longer fits that question, so how it chose is forgotten,
-    // as after a hand pick, and a run still going notes nothing more: the answer
-    // is saved without its context (#61).
-    if (signalPick?.khzs.some((k) => onKhz(pick.khz, k)) && !mine.some((r) => r.slug === signalPick.slug)) {
-      setSignalPick(null);
-      detachPick();
-    } else if (before && onKhz(before.khz, pick.khz) && before.station !== pick.station) {
-      // The same for an earlier Find a station pick of another station there.
-      detachPick();
-    }
-  }, [signalPick, detachPick]);
+  const noteSearchPick = useCallback(
+    (picked: SearchPick | null) => {
+      // Judged once, at the click: only a station on the air there now is held, so a
+      // row that isn't on yet changes nothing, even once its slot starts.
+      const mine = picked ? onAirAtRef.current(picked.khz).filter((r) => r.station === picked.station) : [];
+      const pick = mine.length > 0 ? picked : null;
+      const before = searchPickRef.current;
+      searchPickRef.current = pick;
+      setSearchPick(pick);
+      if (!pick) return;
+      // It ends a signal-station pick on that frequency unless it's that same station,
+      // so the offer and the "Did you hear it?" question both follow the newest pick
+      // (WWVH by name after WWV's Listen asks which was heard). A run ranked for the
+      // signal station no longer fits that question, so how it chose is forgotten,
+      // as after a hand pick, and a run still going notes nothing more: the answer
+      // is saved without its context (#61).
+      if (signalPick?.khzs.some((k) => onKhz(pick.khz, k)) && !mine.some((r) => r.slug === signalPick.slug)) {
+        setSignalPick(null);
+        detachPick();
+      } else if (before && onKhz(before.khz, pick.khz) && before.station !== pick.station) {
+        // The same for an earlier Find a station pick of another station there.
+        detachPick();
+      }
+    },
+    [signalPick, detachPick],
+  );
   // The station-page offer stays until sound plays (owner, #129 ship review): a run that fails before any audio leaves it for another try.
   if (linkPick && (playingAudio || !onKhz(freqKhz, linkPick.khz))) setLinkPick(null);
   // A shared link naming a station brings the page to the panel once, after the first render.
@@ -1058,7 +1086,12 @@ export default function ListenPage() {
         return;
       }
       if (another) clearDecoded();
-      listenAt(dialKhz, "usb", (list) => rankByNoise(rankReceivers(list, dialKhz), noiseRef.current, dialKhz), "navtex");
+      listenAt(
+        dialKhz,
+        "usb",
+        (list) => rankByNoise(rankReceivers(list, dialKhz), noiseRef.current, dialKhz),
+        "navtex",
+      );
     },
     [decodeState, setDecode, clearDecoded, clearDecodedOn, freqKhz, status.state, status.freqKhz, changeFreq, listenAt],
   );
@@ -1084,7 +1117,12 @@ export default function ListenPage() {
         setFreqKhz(ch.khz);
         setMode(ch.mode);
         // A Listen on it, even if a link named it first: now it's asked about.
-        setSignalPick({ ...signalPick, khzs: [...new Set([...signalPick.khzs, ...khzs])], listened: true, listenedKhz: ch.khz });
+        setSignalPick({
+          ...signalPick,
+          khzs: [...new Set([...signalPick.khzs, ...khzs])],
+          listened: true,
+          listenedKhz: ch.khz,
+        });
         sendRetune({ freqKhz: ch.khz, mode: ch.mode });
         return false;
       }
@@ -1159,11 +1197,14 @@ export default function ListenPage() {
   );
   /**
    * A choice made in the drawer closes it. Focus inside it would vanish with
-   * it, so it goes to "change", which opens it again.
+   * it, so it goes to "change", which opens it again; or, when the World map's
+   * Browse receivers opened it, back to the map's heading (D29).
    */
   const closeDrawer = useCallback(() => {
     setDrawerOpen(false);
-    if (drawerRef.current?.contains(document.activeElement)) changeRef.current?.focus();
+    if (!drawerRef.current?.contains(document.activeElement)) return;
+    if (fromMapRef.current) focusMapHeading();
+    else changeRef.current?.focus();
   }, []);
   const chooseReceiver = useCallback(
     (r: Receiver) => {
@@ -1299,16 +1340,32 @@ export default function ListenPage() {
     if (settledHere && canScan && scannedKey !== playingKey) startScan();
   }, [settledHere, canScan, scannedKey, playingKey, startScan]);
 
-  // The map waits for the radio: the session's first audio, or 5 s with nothing to wait for.
+  // The map waits for the radio: the session's first audio, or 5 s with nothing to wait
+  // for; and (useWorldMapLayers' latch, below) for its section to come near the screen.
   const mapAdmitted = useMapAdmission({ heardAudio: radio.heardAudio, busy });
-  // Nor before the drawer has opened once: a map that loads unseen can't be
-  // checked for drawing. Once loaded it stays, closed or not.
-  const drawerSeen = useLatch(drawerOpen);
   const lastPlace = useMemo(() => backTo && { host: backTo.host, port: backTo.port }, [backTo]);
-  const openBrowse = useCallback(() => {
+  // Browse receivers on the World map (DD19, D43): the drawer opens at its table, with
+  // Back to map at its top; a receiver chosen there brings focus back to the map (D29).
+  const [browseFocus, setBrowseFocus] = useState(0);
+  const browseFromMap = useCallback(() => {
+    acted.current++;
+    setFromMap(true);
+    setDrawerOpen(true);
     setBrowseOpen(true);
-    document.querySelector<HTMLElement>(".receivers-browse summary")?.focus();
+    setBrowseFocus((n) => n + 1);
   }, []);
+  useEffect(() => {
+    if (!browseFocus) return;
+    // Once the drawer is interactive: the table's summary, or the list's loading or error line.
+    const target =
+      drawerRef.current?.querySelector<HTMLElement>(".receivers-browse summary") ??
+      drawerRef.current?.querySelector<HTMLElement>(".receivers-note");
+    target?.scrollIntoView?.({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    target?.focus({ preventScroll: true });
+  }, [browseFocus]);
+  useEffect(() => {
+    if (!drawerOpen) setFromMap(false);
+  }, [drawerOpen]);
 
   const onDial = useCallback(
     (khz: number) => {
@@ -1659,10 +1716,7 @@ export default function ListenPage() {
   );
   transmitterAtRef.current = transmitterAt;
   // Re-read each corrected minute (`clock`), as the station on the air changes.
-  const offerStation = useMemo(
-    () => (clock === null ? null : transmitterAt(freqKhz)),
-    [transmitterAt, freqKhz, clock],
-  );
+  const offerStation = useMemo(() => (clock === null ? null : transmitterAt(freqKhz)), [transmitterAt, freqKhz, clock]);
 
   // "Switch to a better receiver?" once the dial rests somewhere the receiver
   // playing can't tune, or after a big move with a much stronger one listed, or,
@@ -1685,6 +1739,60 @@ export default function ListenPage() {
     station: offerStation,
     now: serverNow,
   });
+
+  // The World map (D1, D23): stations on the air from the page's schedule, the dial's
+  // lit sites, the listener's location and the view choices; it loads once its
+  // section nears the screen (D13), never while folded (D32).
+  const mapFold = foldOf("map");
+  const [mapSection, setMapSection] = useState<HTMLElement | null>(null);
+  const world = useWorldMapLayers({
+    schedule,
+    sites: scheduleSites,
+    khz: freqKhz,
+    now: clock ?? serverNow(),
+    section: mapSection,
+    folded: mapFold.folded,
+  });
+  const mapList = useMapList();
+  // "heard via" the receiver playing (D27): its place, panned to when the list places it, else its host.
+  const heardVia = useMemo<HeardVia>(() => {
+    if (current?.phase !== "listening") return null;
+    const r = mapList.receivers?.find((x) => receiverKey(x) === receiverKey(current));
+    if (!r) return { name: current.host };
+    const name = placeName(r.location) || r.host;
+    return r.lat !== undefined && r.lon !== undefined ? { name, lat: r.lat, lon: r.lon } : { name: r.host };
+  }, [current, mapList.receivers]);
+  // Retry for the schedule (D34): the query the page already runs; the server's cache answers repeats.
+  const mapSchedule = useMemo(
+    () => ({
+      failed: scheduleQuery.isError && !scheduleQuery.data,
+      retrying: scheduleQuery.isFetching,
+      retry: () => void scheduleQuery.refetch(),
+    }),
+    [scheduleQuery.isError, scheduleQuery.data, scheduleQuery.isFetching, scheduleQuery.refetch],
+  );
+  /**
+   * Tune on a map row (D8, D17, X5): with a receiver playing, the dial moves there
+   * (the better-receiver offer judges that station, as a Find a station pick);
+   * with nothing playing, Pick best starts for it, ranked by its transmitter. A
+   * catalog station becomes the signal pick; any other row ends one, so a report
+   * isn't put down to the wrong station (CX4).
+   */
+  const tuneStation = useCallback(
+    (row: StationRow) => {
+      const k = clampKhz(row.khz);
+      const m = row.mode ?? guessMode(k);
+      if (busy) {
+        noteSearchPick({ station: row.listed, khz: k, mode: m });
+        notePick(k);
+        changeFreq(k, m);
+      } else pickBestAt(k, m, "station", row.listed);
+      const station = row.slug ? findStation(row.slug) : undefined;
+      if (station?.tx) setSignalPick({ slug: station.slug, khzs: stationKhzs(station, k), listened: false });
+      else setSignalPick(null);
+    },
+    [busy, noteSearchPick, notePick, changeFreq, pickBestAt],
+  );
   // The offered receiver first, then the rest that cover the dial, minus the
   // one playing and any it would leave out; the whole list names the way back.
   const switchToBetter = () => {
@@ -1694,9 +1802,7 @@ export default function ListenPage() {
     const ranked = offerStation
       ? rankForSignal(receivers, offerStation.tx, k, sunPosition(serverNow()), noiseRef.current, offerStation.rules)
       : rankReceivers(receivers, k);
-    const rest = ranked.filter(
-      (r) => !skip.has(receiverKey(r)) && !excluded(r),
-    );
+    const rest = ranked.filter((r) => !skip.has(receiverKey(r)) && !excluded(r));
     dismissOffer();
     pickFrom([offer.target, ...rest], "better", receivers);
     // The prompt (and the button) goes away; the status row reports the switch.
@@ -1860,12 +1966,11 @@ export default function ListenPage() {
       {!waterfallOpen && (
         <p className="console-intro">
           <span aria-hidden={!onDefaultTuning || undefined}>
-            Shortwave and ham radio through volunteer receivers around the world. Press Listen: the dial is on
-            10,000 kHz, where the WWV time signal usually is.
+            Shortwave and ham radio through volunteer receivers around the world. Press Listen: the dial is on 10,000
+            kHz, where the WWV time signal usually is.
           </span>
           <span aria-hidden={onDefaultTuning || undefined}>
-            Shortwave and ham radio through volunteer receivers around the world. Press Listen to hear this
-            frequency.
+            Shortwave and ham radio through volunteer receivers around the world. Press Listen to hear this frequency.
           </span>
         </p>
       )}
@@ -1879,6 +1984,19 @@ export default function ListenPage() {
         // Focusable by script only: where the tuning bar's receiver button lands (#90).
         tabIndex={-1}
       >
+        {fromMap && (
+          // Opened from the World map's Browse receivers (DD19, D43): the way back, first in the drawer.
+          <button
+            type="button"
+            className="link-button inline map-back"
+            onClick={() => {
+              setDrawerOpen(false);
+              focusMapHeading();
+            }}
+          >
+            Back to map
+          </button>
+        )}
         <form
           id="receiver-form"
           className="receiver"
@@ -1899,8 +2017,8 @@ export default function ListenPage() {
               const linked = signalPick && findStation(signalPick.slug);
               const started =
                 linked?.tx && signalAsk(linked, latest.current.freqKhz, priyom, serverNow()) !== null
-                ? listenToSignal(linked, { khz: latest.current.freqKhz, mode: latest.current.mode })
-                : startPickBest("listen");
+                  ? listenToSignal(linked, { khz: latest.current.freqKhz, mode: latest.current.mode })
+                  : startPickBest("listen");
               if (started) barListen.current = fromBar ? acted.current : null;
               else if (fromBar) statusRef.current?.focus();
             } else {
@@ -1976,19 +2094,9 @@ export default function ListenPage() {
           picking={pickBest.running}
           onStopPicking={stopPicking}
           held={held}
-          map={(list) => (
-            <MapPanel
-              admitted={mapAdmitted && drawerSeen}
-              list={list}
-              freqKhz={freqKhz}
-              sun={sun}
-              playing={current}
-              last={lastPlace}
-              onListen={chooseReceiver}
-              onBrowse={openBrowse}
-              beacons={beaconLayer}
-              navtex={navtexLayer}
-            >
+          // The beacon and GhostNet strips stay in the drawer (D15); the map has its own section below.
+          strips={
+            <>
               <BeaconStrip
                 open={beaconMode}
                 onOpenChange={changeBeaconMode}
@@ -2017,8 +2125,8 @@ export default function ListenPage() {
                 playing={playingAudio}
                 onListen={listenToGhostNet}
               />
-            </MapPanel>
-          )}
+            </>
+          }
         >
           <p className="receiver-help">
             Let skywave pick a receiver, choose one from the list, or paste any address from{" "}
@@ -2230,18 +2338,18 @@ export default function ListenPage() {
           status.code !== "skywave_full" &&
           !starting &&
           pickBest.settled && (
-          <button
-            type="button"
-            className="link-button status-pick"
-            onClick={(e) => {
-              if (e.detail > 1) return;
-              // A run hides this link; keep focus on the row that reports it.
-              if (startPickBest("link")) statusRef.current?.focus();
-            }}
-          >
-            Pick best receiver
-          </button>
-        )}
+            <button
+              type="button"
+              className="link-button status-pick"
+              onClick={(e) => {
+                if (e.detail > 1) return;
+                // A run hides this link; keep focus on the row that reports it.
+                if (startPickBest("link")) statusRef.current?.focus();
+              }}
+            >
+              Pick best receiver
+            </button>
+          )}
       </div>
 
       {/* Always rendered, so a screen reader hears the offer when it appears; its line is reserved so nothing moves. */}
@@ -2252,10 +2360,7 @@ export default function ListenPage() {
         {!offer && !reception.prompt && reception.thanked && (thanksBand === null || !stripShown) && thanks}
         {offer && (
           <>
-            <span>
-              {offerText(offer, freqKhz)}{" "}
-              Switch to a better receiver?
-            </span>
+            <span>{offerText(offer, freqKhz)} Switch to a better receiver?</span>
             <button
               type="button"
               className="link-button inline"
@@ -2334,7 +2439,39 @@ export default function ListenPage() {
 
       {/* Above Find a station and Strong signals now (#89): a listener working from saved
           frequencies reaches them without scrolling past both. */}
-      <Presets fold={foldOf("presets")} freqKhz={freqKhz} mode={mode} onSelect={(p) => changeFreq(clampKhz(p.freqKhz), p.mode)} />
+      <Presets
+        fold={foldOf("presets")}
+        freqKhz={freqKhz}
+        mode={mode}
+        onSelect={(p) => changeFreq(clampKhz(p.freqKhz), p.mode)}
+      />
+
+      {/* The World map (D1, D33): after Saved frequencies, foldable like the sections around it. */}
+      <section ref={setMapSection} className="presets world-map" aria-label="World map">
+        <SectionHeading section="map" fold={mapFold}>
+          World map · {khzText(freqKhz)}
+        </SectionHeading>
+        {/* keepSize: a loaded map keeps its canvas while folded (D32). */}
+        <SectionBody section="map" fold={mapFold} keepSize>
+          <MapPanel
+            admitted={mapAdmitted && world.inView}
+            busy={busy}
+            list={mapList}
+            freqKhz={freqKhz}
+            sun={sun}
+            playing={current}
+            last={lastPlace}
+            onListen={chooseReceiver}
+            onBrowse={browseFromMap}
+            beacons={beaconLayer}
+            navtex={navtexLayer}
+            world={world}
+            schedule={mapSchedule}
+            heardVia={heardVia}
+            onTune={tuneStation}
+          />
+        </SectionBody>
+      </section>
 
       <StationSearch
         fold={foldOf("station-search")}

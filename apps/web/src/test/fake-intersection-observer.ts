@@ -3,25 +3,34 @@ import { vi } from "vitest";
 
 /**
  * Stands in for IntersectionObserver (jsdom has none) and returns a function
- * that reports whether the last observer's target is in view, as scrolling
- * would. Undo with vi.unstubAllGlobals().
+ * that reports whether the observed targets are in view, as scrolling would.
+ * Every live observer hears it (the tuning bar's sentinel and the World map's
+ * latch both observe; the latch only acts on "in view"). Undo with vi.unstubAllGlobals().
  */
 export function fakeIntersectionObserver(): (intersecting: boolean | boolean[]) => void {
-  let callback: ((entries: { isIntersecting: boolean }[]) => void) | undefined;
+  type Callback = (entries: { isIntersecting: boolean }[]) => void;
+  const callbacks = new Set<Callback>();
   vi.stubGlobal(
     "IntersectionObserver",
     class {
-      constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
-        callback = cb;
+      #cb: Callback;
+      constructor(cb: Callback) {
+        this.#cb = cb;
       }
-      observe() {}
-      disconnect() {}
+      observe() {
+        callbacks.add(this.#cb);
+      }
+      disconnect() {
+        callbacks.delete(this.#cb);
+      }
     },
   );
   // An array is several entries in one callback, oldest first, as a fast scroll can deliver them.
   return (intersecting) => {
-    if (!callback) throw new Error("no IntersectionObserver was made");
+    if (callbacks.size === 0) throw new Error("no IntersectionObserver was made");
     const entries = (Array.isArray(intersecting) ? intersecting : [intersecting]).map((i) => ({ isIntersecting: i }));
-    act(() => callback!(entries));
+    act(() => {
+      for (const cb of [...callbacks]) cb(entries);
+    });
   };
 }
