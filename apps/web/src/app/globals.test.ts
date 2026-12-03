@@ -367,4 +367,13 @@ describe("globals.css", () => {
       expect(contrast(token(color!), token("--enamel")), `${selector} ${color} on --enamel`).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  // Value: protects=decoded text in the panel's corners stays readable: a tall NAVTEX log isn't clipped into a stadium whose round ends hide the first and last characters of its top and bottom lines; fails_when=.decode-text goes back to --radius-knob (999px) or any radius past a few px; why_new=the pill radius shipped with #216 and cut off NAVTEX text on production; seam=none; no_claim=source text, not rendering; resolves the token from :root only
+  it("keeps the decoded text box's corners square enough not to clip its text", () => {
+    const radius = /border-radius:\s*([^;]+);/.exec(ruleBody(".decode-text"))?.[1]?.trim();
+    expect(radius, ".decode-text border-radius").toBeDefined();
+    const name = /var\((--[\w-]+)\)/.exec(radius!)?.[1];
+    const value = name ? new RegExp(`${name}\\s*:\\s*([^;]+);`).exec(ruleBody(":root"))?.[1]?.trim() ?? "" : radius!;
+    expect(parseFloat(value), `.decode-text radius ${radius} = ${value}`).toBeLessThanOrEqual(8);
+  });
 });
