@@ -2,6 +2,11 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.69.0.1] - 2026-12-03
+
+### Fixed
+- **Decoded text no longer gets cut off at the corners of the decode panel.** Once a NAVTEX or RTTY log filled the box, the box curved into a long oval, and its rounded ends hid the first and last letters of the top and bottom lines, such as a station name at the start of a weather table. The box now has small square corners, so every line reads in full.
+
 ## [0.69.0.0] - 2026-12-02 ([#227](https://github.com/thehashrocket/skywave/issues/227))
 
 ### Added
