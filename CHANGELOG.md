@@ -2,6 +2,16 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.70.0.0] - 2026-12-02 ([#225](https://github.com/thehashrocket/skywave/issues/225))
+
+### Added
+- **An open skywave tab now tells you when a newer version is live.** A bar at the bottom of the window says "skywave has new features" when the new version adds something to What's new, or "skywave has been updated" otherwise, with Reload, What's new and Later. It never reloads by itself, and it stays hidden while you're listening, coming back after Stop until you choose Later. A change that only touches the radio service, the docs or the tests doesn't show it.
+- **A What's new page (/whats-new) lists recent changes you can see and hear,** newest first, each with its date and a link to the details. Entries added since your last visit carry a "New" label.
+- **The footer has a What's new link,** marked "New" until you've read the newest entry. On the player it opens in a new tab, so listening isn't interrupted.
+
+### Changed
+- **The update bar and the cookie bar now stack at the bottom of the window,** and the page leaves room under them so the footer and the last controls can scroll clear.
+
 ## [0.68.0.0] - 2026-12-02 ([#217](https://github.com/thehashrocket/skywave/issues/217))
 
 ### Added

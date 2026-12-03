@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.70.0.0",
+    date: "2026-12-02",
+    issue: 225,
+    title: "Know when skywave has something new",
+    body: "An open tab now shows a bar when a newer version of skywave is live, with Reload, What’s new and Later. This page lists recent changes, and the footer’s What’s new link says New until you’ve read the latest.",
+  },
+  {
     version: "0.68.0.0",
     date: "2026-12-02",
     issue: 217,

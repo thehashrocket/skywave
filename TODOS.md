@@ -688,6 +688,20 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Priority:** P2
 **Depends on:** #225 deployed, then the next listener-facing release
 
+### Update bar: small edges left after the #225 reviews (#225 follow-up)
+
+**What:** Close the low-severity edges the #225 /gstack-ship reviews noted, each with a test:
+1. The build id leaves out `pnpm-lock.yaml`, so a lockfile-only dependency bump inside a caret range (for example `@trpc/client`, `superjson`) changes the shipped client without a prompt (`webBuildId` in `apps/web/next.config.ts`, documented there). Decide whether wire-format drift is worth hashing the root lockfile.
+2. A build run from a folder without `src` (a moved Vercel Root Directory) now gets no build id, which silently turns the bar off. Consider a build warning, or failing the Vercel build, so the misconfiguration shows.
+3. After storage refused a write, `readSeen` keeps returning this tab's in-memory copy, even when another tab later stores a different value (`unsaved` in `apps/web/src/lib/release-watch.ts`). Clear it on the storage event, or prefer the stored value when it is newer.
+4. If `<main>.focus()` quietly fails after Later (for example `<main>` hidden), the tabindex Later added stays until `<main>` next loses focus (`later` in `apps/web/src/components/UpdateNotice.tsx`).
+
+**Why:** Reviewers rated each Low with Blocks: no. Owner D3 (2026-12-02) kept item 1 as a note. Items 2–4 came from the round that checked the fixes, and the owner's standing rule caps later rounds at blockers. None touch audio or Kiwi channels: each only decides whether the bar or the "New" marker shows.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** #225 deployed
+
 ## Completed
 
 ### Check the seen-stations list fills after the #129 deploy
