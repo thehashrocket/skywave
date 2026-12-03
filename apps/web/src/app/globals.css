@@ -33,7 +33,9 @@
 .key-listening,
 .key-last,
 .key-beacon,
-.key-navtex {
+.key-navtex,
+.key-station,
+.key-you {
   --enamel: #13303a;
   --enamel-deep: #0b1e24;
   --enamel-raised: #1b3f4a;
@@ -2305,21 +2307,102 @@ html:has(.tuning-bar:not([hidden])) {
   gap: 6px;
 }
 
-/* As tall as the Center button, so it appearing doesn't push the map down. */
-.map-header {
+/* The toolbar (DD3): Flat|Globe left, location and Center right. Its height is held, so
+   Center appearing doesn't push the map down; on a phone it wraps to two held rows. */
+.map-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   min-height: 44px;
 }
 
-.map-heading {
+.map-view {
+  font-size: 0.85rem;
+}
+
+.map-tools-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.map-locate {
+  min-height: 44px;
+  padding: 0 14px;
+  font: inherit;
+  color: var(--text-strong);
+  background: transparent;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.map-locate[aria-pressed="true"] {
+  border-color: var(--rule-strong);
+}
+
+/* The location note (DD22) and the caption (DD4): one muted line each, height held. */
+.map-location-note,
+.map-caption {
   margin: 0;
+  min-height: 1.4em;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* Data notices across the top of the map (D19, DD7): the map stays live around them. */
+.map-notices {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.map-notice {
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 0.85rem;
+  color: var(--text);
+  background: rgba(11, 30, 36, 0.85);
+  pointer-events: auto;
+}
+
+.map-stations-toggle {
+  white-space: nowrap;
+}
+
+/* The on-air list (DD5), folded like the strips, with Browse receivers beside its summary (DD19). */
+.map-onair {
+  position: relative;
+}
+
+.map-onair summary {
+  width: fit-content;
+  max-width: calc(100% - 10em);
+  cursor: pointer;
+  color: var(--text-strong);
   font-family: var(--font-instrument);
   font-weight: 600;
   font-size: 1.15rem;
-  color: var(--text-strong);
+}
+
+.map-onair summary:hover {
+  color: var(--text);
+}
+
+.map-onair .map-site {
+  margin-top: 12px;
+}
+
+.map-browse {
+  position: absolute;
+  top: 0;
+  right: 0;
 }
 
 .map-center {
@@ -2375,6 +2458,10 @@ html:has(.tuning-bar:not([hidden])) {
   padding: 16px;
   text-align: center;
   color: var(--muted);
+}
+
+.map-shell {
+  font-size: 0.85rem;
 }
 
 .map-overlay {
@@ -2611,7 +2698,9 @@ html:has(.tuning-bar:not([hidden])) {
 .key-listening,
 .key-last,
 .key-beacon,
-.key-navtex {
+.key-navtex,
+.key-station,
+.key-you {
   display: inline-block;
   min-width: 1.4em;
   padding: 0 0.2em;
@@ -2644,6 +2733,14 @@ html:has(.tuning-bar:not([hidden])) {
 
 .key-navtex {
   color: var(--map-navtex);
+}
+
+.key-station {
+  color: var(--map-station);
+}
+
+.key-you {
+  color: var(--map-you);
 }
 
 /* The schedule strips under the map (BeaconStrip, GhostNetStrip; #91 D10): folded like the
