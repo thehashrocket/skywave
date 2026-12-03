@@ -148,6 +148,14 @@ describe("suggestBetter with a signal station's transmitter", () => {
     expect(playingAt("london", 4_625, [london, dublin, novosibirsk])).toBeNull();
     expect(playingAt("nowhere", 4_625, [rx("nowhere", { snr: 0 }), london])).toBeNull();
   });
+
+  // Value: protects=a receiver with no position, with a station on the dial, still gets the listed-stronger offer after a real move (the path can't judge it), and not without the move; fails_when=the path branch returns null for an unplaced receiver instead of falling back, or the fallback skips the move rule; why_new=owner chose (2026-12-03) to keep the stronger offer for receivers with no position (round-2 review); seam=none; no_claim=none beyond protects
+  it("falls back to the listed-stronger rule when the one playing has no position", () => {
+    const list = [rx("nowhere", { snr: 0 }), rx("strong", { snr: 20, lat: 51.5, lon: -0.12 })];
+    const moved = suggestBetter({ receivers: list, playing: { host: "nowhere", port: 8073 }, freqKhz: 4_625, anchorKhz: 3_000, exclude: never, path });
+    expect(moved).toMatchObject({ reason: "stronger", gapDb: 20, target: { host: "strong" } });
+    expect(playingAt("nowhere", 4_625, list)).toBeNull();
+  });
 });
 
 describe("stationOnDial", () => {

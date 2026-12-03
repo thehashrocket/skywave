@@ -50,8 +50,9 @@ function faultOf(f: SignalFit, khz: number): PathFault {
  * With a station's transmitter known (`path`), "best-ranked" is rankForSignal's
  * order, and the offer is made only when that receiver passes more of the path
  * tests (distance, the midpoint's light) than the one playing, whatever the
- * move; listed SNR isn't consulted. A playing receiver with no position gets no
- * path offer, since nothing says it's badly placed.
+ * move; listed SNR isn't consulted. When the receiver playing or that one has
+ * no position, the path can't judge them, so the offer falls back to the rule
+ * without a station: a real move (or a pick) and one listed much stronger.
  */
 export function suggestBetter(a: {
   receivers: readonly Receiver[];
@@ -66,16 +67,22 @@ export function suggestBetter(a: {
   if (!playing) return null;
   const playingKey = receiverKey(playing);
   const path = a.path ?? null;
-  const ranked = path ? rankForSignal(a.receivers, path.tx, a.freqKhz, path.sun, null, path.rules) : rankReceivers(a.receivers, a.freqKhz);
-  const target = ranked.find((r) => receiverKey(r) !== playingKey && !isFull(r) && !a.exclude(r));
+  const pick = (ranked: readonly Receiver[]) => ranked.find((r) => receiverKey(r) !== playingKey && !isFull(r) && !a.exclude(r));
+  const byPath = path ? pick(rankForSignal(a.receivers, path.tx, a.freqKhz, path.sun, null, path.rules)) : undefined;
+  if (byPath && !covers(playing, a.freqKhz)) return { reason: "uncovered", target: byPath, playing };
+  if (path && byPath) {
+    const here = signalFit(playing, path.tx, a.freqKhz, path.sun, path.rules);
+    const there = signalFit(byPath, path.tx, a.freqKhz, path.sun, path.rules);
+    // Both placed: judged by the path alone. Either without a position: the path
+    // can't judge it, so the listed-stronger rule below decides (owner, 2026-12-03).
+    if (here.distanceKm !== null && there.distanceKm !== null) {
+      if (met(there) <= met(here)) return null;
+      return { reason: "path", station: path.station, fault: faultOf(here, a.freqKhz), target: byPath, playing };
+    }
+  }
+  const target = pick(rankReceivers(a.receivers, a.freqKhz));
   if (!target) return null;
   if (!covers(playing, a.freqKhz)) return { reason: "uncovered", target, playing };
-  if (path) {
-    const here = signalFit(playing, path.tx, a.freqKhz, path.sun, path.rules);
-    const there = signalFit(target, path.tx, a.freqKhz, path.sun, path.rules);
-    if (here.distanceKm === null || there.distanceKm === null || met(there) <= met(here)) return null;
-    return { reason: "path", station: path.station, fault: faultOf(here, a.freqKhz), target, playing };
-  }
   if (a.anchorKhz !== null && Math.abs(a.freqKhz - a.anchorKhz) < JUMP_KHZ) return null;
   if (target.snr === null || playing.snr === null) return null;
   const gap = target.snr - playing.snr;
