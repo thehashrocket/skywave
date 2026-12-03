@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadIdent } from "./listener-ident";
-import { trimToMessage } from "./navtex";
+import { appendTagged, type TaggedText } from "./navtex";
 import { inTuneRange, isMode, type Mode } from "./radio-types";
 import type { WideView } from "./wide-view";
 
@@ -162,6 +162,16 @@ export type DecodeState = {
 
 // Decoded text kept for the panel; older text scrolls away.
 export const DECODED_MAX_CHARS = 4000;
+
+/**
+ * Where the service was listening when it sent a NAVTEX message's header
+ * (#217 review): the receiver and the dial it confirmed, so the page names the
+ * sender for that frequency and that receiver's position, whatever the dial or
+ * the receiver is by the time the listener reads it.
+ */
+export type DecodedOrigin = { host: string; port: number; freqKhz: number };
+
+const NO_DECODED: TaggedText<DecodedOrigin> = { text: "", tags: [] };
 
 type SpectrumListener = (row: Float32Array, sampleRate: number) => void;
 
@@ -373,7 +383,12 @@ export function useRadio() {
   }, []);
   const decodeRef = useRef<DecodeRequest | null>(null);
   const [decodeState, setDecodeState] = useState<DecodeState | null>(null);
-  const [decoded, setDecoded] = useState("");
+  // The text and, for NAVTEX, each message header's origin, set together so they agree.
+  const [decodedLog, setDecodedLog] = useState(NO_DECODED);
+  // Where the service last said it's listening: what decoded text arriving now
+  // came from. A retune's old-frequency text comes before its new status (see
+  // clearDecodedOn), so this still names the old frequency for it.
+  const onAirRef = useRef<DecodedOrigin | null>(null);
   const sendDecode = useCallback((ws: WebSocket | null) => {
     const modes = decodeModesRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN || !modes?.length) return;
@@ -529,10 +544,14 @@ export function useRadio() {
         const clearAt = clearAtRef.current;
         if (clearAt !== null && state === "listening" && freqKhz !== undefined && sameKhz(freqKhz, clearAt)) {
           dropClear();
-          setDecoded("");
+          setDecodedLog(NO_DECODED);
         } else if (rejected || state === "idle" || state === "stopped") {
           dropClear();
         }
+        onAirRef.current =
+          state === "listening" && host !== undefined && port !== undefined && freqKhz !== undefined
+            ? { host, port, freqKhz }
+            : null;
         if (state === "listening") {
           serviceLiveRef.current = true;
           refusedRef.current = false;
@@ -625,8 +644,11 @@ export function useRadio() {
         const text = msg.text;
         const mode = decodeRef.current.mode;
         // NAVTEX keeps whole messages at the front, so the type filter still sees their headers (#216).
-        setDecoded((old) =>
-          mode === "navtex" ? trimToMessage(old + text, DECODED_MAX_CHARS) : (old + text).slice(-DECODED_MAX_CHARS),
+        const origin = onAirRef.current;
+        setDecodedLog((old) =>
+          mode === "navtex"
+            ? appendTagged(old, text, origin, DECODED_MAX_CHARS)
+            : { text: (old.text + text).slice(-DECODED_MAX_CHARS), tags: [] },
         );
       } else if (msg.type === "meter") {
         setMeter({ rssi: Number(msg.rssi), overflow: Boolean(msg.overflow) });
@@ -904,6 +926,7 @@ export function useRadio() {
     }
     nodeRef.current?.port.postMessage({ type: "reset" });
     listeningRef.current = null;
+    onAirRef.current = null;
     forgetOwed();
     clearScan();
     dropClear();
@@ -985,7 +1008,7 @@ export function useRadio() {
       } else {
         // A new decoder starts a clean panel: RTTY's text isn't NAVTEX's.
         if (!was || was.mode !== d.mode) {
-          setDecoded("");
+          setDecodedLog(NO_DECODED);
           dropClear();
         }
         setDecodeState({ mode: d.mode, state: "searching", markHz: d.markHz, reverse: d.reverse === true });
@@ -995,7 +1018,7 @@ export function useRadio() {
     [sendDecode, dropClear],
   );
 
-  const clearDecoded = useCallback(() => setDecoded(""), []);
+  const clearDecoded = useCallback(() => setDecodedLog(NO_DECODED), []);
   /**
    * Empties the decoded text once the service says it's listening on
    * `freqKhz`, not now: a retune first sends what the old frequency's decoder
@@ -1064,7 +1087,9 @@ export function useRadio() {
     viewError,
     decodeModes,
     decodeState,
-    decoded,
+    decoded: decodedLog.text,
+    /** For NAVTEX, where each message header in `decoded` came in, in order; null if unknown. */
+    decodedOrigins: decodedLog.tags,
     setDecode,
     clearDecoded,
     clearDecodedOn,

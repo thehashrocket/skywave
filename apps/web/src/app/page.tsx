@@ -65,7 +65,6 @@ import { noiseKey, rankByNoise } from "@/lib/noise-rank";
 import { channelAtDial, lastStationLetter, type NavtexChannel } from "@/lib/navtex";
 import { useNoise } from "@/lib/use-noise";
 import { useHeld } from "@/lib/use-held";
-import { useHeaderChannels } from "@/lib/use-header-channels";
 import { useBetterReceiver } from "@/lib/use-better-receiver";
 import { useMapAdmission } from "@/lib/use-map-admission";
 import { useListenTracking } from "@/lib/use-listen-tracking";
@@ -1412,18 +1411,43 @@ export default function ListenPage() {
         : undefined,
     [playingListed],
   );
+  // Where each NAVTEX message header came in (#217 review), from where the service
+  // was when it sent it: the NAVTEX frequency (null off all three) and that
+  // receiver's position when the list has it. The decode panel names each
+  // message's station by these, so a retune or a receiver switch renames none.
+  const headerOrigins = useMemo(
+    () =>
+      radio.decodedOrigins.map((o) => {
+        const r = o ? findReceiver(receivers, o.host, o.port) : undefined;
+        return {
+          khz: o ? (channelAtDial(o.freqKhz)?.khz ?? null) : null,
+          place: r?.lat !== undefined && r.lon !== undefined ? { lat: r.lat, lon: r.lon } : undefined,
+        };
+      }),
+    [radio.decodedOrigins, receivers],
+  );
   // The NAVTEX stations the map draws while the NAVTEX decoder is on (#217): the
-  // frequency tuned, and the letter of the last message, its sender ringed on the
-  // frequency it came in on (headerKhz, which the decode panel names stations by).
-  // Primitives first, so the layer is a new object only when one changes.
+  // frequency tuned, and the letter of the last message, its sender ringed as
+  // the decode panel names it. Primitives first, so the layer is a new object
+  // only when one changes.
   const navtexOn = decodeOn === "navtex";
   const navtexKhz = navtexOn ? (channelAtDial(freqKhz)?.khz ?? null) : null;
-  const headerKhz = useHeaderChannels(navtexOn ? radio.decoded : "", navtexKhz);
   const navtexHeard = useMemo(() => (navtexOn ? lastStationLetter(radio.decoded) : null), [navtexOn, radio.decoded]);
-  const heardKhz = headerKhz.at(-1) ?? null;
+  const heardFrom = headerOrigins.at(-1);
+  const heardKhz = heardFrom?.khz ?? null;
+  const heardLat = heardFrom?.place?.lat;
+  const heardLon = heardFrom?.place?.lon;
   const navtexLayer = useMemo(
-    () => (navtexOn ? { khz: navtexKhz, heard: navtexHeard, heardKhz, place: receiverPlace } : null),
-    [navtexOn, navtexKhz, navtexHeard, heardKhz, receiverPlace],
+    () =>
+      navtexOn
+        ? {
+            khz: navtexKhz,
+            heard: navtexHeard,
+            heardKhz,
+            place: heardLat !== undefined && heardLon !== undefined ? { lat: heardLat, lon: heardLon } : undefined,
+          }
+        : null,
+    [navtexOn, navtexKhz, navtexHeard, heardKhz, heardLat, heardLon],
   );
   // Where audio comes from, as the strip, the status row and the tuning bar all name it.
   const playingPlace = playingNow ? listedPlace || playingNow.host : "";
@@ -2188,8 +2212,7 @@ export default function ListenPage() {
           canDecode={radio.decodeModes?.includes(decodeState.mode) === true}
           playing={status.state === "listening"}
           tunedKhz={freqKhz}
-          headerKhz={headerKhz}
-          place={receiverPlace}
+          headerOrigins={headerOrigins}
           onReverse={() => setDecode({ mode: decodeState.mode, reverse: !decodeState.reverse })}
           onClear={radio.clearDecoded}
           onOff={() => setDecode(null)}

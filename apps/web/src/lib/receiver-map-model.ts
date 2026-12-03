@@ -206,8 +206,8 @@ export function beaconFeatures(layer: BeaconLayer) {
  * The NAVTEX station layer (#217), while the NAVTEX decoder is on: `khz` the
  * NAVTEX frequency tuned (null off all three), `heard` the letter of the last
  * message decoded and `heardKhz` the frequency it came in on (null off all
- * three), and `place` the playing receiver's, to tell which station of
- * several with that letter it was.
+ * three), and `place` the position of the receiver that heard it, to tell
+ * which station of several with that letter it was.
  */
 export type NavtexLayer = { khz: number | null; heard: string | null; heardKhz: number | null; place?: LatLon };
 

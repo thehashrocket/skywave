@@ -604,7 +604,19 @@ export const NAVTEX_STATIONS: readonly NavtexStation[] = [
     lon: -64.6577,
     freqs: [{ khz: 518, b1: "B" }],
   },
-  { name: "Moisie", country: "Canada", areas: [4], lat: 50.1958, lon: -66.1123, freqs: [{ khz: 518, b1: "C" }] },
+  // GISIS lists Moisie, Rio Gallegos and Mar del Plata once per frequency, metres
+  // to under 2 km apart: one site each here (#217 review), at the 518 entry's position.
+  {
+    name: "Moisie",
+    country: "Canada",
+    areas: [4],
+    lat: 50.1958,
+    lon: -66.1123,
+    freqs: [
+      { khz: 518, b1: "C" },
+      { khz: 490, b1: "D" },
+    ],
+  },
   {
     name: "Port Caledonia",
     country: "Canada",
@@ -747,7 +759,10 @@ export const NAVTEX_STATIONS: readonly NavtexStation[] = [
     areas: [6],
     lat: -51.6167,
     lon: -69.2167,
-    freqs: [{ khz: 518, b1: "N" }],
+    freqs: [
+      { khz: 518, b1: "N" },
+      { khz: 490, b1: "B" },
+    ],
   },
   {
     name: "Mar del Plata",
@@ -755,7 +770,10 @@ export const NAVTEX_STATIONS: readonly NavtexStation[] = [
     areas: [6],
     lat: -38.0652,
     lon: -57.5417,
-    freqs: [{ khz: 518, b1: "Q" }],
+    freqs: [
+      { khz: 518, b1: "Q" },
+      { khz: 490, b1: "E" },
+    ],
   },
   {
     name: "La Paloma",
@@ -1340,16 +1358,6 @@ export const NAVTEX_STATIONS: readonly NavtexStation[] = [
     lat: 35.5355,
     lon: 35.775,
     freqs: [{ khz: 490, b1: "K", quiet: "suspended" }],
-  },
-  { name: "Moisie", country: "Canada", areas: [4], lat: 50.1958, lon: -66.1122, freqs: [{ khz: 490, b1: "D" }] },
-  { name: "Rio Gallegos", country: "Argentina", areas: [6], lat: -51.6167, lon: -69.2, freqs: [{ khz: 490, b1: "B" }] },
-  {
-    name: "Mar del Plata",
-    country: "Argentina",
-    areas: [6],
-    lat: -38.05,
-    lon: -57.5333,
-    freqs: [{ khz: 490, b1: "E" }],
   },
   { name: "Yangon Radio", country: "Myanmar", areas: [8], lat: 16.7108, lon: 96.288, freqs: [{ khz: 490, b1: "Q" }] },
   { name: "UMM QASR", country: "Iraq", areas: [9], lat: 30.0315, lon: 47.948, freqs: [{ khz: 490, b1: "W" }] },

@@ -137,23 +137,33 @@ describe("DecodePanel", () => {
     expect(log.textContent).toBe("HER OUT\nStation K · Weather forecast · No. 01ZCZC KE01\nGALE W*RNING […] END\nNNNN\n");
   });
 
-  // Value: protects=#217 each header names the station its letter is on the frequency that message came in on, nearest the receiver, or the candidates with no position, and one that came in off NAVTEX reads as before; fails_when=a repeated letter names a station across the world, a message is named for another message's frequency (review D4), the note shows for one off the three frequencies, or the raw line changes; why_new=station lookup (#217); seam=receiver position (place prop), per-message frequency (headerKhz prop), real station table; no_claim=that the station is actually transmitting
+  // Value: protects=#217 each header names the station its letter is on the frequency that message came in on, nearest the receiver that heard it, or the candidates with no position, and one that came in off NAVTEX reads as before; fails_when=a repeated letter names a station across the world, a message is named for another message's frequency (review D4) or another receiver's position (review D7), the note shows for one off the three frequencies, or the raw line changes; why_new=station lookup (#217); seam=per-message origin (headerOrigins prop), real station table; no_claim=that the station is actually transmitting
   it("names the station a NAVTEX letter is", () => {
-    const text = "ZCZC KE01\nFAIR\nNNNN\nZCZC KE02\nRAIN\nNNNN\n";
+    const text = "ZCZC KE01\nFAIR\nNNNN\nZCZC KE02\nRAIN\nNNNN\nZCZC KE03\nSNOW\nNNNN\n";
     const props = { ...panelProps, state: { mode: "navtex", state: "locked", reverse: false } as const, text, canDecode: true, playing: true };
     const headers = () => [...screen.getByLabelText("Decoded text").querySelectorAll(".navtex-header")].map((e) => e.textContent);
     const london = { lat: 51.5, lon: -0.1 };
-    // The first came in on 518, the second on 490 after the dial moved (the dial now is beside the point).
-    const { rerender } = render(<DecodePanel {...props} tunedKhz={7000} headerKhz={[518, 490]} place={london} />);
+    const kodiak = { lat: 57.8, lon: -152.5 };
+    // 518 near London; 490 after the dial moved; 518 again from a receiver in Alaska.
+    // The dial now is beside the point.
+    const origins = [
+      { khz: 518, place: london },
+      { khz: 490, place: london },
+      { khz: 518, place: kodiak },
+    ];
+    const { rerender } = render(<DecodePanel {...props} tunedKhz={7000} headerOrigins={origins} />);
     expect(headers()).toEqual([
       "Station K (Niton, UK) · Weather forecast · No. 01",
       "Station K (Ain Taya Radio, Algeria) · Weather forecast · No. 02",
+      "Station K (Kushiro, Japan) · Weather forecast · No. 03",
     ]);
-    rerender(<DecodePanel {...props} tunedKhz={516.3} headerKhz={[518, 518]} />);
+    rerender(<DecodePanel {...props} tunedKhz={516.3} headerOrigins={[{ khz: 518 }]} />);
     // No position: the candidates, three named and the rest counted, none picked.
     expect(headers()[0]).toMatch(/^Station K \([^;]+; [^;]+; [^;]+ \+\d+ more\) · Weather forecast · No. 01$/);
-    rerender(<DecodePanel {...props} tunedKhz={516.3} headerKhz={[null, null]} place={london} />);
+    // Off the three frequencies, or with no origin at all: no name.
+    rerender(<DecodePanel {...props} tunedKhz={516.3} headerOrigins={[{ khz: null, place: london }]} />);
     expect(headers()[0]).toBe("Station K · Weather forecast · No. 01");
+    expect(headers()[1]).toBe("Station K · Weather forecast · No. 02");
     expect(screen.getByLabelText("Decoded text").querySelector(".navtex-raw")!.textContent).toBe("ZCZC KE01");
   });
 

@@ -117,25 +117,6 @@ export function lastStationLetter(text: string): string | null {
   return last ? headerOf(last).station : null;
 }
 
-/** Each message header in a decoded text, in order, and the NAVTEX frequency it came in on. */
-export type HeaderChannels = { text: string; raws: readonly string[]; khz: readonly (number | null)[] };
-
-/**
- * The NAVTEX frequency each message header in `text` came in on (#217 review),
- * so a message keeps its station's name after the dial moves: headers `prev`
- * already had keep theirs, and new ones get `khz`, the frequency tuned now
- * (null off all three). The trim drops whole messages from the front, so the
- * old headers are found as the new list's start after the fewest dropped.
- */
-export function assignHeaderChannels(prev: HeaderChannels, text: string, khz: number | null): HeaderChannels {
-  const raws = [...text.matchAll(HEADER)].map((m) => m[0]);
-  const old = prev.raws;
-  let dropped = 0;
-  while (dropped < old.length && !old.slice(dropped).every((r, i) => i >= raws.length || raws[i] === r)) dropped++;
-  const kept = prev.khz.slice(dropped, dropped + raws.length);
-  return { text, raws, khz: raws.map((_, i) => (i < kept.length ? kept[i]! : khz)) };
-}
-
 export type NavtexSegment =
   /** Text outside any message: picked up mid-message, or between messages. */
   | { kind: "text"; text: string }
@@ -205,6 +186,38 @@ export function trimToMessage(text: string, max: number): string {
   }
   const at = kept.search(HEADER_SEARCH);
   return at >= 0 ? kept.slice(at) : kept;
+}
+
+/**
+ * Decoded NAVTEX text and, for each message header in it in order, where that
+ * header came in (#217 review): the tag it was appended with, null if unknown.
+ */
+export type TaggedText<T> = { text: string; tags: readonly (T | null)[] };
+
+function countHeaders(text: string): number {
+  let n = 0;
+  for (const _ of text.matchAll(HEADER)) n++;
+  return n;
+}
+
+/**
+ * Appends a chunk of decoded text, trimmed as trimToMessage does, tagging the
+ * headers it completes with `tag` (#217 review: where the service was when it
+ * sent them). Counted, not matched by text, so a repeated bulletin's identical
+ * header can't take another's tag: the headers the trim drops are the first
+ * ones, and a header it re-sends ahead of a gap mark is still its message's.
+ */
+export function appendTagged<T>(log: TaggedText<T>, chunk: string, tag: T | null, max: number): TaggedText<T> {
+  const joined = log.text + chunk;
+  const before = countHeaders(log.text);
+  // The headers already in keep their tags; unknown should the two ever disagree.
+  const old: (T | null)[] =
+    log.tags.length >= before
+      ? log.tags.slice(log.tags.length - before)
+      : [...Array<T | null>(before - log.tags.length).fill(null), ...log.tags];
+  const all = [...old, ...Array<T | null>(countHeaders(joined) - before).fill(tag)];
+  const text = trimToMessage(joined, max);
+  return { text, tags: all.slice(all.length - countHeaders(text)) };
 }
 
 /**

@@ -87,8 +87,7 @@ export function DecodePanel({
   canDecode,
   playing,
   tunedKhz,
-  headerKhz,
-  place,
+  headerOrigins,
   onReverse,
   onClear,
   onOff,
@@ -102,12 +101,11 @@ export function DecodePanel({
   /** Where the dial is, to show which NAVTEX frequency is tuned. */
   tunedKhz: number;
   /**
-   * The NAVTEX frequency each message header in `text` came in on, in order
-   * (useHeaderChannels), to name its station on that frequency (#217).
+   * Where each message header in `text` came in, in order (#217): the NAVTEX
+   * frequency (null off all three) and the receiver's position, to name the
+   * station its letter is there, nearest that receiver.
    */
-  headerKhz?: readonly (number | null)[];
-  /** The playing receiver's position, to name the nearest station a NAVTEX letter may be (#217). */
-  place?: LatLon;
+  headerOrigins?: readonly { khz: number | null; place?: LatLon }[];
   onReverse: () => void;
   onClear: () => void;
   onOff: () => void;
@@ -121,7 +119,7 @@ export function DecodePanel({
   const [hidden, setHidden] = useState<ReadonlySet<NavtexGroup>>(loadHiddenGroups);
   // Messages the filter keeps (a type it couldn't read always stays), and how many it hid.
   // Each names the station its letter is on the frequency it came in on, nearest
-  // the receiver (#217); one that came in off the three frequencies, none.
+  // the receiver that heard it (#217); one that came in off the three frequencies, none.
   const { shown, hiddenCount } = useMemo(() => {
     if (!navtex) return { shown: [], hiddenCount: 0 };
     const all = splitMessages(text);
@@ -132,12 +130,14 @@ export function DecodePanel({
         shown.push(s);
         continue;
       }
-      const khz = headerKhz?.[at++] ?? undefined;
+      const from = headerOrigins?.[at++];
       const g = groupOf(s.header.type);
-      if (g === null || !hidden.has(g)) shown.push({ ...s, note: stationNote(s.header.station, khz, place) });
+      if (g === null || !hidden.has(g)) {
+        shown.push({ ...s, note: stationNote(s.header.station, from?.khz ?? undefined, from?.place) });
+      }
     }
     return { shown, hiddenCount: all.length - shown.length };
-  }, [navtex, text, hidden, headerKhz, place]);
+  }, [navtex, text, hidden, headerOrigins]);
   // Memoized: the page re-renders on every S-meter update.
   const navtexLog = useMemo(() => (navtex ? navtexText(shown) : null), [navtex, shown]);
 

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PASSBANDS } from "./radio-types";
 import {
   NAVTEX_CHANNELS,
-  assignHeaderChannels,
+  appendTagged,
   channelAtDial,
   groupOf,
   headerLine,
@@ -13,7 +13,7 @@ import {
   splitMessages,
   trimToMessage,
   typeName,
-  type HeaderChannels,
+  type TaggedText,
 } from "./navtex";
 
 afterEach(() => {
@@ -59,20 +59,30 @@ describe("navtex", () => {
     expect(lastStationLetter("no header")).toBeNull();
   });
 
-  // Value: protects=#217 review D4: each message keeps the NAVTEX frequency it came in on after the dial moves, through the trim dropping messages from the front and a clear; fails_when=messages already in are reassigned the frequency tuned now, the trim shifts frequencies onto the wrong messages, or a cleared panel keeps old ones; why_new=per-message frequency (review D4); seam=none; no_claim=decoder lag right after a retune (a header that arrives then gets the new frequency)
-  it("keeps the frequency each message came in on", () => {
-    const none: HeaderChannels = { text: "", raws: [], khz: [] };
-    const a = assignHeaderChannels(none, "ZCZC KE01\nFAIR\nNNNN\n", 518);
-    expect(a.khz).toEqual([518]);
-    // Same text, dial moved: unchanged. More text on 490: the new message is 490's.
-    expect(assignHeaderChannels(a, a.text, 490).khz).toEqual([518]);
-    const b = assignHeaderChannels(a, `${a.text}ZCZC KE01\nRAIN\nNNNN\nZCZC TA02\n`, 490);
-    expect(b.khz).toEqual([518, 490, 490]);
-    // The trim drops the first message: the rest keep theirs; one more arrives off the three.
-    const c = assignHeaderChannels(b, "ZCZC KE01\nRAIN\nNNNN\nZCZC TA02\nWRECK\nNNNN\nZCZC KE03\n", null);
-    expect(c.khz).toEqual([490, 490, null]);
-    // Cleared, then new text: the frequency tuned then.
-    expect(assignHeaderChannels(assignHeaderChannels(c, "", 518), "ZCZC KE04\n", 4209.5).khz).toEqual([4209.5]);
+  // Value: protects=#217 review D6: each message header keeps the tag of the chunk that completed it, through the trim dropping messages from the front, a trim that re-sends a header ahead of a gap mark, and repeated bulletins with identical headers; fails_when=a trim shifts tags onto the wrong messages (Codex: two identical KE01 headers, the first dropped, the survivor takes the dropped one's tag), new headers take an old tag, or a header split across chunks is lost; why_new=per-message origin (review D6, replaces after-the-fact header matching); seam=none; no_claim=where the service was (use-radio tests)
+  it("tags each header with the chunk that brought it", () => {
+    const none: TaggedText<string> = { text: "", tags: [] };
+    const msg = "ZCZC KE01\nA\nNNNN\n"; // 17 characters
+    const a = appendTagged(none, msg, "518", 1000);
+    expect(a).toEqual({ text: msg, tags: ["518"] });
+    // The same bulletin again, from 490: identical header, its own tag.
+    const b = appendTagged(a, msg, "490", 1000);
+    expect(b.tags).toEqual(["518", "490"]);
+    // The trim drops the first copy: the survivor is the 490 one.
+    expect(appendTagged(b, "", null, msg.length)).toEqual({ text: msg, tags: ["490"] });
+    // A trim and a third copy in one chunk: the first dropped, the rest in order.
+    expect(appendTagged(b, msg, "4209.5", 2 * msg.length).tags).toEqual(["490", "4209.5"]);
+    // A header split across chunks is the one that completes it's.
+    const half = appendTagged(none, "ZCZC K", "518", 1000);
+    expect(half.tags).toEqual([]);
+    expect(appendTagged(half, "E01\nX", "490", 1000).tags).toEqual(["490"]);
+    // A message longer than the cap keeps its header (and tag) ahead of a gap mark.
+    const long = appendTagged(none, `ZCZC KE01\n${"A".repeat(30)}`, "518", 20);
+    expect(long.text.startsWith("ZCZC KE01[…]")).toBe(true);
+    expect(long.tags).toEqual(["518"]);
+    // Unknown origins stay null, and tags that ever fell short read as unknown.
+    expect(appendTagged(none, msg, null, 1000).tags).toEqual([null]);
+    expect(appendTagged({ text: msg, tags: [] }, msg, "490", 1000).tags).toEqual([null, "490"]);
   });
 
   // Value: protects=decoded text splits into messages at ZCZC and NNNN without losing a character; fails_when=text between messages is dropped, a message with a lost NNNN swallows the next one, or a message cut off at the end disappears; why_new=no message parsing before (#216); seam=none; no_claim=what the decoder emits (radio tests)

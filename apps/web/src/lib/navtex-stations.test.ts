@@ -88,7 +88,7 @@ describe("navtex-stations", () => {
     expect(stationNote("J", 518, ANCHORAGE)).toBe("Kodiak, USA");
   });
 
-  // Value: protects=a typo in the station table (a bad letter, an unknown frequency, a NAVAREA past XXI, out-of-range coordinates, a letter twice on one frequency, a station twice) fails the build; fails_when=such a row reaches the decode note, the map or /signals/navtex; why_new=no NAVTEX data before (#217); seam=none; no_claim=that the rows match GISIS
+  // Value: protects=a typo in the station table (a bad letter, an unknown frequency, a NAVAREA past XXI, out-of-range coordinates, a letter twice on one frequency, a site listed twice, even at slightly different coordinates) fails the build; fails_when=such a row reaches the decode note, the map or /signals/navtex (review D8: Moisie, Rio Gallegos and Mar del Plata drew two dots each); why_new=no NAVTEX data before (#217); seam=none; no_claim=that the rows match GISIS
   it("has a well-formed station table and source", () => {
     const khzs = new Set(NAVTEX_CHANNELS.map((c) => c.khz));
     expect(NAVTEX_STATIONS.length).toBeGreaterThan(150);
@@ -105,8 +105,10 @@ describe("navtex-stations", () => {
       const pairs = s.freqs.map((f) => `${f.khz} ${f.b1}`);
       expect(new Set(pairs).size, s.name).toBe(pairs.length);
     }
-    const sites = NAVTEX_STATIONS.map((s) => `${s.name}, ${s.country} ${s.lat} ${s.lon}`);
-    expect(new Set(sites).size).toBe(sites.length);
+    // One row per site, its frequencies together (#217 review: GISIS lists some
+    // sites once per frequency, which drew two dots and two page entries).
+    const sites = NAVTEX_STATIONS.map((s) => `${s.name}, ${s.country}`);
+    expect(sites.filter((s, i) => sites.indexOf(s) !== i)).toEqual([]);
     expect(NAVTEX_SOURCE.read).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(NAVTEX_SOURCE.url).toMatch(/^https:\/\//);
     expect([1, 17, 21].map(navareaName)).toEqual(["NAVAREA I", "NAVAREA XVII", "NAVAREA XXI"]);
