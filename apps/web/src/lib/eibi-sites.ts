@@ -3,9 +3,10 @@
  * is sent from. The schedule CSV gives a site code in its Remarks column;
  * the README's "IV) Transmitter site codes" section maps codes to places and
  * coordinates. The table stays on the server; the page gets only each placed
- * site's key and one point (stations.ts forPageSchedule), for the
- * better-receiver offer's path tests (#72 D7/D13 kept sites off the page until
- * the owner opened them for that). `siteKey` is shared, since lib/eibi.ts
+ * site's key, one point, its place name and its host country's name
+ * (stations.ts forPageSchedule), for the better-receiver offer's path tests
+ * and the world map's caption (#72 D7/D13 kept sites off the page until the
+ * owner opened them for that; D31 added the names). `siteKey` is shared, since lib/eibi.ts
  * keys each row as it parses.
  *
  * README: http://www.eibispace.de/dx/README.TXT (one file, not per season).
@@ -36,8 +37,12 @@ export const MIN_SHARE = 0.8;
  */
 export const MAX_SITE_COORDS = 20;
 
-/** One site code: its host country (ITU code) and every coordinate EiBi lists for it, as [lat, lon]. */
-export type Site = { country: string; coords: [number, number][] };
+/**
+ * One site code: its host country (ITU code), every coordinate EiBi lists for
+ * it, as [lat, lon], and its place name as siteName cleans it ("Nauen"),
+ * left out when the line gives none.
+ */
+export type Site = { country: string; coords: [number, number][]; name?: string };
 
 /**
  * Sites by key: "ITU-code" for a coded site ("RUS-s", case-sensitive: CHN
@@ -53,6 +58,49 @@ const CODED = /^([A-Za-z0-9]{1,3})-(.*)$/;
 // 34N32-69E20, 26S07'40"-28E12'20", and the file's slips: a missing dash
 // (20S05'06"146E15'34") or a stray space (20S 43'31"-139E29'14").
 const COORD = /(\d{1,2})([NS])\s?(\d{2})(?:'(\d{2})")?-?(\d{1,3})([EW])(\d{2})(?:'(\d{2})")?/g;
+
+/** A bracket part that is only technical: a power ("500kW", "1x100kW = 2x50kW", "CRI 150 kW") or a bare number ("864"). */
+const TECHNICAL = /\d\s*kW\b|^\d+$/i;
+
+/**
+ * A site's place name from the text before its first coordinate, for the
+ * page's captions and headings (D31): "k-Kabul / Pol-e-Charkhi 34N32-69E20"
+ * reads "Kabul / Pol-e-Charkhi". The rule:
+ * - the leading code ("k-") is already gone; a trailing "except:" (on a
+ *   country's default site, "AFS: Meyerton 26S35-28E08 except:") and loose
+ *   ",;:-" at the end go;
+ * - a quoted bare number goes ("Beijing-Matoucun \"572\"" is a station number);
+ * - a bracket keeps its place parts and loses its technical ones (TECHNICAL):
+ *   "(Durres, 500kW)" reads "(Durres)", "(1x100kW = 2x50kW)" goes, while
+ *   "Luena (Moxico)" or "(Radio Tirana)" stay as place or operator notes;
+ * - a power outside brackets goes too ("Saftica 100kW" reads "Saftica");
+ * - runs of spaces become one.
+ * Undefined when nothing is left.
+ */
+export function siteName(text: string): string | undefined {
+  const at = text.search(new RegExp(COORD.source));
+  const name = (at < 0 ? text : text.slice(0, at))
+    .replace(/"\d+"/g, " ")
+    .replace(/\(([^()]*)\)/g, (_, inner: string) => {
+      const kept = inner
+        .split(/[,;]/)
+        .map((part) => part.trim())
+        .filter((part) => part && !TECHNICAL.test(part));
+      return kept.length ? `(${kept.join(", ")})` : " ";
+    })
+    .replace(/\b\d+(?:[.,/x]\d+)*\s*kW\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\s*\bexcept:?\s*$/i, "")
+    .replace(/[\s,;:-]+$/, "")
+    .trim();
+  return name || undefined;
+}
+
+/** A site from one line's text (after any code): a nameless one has no `name` key, so its JSON stays as before. */
+function newSite(country: string, text: string): Site {
+  const name = siteName(text);
+  return { country, coords: coordsIn(text), ...(name !== undefined && { name }) };
+}
 
 function coordsIn(text: string): [number, number][] {
   const out: [number, number][] = [];
@@ -96,15 +144,15 @@ export function parseSites(readme: string, previous?: SiteTable): SiteTable {
     if (!coded) {
       if (head) {
         // A country's only or default site, on the country's own line.
-        last = { country, coords: coordsIn(body) };
+        last = newSite(country, body);
         sites.set(country, last);
       } else if (last) {
-        // A wrapped line: more of the entry above.
+        // A wrapped line: more coordinates for the entry above, never its name.
         last.coords.push(...coordsIn(body));
       }
       continue;
     }
-    last = { country, coords: coordsIn(coded[2]!) };
+    last = newSite(country, coded[2]!);
     sites.set(`${country}-${coded[1]}`, last);
   }
   // After wrapped lines, so a long group is capped as a whole.

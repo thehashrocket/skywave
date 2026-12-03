@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import snapshot from "@/server/eibi-snapshot.json";
-import { candidateFor, MAX_SITE_COORDS, MIN_SHARE, MIN_SITES, parseSites, siteKey, sitesFromJson, sitesToJson } from "./eibi-sites";
+import {
+  candidateFor,
+  MAX_SITE_COORDS,
+  MIN_SHARE,
+  MIN_SITES,
+  parseSites,
+  siteKey,
+  siteName,
+  sitesFromJson,
+  sitesToJson,
+} from "./eibi-sites";
 
 /** EiBi's README around the given site lines, padded past MIN_SITES with made-up sites in country "ZZZ". */
 function readme(lines: string[], filler = MIN_SITES) {
@@ -40,13 +50,13 @@ describe("EiBi transmitter sites", () => {
         "   USA: ob-San Luis Obispo, CA, 3 tx sites: San Luis Obispo 35N13-120W52, Ragged Point 35N47-121W20, Vandenberg 34N35-120W39",
       ]),
     );
-    expect(sites.get("AFS")).toEqual({ country: "AFS", coords: [[-26.5833, 28.1333]] });
+    expect(sites.get("AFS")).toEqual({ country: "AFS", coords: [[-26.5833, 28.1333]], name: "Meyerton" });
     expect(sites.get("AFS-j")!.coords).toEqual([[-26.1278, 28.2056]]);
     expect(sites.get("AUS-ct")!.coords).toEqual([[-20.085, 146.2594]]);
     expect(sites.get("AUS-mi")!.coords).toEqual([[-20.7253, 139.4872]]);
-    expect(sites.get("AUS-xx")).toEqual({ country: "AUS", coords: [] });
+    expect(sites.get("AUS-xx")).toEqual({ country: "AUS", coords: [], name: "Unknown Location" });
     // Impossible numbers (latitude past 90, minutes past 59) place nothing rather than a bogus point.
-    expect(sites.get("AUS-zz")).toEqual({ country: "AUS", coords: [] });
+    expect(sites.get("AUS-zz")).toEqual({ country: "AUS", coords: [], name: "Misprinted" });
     expect(sites.get("CHN-b")!.coords).toEqual([[39.75, 116.8167]]);
     expect(sites.get("CHN-B")!.coords).toEqual([[39.8833, 116.5667]]);
     expect(sites.get("E-to")!.coords).toEqual([[40.5, -3.45]]);
@@ -55,6 +65,45 @@ describe("EiBi transmitter sites", () => {
       [35.7833, -121.3333],
       [34.5833, -120.65],
     ]);
+  });
+
+  // Value: protects=D31 each site keeps a readable place name from the text before its first coordinate: code and trailing "except:" gone, technical brackets (power, bare numbers) and quoted station numbers dropped while place and operator brackets stay, a wrapped line never renames the entry above, and a line with no name leaves `name` out (and out of the JSON round trip); fails_when=the map caption shows "500kW", "except:", a code prefix, a continuation line's text, or an empty name; why_new=D31 world map caption and list headings; seam=none; no_claim=every one of EiBi's free-text notes reads well (lines copied from the 2026-12-03 README)
+  it("keeps each site's place name", () => {
+    const sites = parseSites(
+      readme([
+        "   AFG: k-Kabul / Pol-e-Charkhi 34N32-69E20",
+        "   AFS: Meyerton 26S35-28E08 except:",
+        `   AGL: L-Luena (Moxico) 11S47'00"-19E55'19"`,
+        "   ALB: f-Fllake (Durres, 500kW) 41N22-19E30",
+        "        s-Shijiak (Radio Tirana) (1x100kW = 2x50kW) 41N20-19E33",
+        `   CHN: b-Beijing-Matoucun "572" (100 kW CNR1) 39N45-116E49`,
+        `        s-Shijiazhuang "723" (Hebei; Nanpozhuang CRI 500 kW; Huikou CNR 100 kW) 38N13-114E06`,
+        "   ROU: s-Saftica 100kW 44N38-27E05",
+        "   E:   to-Torrejón de Ardoz (Pegaso, Pavon, Brujo) 40N30-03W27",
+        "           Jota,Polar-Zaragoza; Perseo-Alcala de los Gazules 36N20-05W50",
+        "   XYZ: n-   34N00-010E00",
+        "        w-(500kW) 35N00-010E00",
+      ]),
+    );
+    const name = (key: string) => sites.get(key)?.name;
+    expect(name("AFG-k")).toBe("Kabul / Pol-e-Charkhi");
+    expect(name("AFS")).toBe("Meyerton");
+    expect(name("AGL-L")).toBe("Luena (Moxico)");
+    expect(name("ALB-f")).toBe("Fllake (Durres)");
+    expect(name("ALB-s")).toBe("Shijiak (Radio Tirana)");
+    expect(name("CHN-b")).toBe("Beijing-Matoucun");
+    expect(name("CHN-s")).toBe("Shijiazhuang (Hebei)");
+    expect(name("ROU-s")).toBe("Saftica");
+    // The wrapped line adds its coordinate and leaves the name alone.
+    expect(sites.get("E-to")).toEqual({ country: "E", coords: [[40.5, -3.45], [36.3333, -5.8333]], name: "Torrejón de Ardoz (Pegaso, Pavon, Brujo)" });
+    // No name, or only a technical note: no name key at all, before and after JSON.
+    expect(sites.get("XYZ-n")).toEqual({ country: "XYZ", coords: [[34, 10]] });
+    expect(sites.get("XYZ-w")).not.toHaveProperty("name");
+    const back = sitesFromJson(JSON.parse(JSON.stringify(sitesToJson(sites))));
+    expect(back.get("AFG-k")).toEqual(sites.get("AFG-k"));
+    expect(back.get("XYZ-n")).not.toHaveProperty("name");
+    expect(siteName("")).toBeUndefined();
+    expect(siteName("Dural/Sydney NSW -33S41'55\"-151E03'20\"")).toBe("Dural/Sydney NSW");
   });
 
   // Value: protects=with no earlier table, a file without the site section or under the MIN_SITES floor throws (giving its count and the floor), so an error page never becomes the first table; fails_when=an error page or truncated first download is taken as the table; why_new=#72 D11; seam=none; no_claim=a broken file that still lists 1,000+ sites
@@ -92,12 +141,15 @@ describe("EiBi transmitter sites", () => {
     expect(largest).toBeLessThan(MAX_SITE_COORDS);
   });
 
-  // Value: protects=the bundled table is a parsed README: past MIN_SITES, case kept (CHN b and B differ), and stored in the exact form sitesToJson writes; fails_when=the snapshot is written by a broken parser, merges case, or loses its sites; why_new=#72 D2 (bundled fallback); seam=reads eibi-snapshot.json; no_claim=that the bundled table is current, or any one site's coordinates (they change with EiBi)
+  // Value: protects=the bundled table is a parsed README: past MIN_SITES, case kept (CHN b and B differ), place names kept (D31), and stored in the exact form sitesToJson writes; fails_when=the snapshot is written by a broken parser, merges case, loses its sites, or was regenerated without names; why_new=#72 D2 (bundled fallback); seam=reads eibi-snapshot.json; no_claim=that the bundled table is current, or any one site's coordinates (they change with EiBi)
   it("bundles a real site table", () => {
     const sites = sitesFromJson(snapshot.sites);
     expect(sites.size).toBeGreaterThanOrEqual(MIN_SITES);
     expect(sites.get("CHN-b")).not.toEqual(sites.get("CHN-B"));
     expect(sitesToJson(sites)).toEqual(snapshot.sites);
+    // D31: the bundled table carries place names, for the map's caption.
+    expect(sites.get("D-n")?.name).toBe("Nauen");
+    expect([...sites.values()].filter((s) => s.name).length).toBeGreaterThanOrEqual(MIN_SITES);
   });
 
   // Value: protects=a schedule row's Remarks become the README's keys: a plain code in the station's country (also written "-x", as on 4346 kHz NMC Fax "-pr" in b26), "/ABC" and "/ABC-x" in the host country, blank as the country itself, and anything else as no key; fails_when=a relay site is looked up in the station's country or a remark is misread as a code; why_new=#72 site keys; seam=none; no_claim=none beyond protects
