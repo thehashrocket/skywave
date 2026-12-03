@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { rowOnDial, type StationRow, type StationSite } from "@/lib/station-map-model";
+import { khzText } from "@/lib/station-pages";
 
 /** Rows shown per site before "Show all N" (D21). */
 export const SITE_ROWS = 8;
@@ -12,8 +13,6 @@ export function siteNote(site: Pick<StationSite, "confidence">): string | null {
   if (site.confidence === "country") return "Country only: exact site unknown";
   return null;
 }
-
-const khzLabel = (khz: number) => khz.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 /**
  * One site's broadcasts, as a map card or the on-air list shows them (DD18,
@@ -38,12 +37,17 @@ export function MapStationRows({
 }) {
   const [all, setAll] = useState(false);
   const shown = all ? rows : rows.slice(0, SITE_ROWS);
+  // Show all goes away once pressed: focus moves to the first row it revealed, not to the page.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (all) list.current?.children[SITE_ROWS]?.querySelector<HTMLElement>("a, button")?.focus();
+  }, [all]);
   const note = siteNote(site);
   return (
     <div className="map-site" data-site={site.key}>
       <Heading className="map-site-heading">{site.label}</Heading>
       {note && <p className="map-site-note">{note}</p>}
-      <ul className="map-rows">
+      <ul ref={list} className="map-rows">
         {shown.map((r) => (
           <li key={r.key} className="map-row" data-row={r.key} data-dial={rowOnDial(r, khz) || undefined}>
             <span className="map-row-name">
@@ -53,7 +57,7 @@ export function MapStationRows({
               </a>
             </span>
             <span className="map-row-meta">
-              <span className="map-row-khz">{khzLabel(r.khz)} kHz</span>
+              <span className="map-row-khz">{khzText(r.khz)}</span>
               {r.language && ` · ${r.language}`}
               {r.ended ? " · Ended" : r.minutesLeft !== null && ` · ${r.minutesLeft} min left`}
             </span>
@@ -64,7 +68,7 @@ export function MapStationRows({
                 type="button"
                 className="map-tune"
                 disabled={!!r.ended}
-                aria-label={`Tune to ${r.station}, ${khzLabel(r.khz)} kHz`}
+                aria-label={`Tune to ${r.station}, ${khzText(r.khz)}`}
                 onClick={() => onTune(r)}
               >
                 Tune

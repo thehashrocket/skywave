@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Receiver } from "@/lib/kiwi-list";
 import { keepsArrowKeys, keepsLetterKeys } from "@/lib/tuning-keys";
@@ -71,6 +71,9 @@ function setup(over: Partial<Parameters<typeof MapPanel>[0]> = {}) {
     last: null,
     onListen: vi.fn(),
     onBrowse: vi.fn(),
+    world: world(),
+    schedule: { failed: false, retrying: false, retry: vi.fn() },
+    onTune: vi.fn(),
     ...over,
   };
   return { props, ...render(<MapPanel {...props} />) };
@@ -123,7 +126,9 @@ describe("MapPanel", () => {
     expect(screen.getByText("Map unavailable: map tiles aren't loading.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reload page (stops the radio)" })).toBeNull();
     expect(screen.queryByTestId("adapter")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Browse receivers" }));
+    // The failure's own Browse receivers, in the overlay (the on-air list has another).
+    const overlay = document.querySelector<HTMLElement>(".map-overlay")!;
+    fireEvent.click(within(overlay).getByRole("button", { name: "Browse receivers" }));
     expect(props.onBrowse).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Retry map" }));
     await screen.findByTestId("adapter");

@@ -221,81 +221,22 @@ export default memo(function ReceiverMap({
     canvas.tabIndex = -1;
 
     let failed = false;
-    const tileErrors: number[] = [];
     const fail = (reason: string) => {
       if (failed) return;
       failed = true;
       callbacks.current.onFail(reason);
     };
-    // The clock runs until the receivers source has loaded: that needs the
-    // style and MapLibre's worker, but not the base tiles. Only visible time
-    // counts (a background tab doesn't draw, so nothing loads there), and a
-    // slow link gets 30 s of it.
-    let watchdog: ReturnType<typeof setTimeout> | undefined;
-    let remaining = LOAD_TIMEOUT_MS;
-    let armedAt = 0;
-    let styled = false;
-    let ready = false;
-    const notReady = () => (styled ? "it couldn't start drawing" : "the map style didn't load");
-    const arm = () => {
-      if (ready || failed || watchdog || document.hidden) return;
-      armedAt = Date.now();
-      watchdog = setTimeout(() => fail(notReady()), remaining);
-    };
-    const pause = () => {
-      if (!watchdog) return;
-      clearTimeout(watchdog);
-      watchdog = undefined;
-      remaining -= Date.now() - armedAt;
-    };
-    const onVisibility = () => (document.hidden ? pause() : arm());
-    document.addEventListener("visibilitychange", onVisibility);
-    arm();
+    const stopWatching = watchLoad(created, fail);
     // Dots and the greyline go up as soon as the style (and with it their
     // sources) is in; base tiles fill in behind them, however slowly.
     created.on("style.load", () => {
-      styled = true;
       // The radio, mast and diamond icons (D10): single-colour SDF images, tinted by the style.
       for (const [id, image] of allIcons()) {
         if (!created.hasImage(id)) created.addImage(id, image, { sdf: true, pixelRatio: ICON_PIXEL_RATIO });
       }
       setMap(created);
     });
-    // On a phone-sized map the compact attribution opens over the map's lower
-    // half and stays until the first drag. Fold it the first time it opens,
-    // as that drag would; the "i" button still opens it. MapLibre's own
-    // handler for these events runs first (its control was added earlier).
-    // Decided once, when it first opens, so wide maps don't measure on every event.
-    let attributionDecided = false;
-    const foldAttribution = () => {
-      if (attributionDecided) return;
-      const open = container.querySelector(".maplibregl-ctrl-attrib.maplibregl-compact-show");
-      if (!open) return;
-      attributionDecided = true;
-      if (container.offsetWidth <= NARROW_MAP_PX) open.classList.remove("maplibregl-compact-show");
-    };
-    created.on("styledata", foldAttribution);
-    created.on("sourcedata", foldAttribution);
-    created.on("sourcedata", (e: { sourceId?: string; isSourceLoaded?: boolean }) => {
-      if (e.sourceId !== SOURCES.receivers || !e.isSourceLoaded) return;
-      ready = true;
-      pause();
-    });
-    created.on("error", (e: ErrorEvent & { tile?: unknown; sourceId?: string }) => {
-      // The base map's description (TileJSON) didn't load: no tiles will follow.
-      if (e.sourceId === "openmaptiles" && !e.tile) return fail("map tiles aren't loading");
-      // The receivers can't be drawn, or (before they first are) the style or worker failed.
-      if (e.sourceId === SOURCES.receivers || (!ready && !e.tile)) return fail(notReady());
-      // After that, only base tiles count toward giving up (a missing label glyph doesn't).
-      if (!e.tile) return;
-      const now = Date.now();
-      tileErrors.push(now);
-      while (tileErrors[0]! < now - TILE_ERROR_WINDOW_MS) tileErrors.shift();
-      if (tileErrors.length >= TILE_ERROR_LIMIT) fail("map tiles aren't loading");
-    });
-    // MapLibre can rebuild after a lost context, but its dot states don't
-    // survive that; Retry starts clean instead.
-    created.on("webglcontextlost", () => fail("the browser dropped its graphics context"));
+    foldAttributionOnce(created, container);
     // Only the user's own pans and zooms stop the camera following; ours carry no originalEvent.
     for (const type of ["dragstart", "zoomstart"] as const) {
       created.on(type, (e: { originalEvent?: unknown }) => {
@@ -377,8 +318,7 @@ export default memo(function ReceiverMap({
     });
 
     return () => {
-      clearTimeout(watchdog);
-      document.removeEventListener("visibilitychange", onVisibility);
+      stopWatching();
       cancelAnimationFrame(hoverFrame);
       setMap(null);
       applied.current = null;
@@ -443,27 +383,35 @@ export default memo(function ReceiverMap({
   }, [map, projection]);
 
   // The station layer: rebuilt only when its sites change (once a minute at most, P1).
-  const appliedDial = useRef<ReadonlySet<string> | null>(null);
   useEffect(() => {
     if (!map) return;
     (map.getSource(SOURCES.stations) as GeoJSONSource).setData(stationLayer ?? NO_FEATURES);
-    appliedDial.current = null;
   }, [map, stationLayer]);
-  // Sites scheduled on the dial: only the states that changed (X6), so a dial drag never rebuilds the layer.
+  // Sites scheduled on the dial: only the states that changed (X6), so a dial drag never
+  // rebuilds the layer. MapLibre keeps feature-state across setData, so the keys lit last
+  // time are cleared even after a new minute's layer, or a site still on the air on other
+  // frequencies would keep its ring.
+  const litDial = useRef<{ keys: ReadonlySet<string>; layer: unknown }>({ keys: new Set(), layer: undefined });
   useEffect(() => {
     if (!map) return;
-    const prev = appliedDial.current ?? new Set<string>();
-    const all = appliedDial.current === null;
-    for (const key of prev) if (!dialKeys.has(key)) map.setFeatureState({ source: SOURCES.stations, id: key }, { onDial: false });
+    const { keys: prev, layer } = litDial.current;
+    // A new layer may bring a lit site's feature for the first time: set them all again.
+    const all = layer !== stationLayer;
+    for (const key of prev)
+      if (!dialKeys.has(key)) map.setFeatureState({ source: SOURCES.stations, id: key }, { onDial: false });
     for (const key of dialKeys) {
       if (all || !prev.has(key)) map.setFeatureState({ source: SOURCES.stations, id: key }, { onDial: true });
     }
-    appliedDial.current = dialKeys;
+    litDial.current = { keys: dialKeys, layer: stationLayer };
   }, [map, stationLayer, dialKeys]);
   // The lit sites' label: the dial's frequency (DD14).
   useEffect(() => {
     if (!map) return;
-    map.setLayoutProperty(LAYERS.dialLabel, "text-field", freqKhz.toLocaleString("en-US", { maximumFractionDigits: 2 }));
+    map.setLayoutProperty(
+      LAYERS.dialLabel,
+      "text-field",
+      freqKhz.toLocaleString("en-US", { maximumFractionDigits: 2 }),
+    );
   }, [map, freqKhz]);
   // The legend's Stations box (DD25, DD26): the lit sites draw in their own layers and stay.
   useEffect(() => {
@@ -646,39 +594,39 @@ export default memo(function ReceiverMap({
           </button>
           {cardReceivers.length > 0 && cardSites.length > 0 && <h3 className="map-card-section">Receivers</h3>}
           {cardReceivers.length > 0 && (
-          <ul className="map-card-list">
-            {cardReceivers.map((r) => (
-              <li key={receiverKey(r)} className="map-card-item">
-                <span className="receiver-name" title={r.name}>
-                  {shortName(r.name)}
-                </span>
-                <span className="receiver-host">
-                  {formatHostPort(r.host, r.port)}
-                  {r.antenna && ` · ${r.antenna}`}
-                </span>
-                <span className="map-card-fields">
-                  {r.location && <span>{r.location}</span>}
-                  <span>SNR {r.snr ?? "–"}</span>
-                  <span>
-                    Listeners {r.users}/{r.usersMax}
+            <ul className="map-card-list">
+              {cardReceivers.map((r) => (
+                <li key={receiverKey(r)} className="map-card-item">
+                  <span className="receiver-name" title={r.name}>
+                    {shortName(r.name)}
                   </span>
-                  <span>
-                    {formatKhz(r.minKhz)}–{formatKhz(r.maxKhz)} kHz
+                  <span className="receiver-host">
+                    {formatHostPort(r.host, r.port)}
+                    {r.antenna && ` · ${r.antenna}`}
                   </span>
-                </span>
-                <button
-                  type="button"
-                  className="map-listen"
-                  onClick={() => {
-                    closeCard();
-                    onListen(r);
-                  }}
-                >
-                  Listen
-                </button>
-              </li>
-            ))}
-          </ul>
+                  <span className="map-card-fields">
+                    {r.location && <span>{r.location}</span>}
+                    <span>SNR {r.snr ?? "–"}</span>
+                    <span>
+                      Listeners {r.users}/{r.usersMax}
+                    </span>
+                    <span>
+                      {roundedKhz(r.minKhz)}–{roundedKhz(r.maxKhz)} kHz
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="map-listen"
+                    onClick={() => {
+                      closeCard();
+                      onListen(r);
+                    }}
+                  >
+                    Listen
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
           {cardSites.length > 0 && (
             <>
@@ -704,7 +652,11 @@ export default memo(function ReceiverMap({
               className="link-button"
               onClick={() => {
                 if (anchorLngLat)
-                  map?.easeTo({ center: anchorLngLat, zoom: map.getZoom() + 3, duration: prefersReducedMotion() ? 0 : 600 });
+                  map?.easeTo({
+                    center: anchorLngLat,
+                    zoom: map.getZoom() + 3,
+                    duration: prefersReducedMotion() ? 0 : 600,
+                  });
                 closeCard();
               }}
             >
@@ -717,6 +669,84 @@ export default memo(function ReceiverMap({
   );
 });
 
-function formatKhz(khz: number): string {
+/**
+ * Gives up on a map that doesn't load, through `fail`. The clock runs until the
+ * receivers source has loaded: that needs the style and MapLibre's worker, but
+ * not the base tiles. Only visible time counts (a background tab doesn't draw,
+ * so nothing loads there), and a slow link gets 30 s of it. After that, a lost
+ * graphics context or a run of base-tile errors still gives up. Returns the cleanup.
+ */
+function watchLoad(created: MapLibreMap, fail: (reason: string) => void): () => void {
+  const tileErrors: number[] = [];
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
+  let remaining = LOAD_TIMEOUT_MS;
+  let armedAt = 0;
+  let styled = false;
+  let ready = false;
+  const notReady = () => (styled ? "it couldn't start drawing" : "the map style didn't load");
+  const arm = () => {
+    if (ready || watchdog || document.hidden) return;
+    armedAt = Date.now();
+    watchdog = setTimeout(() => fail(notReady()), remaining);
+  };
+  const pause = () => {
+    if (!watchdog) return;
+    clearTimeout(watchdog);
+    watchdog = undefined;
+    remaining -= Date.now() - armedAt;
+  };
+  const onVisibility = () => (document.hidden ? pause() : arm());
+  document.addEventListener("visibilitychange", onVisibility);
+  arm();
+  created.on("style.load", () => {
+    styled = true;
+  });
+  created.on("sourcedata", (e: { sourceId?: string; isSourceLoaded?: boolean }) => {
+    if (e.sourceId !== SOURCES.receivers || !e.isSourceLoaded) return;
+    ready = true;
+    pause();
+  });
+  created.on("error", (e: ErrorEvent & { tile?: unknown; sourceId?: string }) => {
+    // The base map's description (TileJSON) didn't load: no tiles will follow.
+    if (e.sourceId === "openmaptiles" && !e.tile) return fail("map tiles aren't loading");
+    // The receivers can't be drawn, or (before they first are) the style or worker failed.
+    if (e.sourceId === SOURCES.receivers || (!ready && !e.tile)) return fail(notReady());
+    // After that, only base tiles count toward giving up (a missing label glyph doesn't).
+    if (!e.tile) return;
+    const now = Date.now();
+    tileErrors.push(now);
+    while (tileErrors[0]! < now - TILE_ERROR_WINDOW_MS) tileErrors.shift();
+    if (tileErrors.length >= TILE_ERROR_LIMIT) fail("map tiles aren't loading");
+  });
+  // MapLibre can rebuild after a lost context, but its dot states don't
+  // survive that; Retry starts clean instead.
+  created.on("webglcontextlost", () => fail("the browser dropped its graphics context"));
+  return () => {
+    clearTimeout(watchdog);
+    document.removeEventListener("visibilitychange", onVisibility);
+  };
+}
+
+/**
+ * On a phone-sized map the compact attribution opens over the map's lower half
+ * and stays until the first drag. Fold it the first time it opens, as that drag
+ * would; the "i" button still opens it. MapLibre's own handler for these events
+ * runs first (its control was added earlier). Decided once, when it first
+ * opens, so wide maps don't measure on every event.
+ */
+function foldAttributionOnce(created: MapLibreMap, container: HTMLElement): void {
+  let decided = false;
+  const fold = () => {
+    if (decided) return;
+    const open = container.querySelector(".maplibregl-ctrl-attrib.maplibregl-compact-show");
+    if (!open) return;
+    decided = true;
+    if (container.offsetWidth <= NARROW_MAP_PX) open.classList.remove("maplibregl-compact-show");
+  };
+  created.on("styledata", fold);
+  created.on("sourcedata", fold);
+}
+
+function roundedKhz(khz: number): string {
   return Math.round(khz).toLocaleString("en-US");
 }

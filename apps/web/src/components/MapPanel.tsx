@@ -24,7 +24,6 @@ import {
 import { formatHostPort } from "@/lib/receiver";
 import {
   captionParts,
-  khzText,
   listOrder,
   mergeEndedRows,
   type CaptionPart,
@@ -33,6 +32,7 @@ import {
   type StationRow,
   type StationSite,
 } from "@/lib/station-map-model";
+import { khzText } from "@/lib/station-pages";
 import type { LocationState } from "@/lib/use-listener-location";
 import type { SolarClock } from "@/lib/use-solar-clock";
 import type { useWorldMapLayers } from "@/lib/use-world-map-layers";
@@ -133,15 +133,14 @@ type Props = {
   beacons?: BeaconLayer | null;
   /** The NAVTEX stations to draw (NAVTEX decoder on, #217), or null. */
   navtex?: NavtexLayer | null;
-  /** Stations, the listener and the view (the World map, D23); absent, the panel is the receiver map alone. */
-  world?: WorldMap;
-  schedule?: MapSchedule;
+  /** Stations, the listener and the view (the World map, D23). */
+  world: WorldMap;
+  /** The station schedule's state, for its notice and Retry (D34). */
+  schedule: MapSchedule;
   /** The receiver playing, for the caption's "heard via" (D27). */
   heardVia?: HeardVia;
   /** Tune on a station row (D8, D17). */
-  onTune?: (row: StationRow, site: StationSite) => void;
-  /** Shown under the map, whether or not it draws. */
-  children?: ReactNode;
+  onTune: (row: StationRow, site: StationSite) => void;
 };
 
 /** The location note's words for each state (DD9); null keeps the line's height, empty. */
@@ -184,7 +183,6 @@ export function MapPanel({
   schedule,
   heardVia = null,
   onTune,
-  children,
 }: Props) {
   const [follow, setFollow] = useState<Follow>("follow");
   // How many stations the map rings as the last NAVTEX message's sender (#217):
@@ -239,21 +237,21 @@ export function MapPanel({
   const freqText = freqKhz.toLocaleString("en-US");
 
   // The location button and its note (DD9, DD22): the note's line appears on the first press and keeps its height.
-  const location = world?.location;
+  const location = world.location;
   const [locatePressed, setLocatePressed] = useState(false);
   const [locateRequest, setLocateRequest] = useState(0);
-  const note = location && locationNote(location.state);
+  const note = locationNote(location.state);
 
   // Caption (DD4, DD8): names pan the map; "+N more" opens the list. Held while focus is on one of its buttons (D40).
   const [panRequest, setPanRequest] = useState<{ lon: number; lat: number; n: number } | null>(null);
   const pan = (lon: number, lat: number) => setPanRequest((p) => ({ lon, lat, n: (p?.n ?? 0) + 1 }));
-  const parts = useMemo(() => (world ? captionParts(world.dial, heardVia) : null), [world?.dial, heardVia]);
+  const parts = useMemo(() => captionParts(world.dial, heardVia), [world.dial, heardVia]);
   const captionRef = useRef<HTMLParagraphElement>(null);
   const [heldParts, setHeldParts] = useState<CaptionPart[] | null>(null);
   const captionHasFocus = () => !!captionRef.current?.contains(document.activeElement);
   const shownParts = heldParts ?? parts;
   const holdCaption = () => {
-    if (!heldParts && parts) setHeldParts(parts);
+    if (!heldParts) setHeldParts(parts);
   };
   const releaseCaption = (e: FocusEvent) => {
     if (!captionRef.current?.contains(e.relatedTarget as Node | null)) setHeldParts(null);
@@ -262,13 +260,10 @@ export function MapPanel({
   // The on-air list (DD5, D20, D30): built only while open; ordered when opened and each minute (D37).
   const [listOpen, setListOpen] = useState(false);
   const listRef = useRef<HTMLDetailsElement>(null);
-  const dialRef = useRef(world?.dial);
-  dialRef.current = world?.dial;
-  const sites = world?.stationSites;
-  const ordered = useMemo(
-    () => (listOpen && sites && dialRef.current ? listOrder(sites, dialRef.current) : []),
-    [listOpen, sites],
-  );
+  const dialRef = useRef(world.dial);
+  dialRef.current = world.dial;
+  const sites = world.stationSites;
+  const ordered = useMemo(() => (listOpen ? listOrder(sites, dialRef.current) : []), [listOpen, sites]);
   // The group or row with focus stays put, an ended row marked, until focus leaves (DD10, D37).
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const shownList = useRef<ListSite[]>([]);
@@ -296,54 +291,50 @@ export function MapPanel({
   const tune = useCallback(
     (row: StationRow, site: StationSite) => {
       setTuned(`Tuned to ${khzText(row.khz)}, ${row.station}`);
-      onTune?.(row, site);
+      onTune(row, site);
     },
     [onTune],
   );
 
-  const dial = world?.dial;
-  const siteCount = sites?.length ?? 0;
-  const anyApprox = sites?.some((s) => s.confidence === "approx") ?? false;
-  const anyCountry = sites?.some((s) => s.confidence === "country") ?? false;
-  const lit = dial?.siteKeys.size ?? 0;
+  const dial = world.dial;
+  const siteCount = sites.length;
+  const anyApprox = sites.some((s) => s.confidence === "approx");
+  const anyCountry = sites.some((s) => s.confidence === "country");
+  const lit = dial.siteKeys.size;
   const noLocated = admitted && !!receivers && !receivers.some((r) => r.lat !== undefined);
   const waitingLine = busy ? "The map opens once the radio is playing." : "The map opens in a few seconds.";
 
   return (
     <div className="map-panel">
       <div className="map-tools">
-        {world && (
-          <fieldset className="modes map-view">
-            <legend className="visually-hidden">Map view</legend>
-            {(["flat", "globe"] as const).map((p) => (
-              <label key={p} className="mode">
-                <input
-                  type="radio"
-                  name="map-view"
-                  value={p}
-                  checked={world.projection === p}
-                  onChange={() => world.setProjection(p)}
-                />
-                <span>{p === "flat" ? "Flat" : "Globe"}</span>
-              </label>
-            ))}
-          </fieldset>
-        )}
+        <fieldset className="modes map-view">
+          <legend className="visually-hidden">Map view</legend>
+          {(["flat", "globe"] as const).map((p) => (
+            <label key={p} className="mode">
+              <input
+                type="radio"
+                name="map-view"
+                value={p}
+                checked={world.projection === p}
+                onChange={() => world.setProjection(p)}
+              />
+              <span>{p === "flat" ? "Flat" : "Globe"}</span>
+            </label>
+          ))}
+        </fieldset>
         <div className="map-tools-end">
-          {location && (
-            <button
-              type="button"
-              className="map-locate"
-              aria-pressed={location.on}
-              onClick={() => {
-                setLocatePressed(true);
-                if (!location.on) setLocateRequest((n) => n + 1);
-                location.toggle();
-              }}
-            >
-              {location.on ? "Hide my location" : "Show my location"}
-            </button>
-          )}
+          <button
+            type="button"
+            className="map-locate"
+            aria-pressed={location.on}
+            onClick={() => {
+              setLocatePressed(true);
+              if (!location.on) setLocateRequest((n) => n + 1);
+              location.toggle();
+            }}
+          >
+            {location.on ? "Hide my location" : "Show my location"}
+          </button>
           {playing && (
             <button
               type="button"
@@ -367,23 +358,21 @@ export function MapPanel({
         </p>
       )}
 
-      {shownParts && (
-        <p className="map-caption" ref={captionRef} onFocus={holdCaption} onBlur={releaseCaption}>
-          {shownParts.map((p, i) =>
-            p.kind === "text" ? (
-              <span key={i}>{p.text}</span>
-            ) : p.kind === "more" ? (
-              <button key={i} type="button" className="link-button inline" onClick={openList}>
-                {p.text}
-              </button>
-            ) : (
-              <button key={i} type="button" className="link-button inline" onClick={() => pan(p.lon, p.lat)}>
-                {p.text}
-              </button>
-            ),
-          )}
-        </p>
-      )}
+      <p className="map-caption" ref={captionRef} onFocus={holdCaption} onBlur={releaseCaption}>
+        {shownParts.map((p, i) =>
+          p.kind === "text" ? (
+            <span key={i}>{p.text}</span>
+          ) : p.kind === "more" ? (
+            <button key={i} type="button" className="link-button inline" onClick={openList}>
+              {p.text}
+            </button>
+          ) : (
+            <button key={i} type="button" className="link-button inline" onClick={() => pan(p.lon, p.lat)}>
+              {p.text}
+            </button>
+          ),
+        )}
+      </p>
 
       {/* Focus lands here after the card closes; the section around it is the "World map" region. */}
       <div className="map-frame" ref={frameRef} tabIndex={-1} data-map-region>
@@ -403,12 +392,12 @@ export function MapPanel({
                 onFail={onFail}
                 beacons={beacons}
                 navtex={navtex}
-                stationLayer={world?.stationLayer}
-                stationSites={world?.stationSites}
-                dialKeys={world?.dial.siteKeys}
-                stationsShown={world?.stationsShown}
-                you={world?.you}
-                projection={world?.projection}
+                stationLayer={world.stationLayer}
+                stationSites={world.stationSites}
+                dialKeys={world.dial.siteKeys}
+                stationsShown={world.stationsShown}
+                you={world.you}
+                projection={world.projection}
                 locateRequest={locateRequest}
                 panRequest={panRequest}
                 onTune={tune}
@@ -463,7 +452,7 @@ export function MapPanel({
                 </p>
               )}
               {noLocated && <p className="map-notice">No receivers with a location to show.</p>}
-              {schedule?.failed && (
+              {schedule.failed && (
                 <p className="map-notice">
                   Station schedule unavailable.{" "}
                   <button
@@ -506,7 +495,7 @@ export function MapPanel({
             ○
           </span>{" "}
           last
-          {world?.stationsShown && siteCount > 0 && (
+          {world.stationsShown && siteCount > 0 && (
             <>
               {" · "}
               <span className="key-station" aria-hidden="true">
@@ -534,7 +523,7 @@ export function MapPanel({
               scheduled on {freqText}
             </>
           )}
-          {world?.you && (
+          {world.you && (
             <>
               {" · "}
               <span className="key-you" aria-hidden="true">
@@ -575,16 +564,14 @@ export function MapPanel({
               {senders > 1 && " · red rings: possible senders of the last message"}
             </>
           )}
-          {world && (
-            <label className="map-stations-toggle">
-              <input
-                type="checkbox"
-                checked={world.stationsShown}
-                onChange={(e) => world.setStationsShown(e.target.checked)}
-              />{" "}
-              Stations
-            </label>
-          )}
+          <label className="map-stations-toggle">
+            <input
+              type="checkbox"
+              checked={world.stationsShown}
+              onChange={(e) => world.setStationsShown(e.target.checked)}
+            />{" "}
+            Stations
+          </label>
         </span>
         <span className="map-legend-times">
           {sun && `Greyline ${utcTime(sun.at)} UTC`}
@@ -595,37 +582,34 @@ export function MapPanel({
         </span>
       </div>
       <p className="map-note">
-        Shaded areas are in darkness now. Night often carries distant shortwave; Pick best ranks by signal and load,
-        or by the path from a station&apos;s transmitter when it knows where that is.
+        Shaded areas are in darkness now. Night often carries distant shortwave; Pick best ranks by signal and load, or
+        by the path from a station&apos;s transmitter when it knows where that is.
       </p>
 
-      {world && (
-        <div className="map-onair">
-          <details
-            ref={listRef}
-            open={listOpen}
-            onToggle={(e) => setListOpen(e.currentTarget.open)}
-            onFocus={onListFocus}
-            onBlur={onListBlur}
-          >
-            <summary>
-              {`Scheduled now, by transmitter site (${!dial?.loaded ? "loading" : `${siteCount} ${siteCount === 1 ? "site" : "sites"}`})`}
-            </summary>
-            {listOpen &&
-              listSites.map((s) => (
-                <MapStationRows key={s.key} site={s} rows={s.rows} khz={freqKhz} onTune={(row) => tune(row, s)} />
-              ))}
-          </details>
-          <button type="button" className="link-button inline map-browse" onClick={onBrowse}>
-            Browse receivers
-          </button>
-        </div>
-      )}
+      <div className="map-onair">
+        <details
+          ref={listRef}
+          open={listOpen}
+          onToggle={(e) => setListOpen(e.currentTarget.open)}
+          onFocus={onListFocus}
+          onBlur={onListBlur}
+        >
+          <summary>
+            {`Scheduled now, by transmitter site (${!dial.loaded ? "loading" : `${siteCount} ${siteCount === 1 ? "site" : "sites"}`})`}
+          </summary>
+          {listOpen &&
+            listSites.map((s) => (
+              <MapStationRows key={s.key} site={s} rows={s.rows} khz={freqKhz} onTune={(row) => tune(row, s)} />
+            ))}
+        </details>
+        <button type="button" className="link-button inline map-browse" onClick={onBrowse}>
+          Browse receivers
+        </button>
+      </div>
 
       <p className="visually-hidden" role="status">
         {tuned}
       </p>
-      {children}
     </div>
   );
 }
