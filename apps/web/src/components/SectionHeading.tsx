@@ -45,10 +45,30 @@ export function SectionHeading({ section, children, fold, tail }: HeadingProps) 
 /**
  * The part of a section its heading folds: hidden (out of the tab order and the
  * accessibility tree) while folded, but still mounted, so its state keeps running.
+ * `keepSize` folds it the way the receiver drawer closes (D32): collapsed to no
+ * height, invisible and inert instead of `display: none`, so a loaded MapLibre
+ * map inside keeps its canvas size and isn't rebuilt on unfold.
  */
-export function SectionBody({ section, fold, children }: { section: SectionId; fold?: Fold; children: ReactNode }) {
+export function SectionBody({
+  section,
+  fold,
+  keepSize = false,
+  children,
+}: {
+  section: SectionId;
+  fold?: Fold;
+  keepSize?: boolean;
+  children: ReactNode;
+}) {
+  const folded = !!fold?.folded;
+  if (keepSize)
+    return (
+      <div id={`${section}-body`} className={folded ? "section-body-collapsed" : undefined} inert={folded}>
+        {children}
+      </div>
+    );
   return (
-    <div id={`${section}-body`} hidden={fold?.folded}>
+    <div id={`${section}-body`} hidden={folded}>
       {children}
     </div>
   );

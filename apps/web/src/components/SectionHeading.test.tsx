@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SectionHeading } from "./SectionHeading";
+import { SectionBody, SectionHeading } from "./SectionHeading";
 
 afterEach(cleanup);
 
@@ -38,5 +38,44 @@ describe("SectionHeading", () => {
     const tail = screen.getByText(/12 saved/);
     expect(tail.getAttribute("aria-hidden")).toBe("true");
     expect(screen.getByRole("heading", { level: 2 }).textContent).toContain("Saved frequencies");
+  });
+});
+
+describe("SectionBody", () => {
+  // Value: protects=an ordinary section body folds with the hidden attribute, as before; fails_when=keepSize becomes the default and every section keeps its height; why_new=keepSize variant (D32); seam=none; no_claim=CSS
+  it("hides an ordinary body", () => {
+    const { container } = render(
+      <SectionBody section="presets" fold={{ folded: true, onToggle: () => {} }}>
+        <p>inside</p>
+      </SectionBody>,
+    );
+    const body = container.querySelector("#presets-body")!;
+    expect(body.hasAttribute("hidden")).toBe(true);
+    expect(body.className).toBe("");
+  });
+
+  // Value: protects=the World map body folds by collapsing (class + inert, never hidden/display:none), so a loaded MapLibre map keeps its size, and unfolding restores it with the same children still mounted; fails_when=the map body uses hidden, isn't inert while folded (focus can enter it), or remounts its contents; why_new=map fold (eng re-review D32); seam=none; no_claim=the .section-body-collapsed CSS itself or MapLibre resize (browser)
+  it("collapses a keepSize body instead of hiding it, keeping its children mounted", () => {
+    const fold = (folded: boolean) => ({ folded, onToggle: () => {} });
+    const { container, rerender } = render(
+      <SectionBody section="map" fold={fold(true)} keepSize>
+        <input aria-label="probe" defaultValue="kept" />
+      </SectionBody>,
+    );
+    const body = container.querySelector("#map-body")!;
+    expect(body.hasAttribute("hidden")).toBe(false);
+    expect(body.className).toBe("section-body-collapsed");
+    expect(body.hasAttribute("inert")).toBe(true);
+    const input = container.querySelector("input")!;
+    input.value = "typed";
+    rerender(
+      <SectionBody section="map" fold={fold(false)} keepSize>
+        <input aria-label="probe" defaultValue="kept" />
+      </SectionBody>,
+    );
+    expect(body.className).toBe("");
+    expect(body.hasAttribute("inert")).toBe(false);
+    expect(container.querySelector("input")).toBe(input);
+    expect(input.value).toBe("typed");
   });
 });
