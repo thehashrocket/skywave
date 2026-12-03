@@ -1784,6 +1784,12 @@ describe("useRadio", () => {
       expect(third).not.toBe(next);
       act(() => third.status("listening", { ...modes, freqKhz: 488.3 }));
       expect(result.current.decoded).toBe("E");
+      // Value: protects=a clear asked for but not yet sent with a tune (the 120 ms retune wait) is dropped when the session ends, as an armed one is; fails_when=the status handler drops only an armed clear and a much later Listen there wipes the panel (#216 final review); why_new=new drop; seam=FakeSocket; no_claim=the debounce itself
+      act(() => result.current.clearDecodedOn(4207.8));
+      act(() => third.status("stopped", modes));
+      act(() => result.current.retune(at(4207.8)));
+      act(() => third.status("listening", { ...modes, freqKhz: 4207.8 }));
+      expect(result.current.decoded).toBe("E");
     });
 
     // Value: protects=NAVTEX text over the panel's cap is trimmed to start at a header, so the type filter still sees the first message, while RTTY keeps a plain cut; fails_when=use-radio stops using trimToMessage for NAVTEX, or uses it for RTTY; why_new=#216 red team; seam=FakeSocket; no_claim=the trim's own cases (navtex.test.ts)
@@ -1797,7 +1803,9 @@ describe("useRadio", () => {
       act(() => text(ws, { type: "decoded", mode: "navtex", text: `ZCZC KE01\n${body}\nNNNN\n`, atMs: 1 }));
       act(() => text(ws, { type: "decoded", mode: "navtex", text: "ZCZC KA02\nHAZARD\nNNNN\n", atMs: 2 }));
       act(() => text(ws, { type: "decoded", mode: "navtex", text: "Y".repeat(200), atMs: 3 }));
-      expect(result.current.decoded.startsWith("ZCZC KA02")).toBe(true);
+      // The long first message keeps its header ahead of a gap mark, with the second after it (#216 final review).
+      expect(result.current.decoded.startsWith("ZCZC KE01[…]")).toBe(true);
+      expect(result.current.decoded).toContain("ZCZC KA02\nHAZARD\nNNNN\n");
       act(() => result.current.setDecode({ mode: "rtty" }));
       act(() => text(ws, { type: "decoded", mode: "rtty", text: "R".repeat(DECODED_MAX_CHARS) + "ZCZC KE01 END", atMs: 4 }));
       expect(result.current.decoded).toHaveLength(DECODED_MAX_CHARS);

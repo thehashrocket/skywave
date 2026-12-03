@@ -524,15 +524,14 @@ export function useRadio() {
         // The move clearDecodedOn waits for: the service sends the old decoder's
         // last text before this status, so it goes too. Connecting (another
         // receiver on that frequency) waits on; a refusal or an ending keeps
-        // the text (#216).
+        // the text (#216), and drops a clear not yet sent with its tune too, so a
+        // later Listen there doesn't wipe the panel (#216 final review).
         const clearAt = clearAtRef.current;
-        if (clearAt !== null) {
-          if (state === "listening" && freqKhz !== undefined && sameKhz(freqKhz, clearAt)) {
-            dropClear();
-            setDecoded("");
-          } else if (rejected || state === "idle" || state === "stopped") {
-            dropClear();
-          }
+        if (clearAt !== null && state === "listening" && freqKhz !== undefined && sameKhz(freqKhz, clearAt)) {
+          dropClear();
+          setDecoded("");
+        } else if (rejected || state === "idle" || state === "stopped") {
+          dropClear();
         }
         if (state === "listening") {
           serviceLiveRef.current = true;

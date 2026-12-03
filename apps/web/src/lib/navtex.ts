@@ -131,20 +131,20 @@ export function splitMessages(text: string): NavtexSegment[] {
 const GAP = "[…]";
 
 /**
- * Keeps the last `max` characters of decoded NAVTEX text, starting at a
- * message's header when one is in them (#216 red team): a plain cut can drop a
- * message's header and keep its body, which then reads as unplaced text the
- * type filter can't hide. With none in them, a message still running at the
- * cut keeps its header ahead of a gap mark (#216 final review: one message
- * longer than `max`, so the result can run a header and gap mark over it);
- * otherwise the plain cut stands.
+ * Keeps the last `max` characters of decoded NAVTEX text without a message
+ * losing its header (#216 red team): a plain cut can drop a message's header
+ * and keep its body, which then reads as unplaced text the type filter can't
+ * hide. A message still running at the cut keeps its header ahead of a gap
+ * mark (#216 final review: one message longer than `max`, so the result can
+ * run a header and gap mark over it), even with a later header in them, so a
+ * long message isn't dropped whole when the next one starts (#216 final
+ * review). Otherwise the kept text starts at the first header in it, or is
+ * the plain cut when there is none.
  */
 export function trimToMessage(text: string, max: number): string {
   if (text.length <= max) return text;
   const cut = text.length - max;
   const kept = text.slice(cut);
-  const at = kept.search(HEADER_SEARCH);
-  if (at >= 0) return kept.slice(at);
   // The last header that starts before the cut, even one the cut lands in, so
   // a message is never filed under the one before it (whose NNNN was lost).
   let last: RegExpExecArray | undefined;
@@ -153,13 +153,16 @@ export function trimToMessage(text: string, max: number): string {
     last = m;
   }
   // An NNNN the cut splits, or one that starts at the cut, still ended the message.
-  if (!last || text.slice(last.index, cut + END.length).includes(END)) return kept;
-  // A cut inside the header, or the gap mark an earlier trim put after it, keeps
-  // the text from the header on: a few characters over `max`, never the header lost.
-  const headerEnd = last.index + last[0].length;
-  const bodyAt = text.startsWith(GAP, headerEnd) ? headerEnd + GAP.length : headerEnd;
-  if (cut <= bodyAt) return text.slice(last.index);
-  return `${last[0]}${GAP}${kept}`;
+  if (last && !text.slice(last.index, cut + END.length).includes(END)) {
+    // A cut inside the header, or the gap mark an earlier trim put after it, keeps
+    // the text from the header on: a few characters over `max`, never the header lost.
+    const headerEnd = last.index + last[0].length;
+    const bodyAt = text.startsWith(GAP, headerEnd) ? headerEnd + GAP.length : headerEnd;
+    if (cut <= bodyAt) return text.slice(last.index);
+    return `${last[0]}${GAP}${kept}`;
+  }
+  const at = kept.search(HEADER_SEARCH);
+  return at >= 0 ? kept.slice(at) : kept;
 }
 
 /**

@@ -88,13 +88,13 @@ describe("navtex", () => {
     }
   });
 
-  // Value: protects=trimmed NAVTEX text starts at a message's header when one is left, so a hidden type's body never surfaces headerless and unfiltered; fails_when=the trim is a plain cut, cuts past a header at the very front, drops text with no header in it, or loses the header of one message longer than the cap (#216 final review) or keeps one whose message ended (even where the cut lands on or splits its NNNN); why_new=#216 red team (4000-char buffer cut a header off); seam=none; no_claim=the buffer size (use-radio.test.ts)
+  // Value: protects=trimmed NAVTEX text starts at a message's header when one is left, so a hidden type's body never surfaces headerless and unfiltered; fails_when=the trim is a plain cut, cuts past a header at the very front, drops text with no header in it, or loses the header of one message longer than the cap (#216 final review), drops a message still running at the cut whole once a later header is in view (#216 final review), or keeps one whose message ended (even where the cut lands on or splits its NNNN); why_new=#216 red team (4000-char buffer cut a header off); seam=none; no_claim=the buffer size (use-radio.test.ts)
   it("trims to the first whole message", () => {
     const msg = (t: string, n: string) => `ZCZC K${t}${n}\n${"X".repeat(20)}\nNNNN\n`;
     const text = msg("E", "01") + msg("A", "02") + msg("B", "03");
     expect(trimToMessage(text, text.length)).toBe(text);
-    // The cut lands inside the first message: kept from the second's header.
-    expect(trimToMessage(text, text.length - 5)).toBe(msg("A", "02") + msg("B", "03"));
+    // The cut lands inside the first message's body: its header stays, ahead of a gap mark.
+    expect(trimToMessage(text, text.length - 15)).toBe("ZCZC KE01[…]" + text.slice(15));
     // The cut lands exactly on a header: kept as is.
     expect(trimToMessage(text, text.length - msg("E", "01").length)).toBe(msg("A", "02") + msg("B", "03"));
     // One message longer than the cap: its header stays, ahead of a gap mark.
@@ -102,6 +102,9 @@ describe("navtex", () => {
     // ...and again on the next cut, so its type stays filterable.
     const once = trimToMessage("ZCZC KE01\n" + "Y".repeat(50), 20) + "Z".repeat(10);
     expect(trimToMessage(once, 20)).toBe("ZCZC KE01[…]" + "Y".repeat(10) + "Z".repeat(10));
+    // A long message the next one follows keeps its header too, not dropped whole when that header comes in.
+    const long = "ZCZC KA01\n" + "X".repeat(50) + "\nNNNN\n" + "ZCZC KE02\nYYYYY";
+    expect(trimToMessage(long, 40)).toBe("ZCZC KA01[…]" + long.slice(-40));
     // A message that ended before the cut, or no header at all: the plain cut stands.
     expect(trimToMessage("ZCZC KE01\nX\nNNNN\n" + "Y".repeat(50), 20)).toBe("Y".repeat(20));
     // ...also when the cut lands on or inside its NNNN (at 13 to 16), which still ended it.
