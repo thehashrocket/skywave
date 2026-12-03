@@ -152,8 +152,8 @@ export function trimToMessage(text: string, max: number): string {
     if (m.index >= cut) break;
     last = m;
   }
-  // An NNNN the cut splits still ended the message.
-  if (!last || text.slice(last.index, cut + END.length - 1).includes(END)) return kept;
+  // An NNNN the cut splits, or one that starts at the cut, still ended the message.
+  if (!last || text.slice(last.index, cut + END.length).includes(END)) return kept;
   // A cut inside the header, or the gap mark an earlier trim put after it, keeps
   // the text from the header on: a few characters over `max`, never the header lost.
   const headerEnd = last.index + last[0].length;
