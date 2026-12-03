@@ -32,6 +32,16 @@ export const NAVTEX_CHANNELS: readonly NavtexChannel[] = [
   channel(4209.5, "HF"),
 ];
 
+/**
+ * The NAVTEX frequency a dial is on (#217), or undefined off all three. Less
+ * than 0.5 kHz from a channel's dialKhz, as the decoder still copies a dial
+ * nudged for better copy (#217 review); 0.5 kHz or more off is off it (owner,
+ * #217 final review D14). The channels are 28 kHz and more apart.
+ */
+export function channelAtDial(dialKhz: number): NavtexChannel | undefined {
+  return NAVTEX_CHANNELS.find((ch) => Math.abs(ch.dialKhz - dialKhz) < 0.5);
+}
+
 /** What the B2 letter says a message is (IMO NAVTEX Manual). Letters not listed are reserved. */
 const TYPE_NAMES: Readonly<Record<string, string>> = {
   A: "Navigational warning",
@@ -65,9 +75,13 @@ export function typeName(type: string | null): string {
   return TYPE_NAMES[type] ?? `Reserved type ${type}`;
 }
 
-/** One readable line for a header: "Station K · Weather forecast · No. 01". */
-export function headerLine(h: NavtexHeader): string {
-  return `Station ${h.station ?? "?"} · ${typeName(h.type)} · No. ${h.serial ?? "??"}`;
+/**
+ * One readable line for a header: "Station K · Weather forecast · No. 01", or
+ * with the station a letter names (#217) "Station K (Niton, UK) · …".
+ */
+export function headerLine(h: NavtexHeader, station?: string | null): string {
+  const named = station ? ` (${station})` : "";
+  return `Station ${h.station ?? "?"}${named} · ${typeName(h.type)} · No. ${h.serial ?? "??"}`;
 }
 
 // ZCZC, then B1B2B3B4, a space between allowed; any of the four may be the placeholder.
@@ -92,6 +106,28 @@ function headerOf(m: RegExpMatchArray): NavtexHeader {
 export function parseHeader(text: string): NavtexHeader | null {
   const m = HEADER_AT_START.exec(text);
   return m ? headerOf(m) : null;
+}
+
+/**
+ * The station letter of the last message the type filter shows (null if its
+ * letter is unread), and its place among all the messages, hidden ones counted;
+ * null with none shown (#217, final review owner D13): the map rings the sender
+ * of the message the panel ends on, not one it hides. A type it couldn't read
+ * is always shown, as in the panel.
+ */
+export function lastShownMessage(
+  text: string,
+  hidden: ReadonlySet<NavtexGroup>,
+): { station: string | null; index: number } | null {
+  let index = -1;
+  let last: { station: string | null; index: number } | null = null;
+  for (const s of splitMessages(text)) {
+    if (s.kind !== "message") continue;
+    index++;
+    const g = groupOf(s.header.type);
+    if (g === null || !hidden.has(g)) last = { station: s.header.station, index };
+  }
+  return last;
 }
 
 export type NavtexSegment =
@@ -163,6 +199,51 @@ export function trimToMessage(text: string, max: number): string {
   }
   const at = kept.search(HEADER_SEARCH);
   return at >= 0 ? kept.slice(at) : kept;
+}
+
+/**
+ * Decoded NAVTEX text and, for each message header in it in order, where that
+ * header came in (#217 review): the tag it was appended with, null if unknown.
+ * `last` is the tag the latest chunk came with.
+ */
+export type TaggedText<T> = { text: string; tags: readonly (T | null)[]; last?: T | null };
+
+function countHeaders(text: string): number {
+  let n = 0;
+  for (const _ of text.matchAll(HEADER)) n++;
+  return n;
+}
+
+/**
+ * Appends a chunk of decoded text, trimmed as trimToMessage does, tagging the
+ * headers it completes with `tag` (#217 review: where the service was when it
+ * sent them). Counted, not matched by text, so a repeated bulletin's identical
+ * header can't take another's tag: the headers the trim drops are the first
+ * ones, and a header it re-sends ahead of a gap mark is still its message's.
+ * A chunk from elsewhere than the one before it (`same` says, by value) after
+ * a line the old text left unfinished starts on a new line behind a gap mark
+ * (#217 final review, owner D13): a header never spans a line, so the end of
+ * one frequency's text and the start of another's can't join into a header
+ * no station sent.
+ */
+export function appendTagged<T>(
+  log: TaggedText<T>,
+  chunk: string,
+  tag: T | null,
+  max: number,
+  same: (a: T | null, b: T | null) => boolean = Object.is,
+): TaggedText<T> {
+  const cut = chunk !== "" && log.text !== "" && !log.text.endsWith("\n") && !same(log.last ?? null, tag);
+  const joined = log.text + (cut ? `${GAP}\n` : "") + chunk;
+  const before = countHeaders(log.text);
+  // The headers already in keep their tags; unknown should the two ever disagree.
+  const old: (T | null)[] =
+    log.tags.length >= before
+      ? log.tags.slice(log.tags.length - before)
+      : [...Array<T | null>(before - log.tags.length).fill(null), ...log.tags];
+  const all = [...old, ...Array<T | null>(countHeaders(joined) - before).fill(tag)];
+  const text = trimToMessage(joined, max);
+  return { text, tags: all.slice(all.length - countHeaders(text)), last: chunk === "" ? log.last : tag };
 }
 
 /**

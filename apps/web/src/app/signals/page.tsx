@@ -59,6 +59,18 @@ export default function SignalStationsIndex() {
             </section>
           );
         })}
+        <section aria-labelledby="signals-navtex">
+          <h2 id="signals-navtex">Maritime safety</h2>
+          <ul className="signal-index">
+            <li>
+              <Link href="/signals/navtex">NAVTEX stations</Link>
+              <span className="signal-index-blurb">
+                Navigational warnings and weather for ships on 518, 490 and 4209.5 kHz: every station by letter and
+                NAVAREA, with its scheduled times.
+              </span>
+            </li>
+          </ul>
+        </section>
         {history.length > 0 && (
           <section aria-labelledby="signals-history">
             <h2 id="signals-history">Off the air</h2>

@@ -7,7 +7,7 @@ import { getReleaseState, resetReleaseWatch } from "@/lib/release-watch";
 import { noteResponse, resetServerClock } from "@/lib/server-clock";
 import { activeChannelAt, findStation } from "@/lib/signal-stations";
 import { fakeIntersectionObserver } from "@/test/fake-intersection-observer";
-import type { DecodeMode, DecodeState, RadioRefusal, RadioStatus, ScanState, Settled } from "@/lib/use-radio";
+import type { DecodedOrigin, DecodeMode, DecodeState, RadioRefusal, RadioStatus, ScanState, Settled } from "@/lib/use-radio";
 
 const radio = {
   status: { state: "idle" } as RadioStatus,
@@ -28,6 +28,7 @@ const radio = {
   decodeModes: null as readonly DecodeMode[] | null,
   decodeState: null as DecodeState | null,
   decoded: "",
+  decodedOrigins: [] as readonly (DecodedOrigin | null)[],
   setDecode: vi.fn(),
   clearDecoded: vi.fn(),
   clearDecodedOn: vi.fn(),
@@ -87,6 +88,7 @@ vi.mock("@/components/MapPanel", () => ({
     onListen,
     onBrowse,
     beacons,
+    navtex,
     children,
   }: {
     admitted: boolean;
@@ -94,9 +96,11 @@ vi.mock("@/components/MapPanel", () => ({
     onListen: (r: Receiver) => void;
     onBrowse: () => void;
     beacons?: { atMs: number; selected: string | null; off?: readonly string[] } | null;
+    navtex?: { khz: number | null; heard: string | null; place?: { lat: number; lon: number } } | null;
     children?: React.ReactNode;
   }) => (
     <>
+      <output aria-label="map navtex">{navtex ? JSON.stringify(navtex) : "off"}</output>
       <output aria-label="map beacons">{beacons ? `on, selected ${beacons.selected ?? "none"}` : "off"}</output>
       <output aria-label="map beacons off">{beacons?.off?.join(" ") ?? ""}</output>
       {children}
@@ -272,6 +276,7 @@ beforeEach(() => {
   radio.decodeModes = null;
   radio.decodeState = null;
   radio.decoded = "";
+  radio.decodedOrigins = [];
   schedule.data = undefined;
   nextSeasonHints.current = undefined;
   noise.current = null;
@@ -4854,6 +4859,61 @@ describe("ListenPage", () => {
     expect(screen.getByRole("region", { name: "Decoded NAVTEX" })).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: "Off" }));
     expect(radio.setDecode).toHaveBeenLastCalledWith(null);
+  });
+
+  // Value: protects=#217 the map gets a NAVTEX layer only while the NAVTEX decoder is on, carrying the NAVTEX frequency the dial is on (null off all three), the letter of the last message the type filter shows (final review D13), and the frequency and receiver position that message came in with (review D6/D7), and the decode panel names each message's station from its own origin, even while the decoder shows an error; fails_when=the page passes the dial (516.3) rather than the channel (518), takes the first header's letter, names or rings a message for the dial or receiver now rather than where it came in, renames one when a list refresh drops its receiver (final review D9), rings a message the filter hides, drops names while the decoder errs, or keeps the layer with RTTY on; why_new=ship coverage audit: page.tsx's navtexLayer wiring had no test (MapPanel mocked without navtex); seam=MapPanel and useRadio mocked (decodedOrigins as use-radio gives it); no_claim=the map's drawing (model and adapter tests), where use-radio says text came from (use-radio tests)
+  it("hands the map and decode panel the NAVTEX layer while NAVTEX decodes", () => {
+    const elsewhere = { host: "far.example", port: 8073 };
+    receiverList.data = { receivers: [{ ...listed, lat: 51.5, lon: -0.1 }] };
+    radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 7_000, mode: "usb" };
+    radio.decodeModes = ["rtty", "navtex"];
+    radio.decodeState = { mode: "rtty", state: "locked", markHz: 2125, reverse: false };
+    radio.decoded = "ZCZC OA01\nX\nNNNN\nZCZC KE02\nFAIR\n";
+    // Neither came in on a NAVTEX frequency: the first unknown, the second on 7000.
+    radio.decodedOrigins = [null, { host: listed.host, port: listed.port, freqKhz: 7_000 }];
+    const view = render(<ListenPage />);
+    const layer = () => screen.getByLabelText("map navtex").textContent;
+    const headers = () =>
+      [...screen.getByLabelText("Decoded text").querySelectorAll(".navtex-header")].map((e) => e.textContent);
+    expect(layer()).toBe("off");
+    radio.decodeState = { mode: "navtex", state: "locked", reverse: false };
+    view.rerender(<ListenPage />);
+    expect(JSON.parse(layer()!)).toEqual({ khz: null, heard: "K", heardKhz: null, place: { lat: 51.5, lon: -0.1 } });
+    // Tuning 518 renames nothing already in.
+    act(() => fireEvent.click(screen.getByRole("button", { name: "518 kHz" })));
+    view.rerender(<ListenPage />);
+    expect(JSON.parse(layer()!)).toEqual({ khz: 518, heard: "K", heardKhz: null, place: { lat: 51.5, lon: -0.1 } });
+    expect(headers().at(-1)).toBe("Station K · Weather forecast · No. 02");
+    // A message the service sent on 518 is 518's: ringed and named for this receiver.
+    radio.decoded += "NNNN\nZCZC KE03\nRAIN\n";
+    radio.decodedOrigins = [...radio.decodedOrigins, { host: listed.host, port: listed.port, freqKhz: 516.3 }];
+    view.rerender(<ListenPage />);
+    expect(JSON.parse(layer()!)).toEqual({ khz: 518, heard: "K", heardKhz: 518, place: { lat: 51.5, lon: -0.1 } });
+    expect(headers().at(-1)).toBe("Station K (Niton, UK) · Weather forecast · No. 03");
+    // The decoder errs: the panel keeps the names; the map layer goes.
+    radio.decodeState = { mode: "navtex", state: "error", reverse: false, message: "The decoder stopped." };
+    view.rerender(<ListenPage />);
+    expect(layer()).toBe("off");
+    expect(headers().at(-1)).toBe("Station K (Niton, UK) · Weather forecast · No. 03");
+    // A list refresh that drops the receiver renames nothing already in, and the ring stays.
+    radio.decodeState = { mode: "navtex", state: "locked", reverse: false };
+    receiverList.data = { receivers: [] };
+    view.rerender(<ListenPage />);
+    expect(headers().at(-1)).toBe("Station K (Niton, UK) · Weather forecast · No. 03");
+    expect(JSON.parse(layer()!)).toEqual({ khz: 518, heard: "K", heardKhz: 518, place: { lat: 51.5, lon: -0.1 } });
+    // One from a receiver the list doesn't place: candidates, and no place to ring by.
+    radio.decoded += "NNNN\nZCZC KE04\nSNOW\n";
+    radio.decodedOrigins = [...radio.decodedOrigins, { ...elsewhere, freqKhz: 516.3 }];
+    view.rerender(<ListenPage />);
+    expect(JSON.parse(layer()!)).toEqual({ khz: 518, heard: "K", heardKhz: 518 });
+    expect(headers().at(-1)).toMatch(/^Station K \([^;]+; [^;]+; [^;]+ \+\d+ more\) · Weather forecast · No. 04$/);
+    expect(headers().at(-2)).toBe("Station K (Niton, UK) · Weather forecast · No. 03");
+    // Forecasts hidden: the map rings the last message the panel shows, from where it came in (final review D13).
+    act(() => fireEvent.click(screen.getByRole("checkbox", { name: "Weather forecasts" })));
+    expect(headers()).toEqual(["Station O · Navigational warning · No. 01"]);
+    expect(JSON.parse(layer()!)).toEqual({ khz: 518, heard: "O", heardKhz: null });
+    act(() => fireEvent.click(screen.getByRole("checkbox", { name: "Weather forecasts" })));
+    expect(JSON.parse(layer()!)).toEqual({ khz: 518, heard: "K", heardKhz: 518 });
   });
 
   // Value: protects=the panel offers only the modes the service lists; fails_when=navtex is offered to a service that refuses it, or hidden before any service has said (nothing playing), while it's the decoder on, or from under keyboard focus when the first status says the service lacks it; why_new=one mode before (#216); seam=use-radio status (decodeModes) mocked; no_claim=decode quality
