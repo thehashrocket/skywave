@@ -302,8 +302,8 @@ export function MapPanel({
         </span>
       </p>
       <p className="map-note">
-        Shaded areas are in darkness now. Night often carries distant shortwave; Pick best still ranks by signal and
-        load.
+        Shaded areas are in darkness now. Night often carries distant shortwave; Pick best ranks by signal and load,
+        or by the path from a station&apos;s transmitter when it knows where that is.
       </p>
       {children}
     </section>

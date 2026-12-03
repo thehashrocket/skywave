@@ -174,22 +174,30 @@ describe("scheduleSource onFresh (#129)", () => {
 });
 
 describe("stations.schedule for the page (#72)", () => {
-  // Value: protects=the page gets plain broadcasts with no country, site or listed rows, plus only the target names (station search), while the server keeps the sites; fails_when=site data leaks into the page payload or the server loses it; why_new=#72 D7/D13; station search re-check D5 added targetNames; seam=fetch; no_claim=compressed transfer size
-  it("keeps sites on the server", async () => {
+  // Value: protects=the page gets broadcasts with no country or listed rows, plus the target names (station search), and a site key only where the table places it, with one point per site (a group's centre, marked; a group wider than the approx slack left unplaced), while the server keeps country and the full listing; fails_when=country or the listing leaks to the page, an unplaced key reaches it, a group isn't averaged and marked, or a wide group is placed; why_new=#72 D7/D13 kept sites server-only; the owner opened placed sites to the page for the better-receiver offer's path tests; seam=fetch; no_claim=compressed transfer size
+  it("keeps country on the server and gives the page placed sites", async () => {
     const { get } = setup();
     const schedule = await get();
     expect(schedule.listed[0]).toMatchObject({ station: "Fetched", country: "KOR", site: "KOR-k" });
-    const page = forPageSchedule(schedule);
-    expect(Object.keys(page).sort()).toEqual(["broadcasts", "bundled", "season", "targetNames"]);
-    expect(page.broadcasts[0]).toEqual({
-      khz: 9580,
-      start: 0,
-      end: 1440,
-      days: "",
-      station: "Fetched",
-      lang: "E",
-      target: "FE",
-    });
+    const plain = { khz: 9580, start: 0, end: 1440, days: "", station: "Fetched", lang: "E", target: "FE" };
+    // No table, or one that doesn't place the key: no site at all.
+    const bare = forPageSchedule(schedule);
+    expect(Object.keys(bare).sort()).toEqual(["broadcasts", "bundled", "season", "sites", "targetNames"]);
+    expect(bare.broadcasts[0]).toEqual(plain);
+    expect(bare.sites).toEqual({});
+    expect(forPageSchedule(schedule, new Map([["KOR-k", { country: "KOR", coords: [] }]])).broadcasts[0]).toEqual(plain);
+    // A group of two transmitters: their centre, marked.
+    const table = new Map([["KOR-k", { country: "KOR", coords: [[37.0, 127.0], [37.5, 127.5]] as [number, number][] }]]);
+    const page = forPageSchedule(schedule, table);
+    expect(page.broadcasts[0]).toEqual({ ...plain, site: "KOR-k" });
+    expect(page.sites).toEqual({ "KOR-k": { lat: 37.25, lon: 127.25, group: true } });
+    expect(page.broadcasts[0]).not.toHaveProperty("country");
+    // A group spread wider than the approximate slack (Townsville to Darwin) isn't placed:
+    // its centre could be where no transmitter stands (owner, 2026-12-03).
+    const wide = new Map([["KOR-k", { country: "AUS", coords: [[-19.2, 146.8], [-12.4, 131.0]] as [number, number][] }]]);
+    const spread = forPageSchedule(schedule, wide);
+    expect(spread.broadcasts[0]).toEqual(plain);
+    expect(spread.sites).toEqual({});
   });
 });
 
@@ -243,6 +251,19 @@ describe("siteSource", () => {
     const kimjae = () => get().get("KOR-k")!.coords[0]![0];
     return { get, kimjae, fetchImpl, defer, advance: (ms: number) => (clock += ms) };
   }
+
+  // Value: protects=a page load's peek never fetches EiBi's README, yet serves the fresher table once an answer's lookup fetched it; fails_when=peek starts a fetch (every cold server would hit eibispace.de on a visit), or peek keeps the bundled table after a refresh; why_new=owner chose (2026-12-03) that page loads add no EiBi traffic; seam=fetch, defer; no_claim=how often Vercel starts servers
+  it("peeks without fetching, and sees what an answer fetched", async () => {
+    const { get, fetchImpl, defer } = sites();
+    expect(get.peek().get("KOR-k")!.coords[0]![0]).toBe(1);
+    get.peek();
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(defer).not.toHaveBeenCalled();
+    get();
+    await defer.mock.calls[0]![0];
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(get.peek().get("KOR-k")!.coords[0]![0]).not.toBe(1);
+  });
 
   // Value: protects=an answer never waits on eibispace.de: the first lookup answers from the bundled table and starts one background fetch of EiBi's README (no redirects), shared by answers while it runs, whose table later lookups use for a day; fails_when=submit awaits the README, the bundled table is ignored, answers during a download start more fetches, or every answer refetches; why_new=#72 D9; seam=fetch, defer; no_claim=eibispace.de's availability
   it("answers from the bundled table and refreshes in the background", async () => {

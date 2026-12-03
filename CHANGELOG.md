@@ -2,6 +2,17 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.71.0.0] - 2026-12-03
+
+### Added
+- **skywave suggests a better receiver when the one you're on is badly placed for the station you're tuned to.** With a signal station, or a shortwave broadcaster whose transmitter site is known, on the dial, skywave checks the receiver playing against the others for distance from the transmitter and daylight or darkness along the path. If another receiver does better, it says why, as in "SYDNEY is 14,523 km from The Buzzer's transmitter, too far to hear it well. Switch to a better receiver?", with a button naming that receiver. It never switches by itself.
+- **Picking a broadcast in Find a station asks about a better receiver straight away.** You no longer have to move the dial 1 MHz first: if another receiver is listed much stronger, or is better placed for the broadcaster's transmitter, you get the offer as soon as the dial settles.
+
+### Changed
+- **Pick best now ranks receivers by the path from the transmitter** whenever one station with a known transmitter is on the air on your frequency, from Listen, the Pick best receiver link, station search, Find a station or a broadcaster's page. Elsewhere it ranks by listed signal strength as before.
+- **Nearby receivers aren't marked down for powerful broadcasters on the higher bands.** For a scheduled broadcaster, a receiver close to the transmitter still counts as well placed on 10 MHz and up, since strong broadcasts are often heard there; signal stations and beacons keep the usual close-in gap.
+- **Not now on a "better placed" offer stops further "better placed" offers for that station** from the receiver you're on, until you tune to another station or change receivers. You're still told if the receiver can't tune the frequency at all.
+
 ## [0.70.0.0] - 2026-12-03 ([#225](https://github.com/thehashrocket/skywave/issues/225))
 
 ### Added

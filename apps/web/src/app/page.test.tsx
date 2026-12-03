@@ -145,7 +145,13 @@ const wide: { current?: WideProps & { mount: number }; mounts: number } = { moun
 const presetSelect: { current?: (p: { freqKhz: number; mode: "am" }) => void } = {};
 const receiverList: { data?: { receivers: Receiver[] }; errorUpdatedAt: number } = { errorUpdatedAt: 0 };
 const schedule: {
-  data?: { season: string; bundled: boolean; broadcasts: Broadcast[]; targetNames?: Record<string, string> };
+  data?: {
+    season: string;
+    bundled: boolean;
+    broadcasts: Broadcast[];
+    targetNames?: Record<string, string>;
+    sites?: Record<string, { lat: number; lon: number; group?: true }>;
+  };
   isError?: boolean;
   refetch?: () => void;
 } = {};
@@ -2397,6 +2403,32 @@ describe("ListenPage", () => {
       expect(prompt().textContent).toBe("");
       expect(radio.tune).not.toHaveBeenCalled();
     });
+
+    // Value: protects=a broadcast picked in Find a station gets the 12 dB stronger offer with no 1 MHz move, where a hand-tune the same distance gets none; fails_when=Find a station's onTune stops calling notePick, so the offer needs a big move again; why_new=stronger receiver offer missing after a Find a station pick; seam=fake timers, useRadio, useSchedule and the list hook mocked; no_claim=the hook's own pick rules (use-better-receiver tests)
+    it("offers a much stronger receiver for a broadcast picked in Find a station", () => {
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 9_500, mode: "am" }));
+      receiverList.data = { receivers: [{ ...listed, snr: 10 }, backup] };
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 9_580, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm" }],
+      };
+      savePin({ host: listed.host, port: listed.port, fromList: true, label: "K1VL" });
+      radio.status = { state: "listening", host: listed.host, port: listed.port };
+      render(<ListenPage />);
+      // A hand-tune 80 kHz up: no offer.
+      const readout = screen.getByLabelText("Frequency in kilohertz") as HTMLInputElement;
+      act(() => readout.focus());
+      fireEvent.change(readout, { target: { value: "9580" } });
+      fireEvent.submit(readout.form!);
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(prompt().textContent).toBe("");
+      // The same frequency picked from Find a station.
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "kbs" } });
+      fireEvent.click(screen.getByRole("button", { name: /^9,580 kHz/ }));
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(prompt().textContent).toContain("Backup is listed 20 dB stronger. Switch to a better receiver?");
+    });
   });
 
   describe("Did you hear it?", () => {
@@ -2855,6 +2887,50 @@ describe("ListenPage", () => {
       expect(pick).toMatchObject({ pickSource: "search", rankPos: 0, freqKhz: 9_580 });
     });
 
+    // Value: protects=Pick best for a broadcast whose transmitter site the schedule places ranks receivers by the path from it (as signal Listen does), so a better-placed receiver with a lower listed SNR is tried first and the better-receiver offer doesn't then argue with the pick; without a placed site the usual SNR order stays; fails_when=startPickBest ignores the site and ranks by SNR, or path-ranks a broadcast with no site; why_new=owner chose path ranking for broadcasts in pick version 14; seam=useRadio, useSchedule and the list hook mocked; no_claim=whether the path tests predict reception (#61 replay)
+    it("ranks a Find a station Pick best by the broadcaster's transmitter site", () => {
+      // KBS from Kimjae: Tokyo (listed 10 dB) is about 1,000 km away, Vermont (listed 30 dB) about 11,000.
+      const vermont = { ...listed, lat: 44.5, lon: -72.6 };
+      const tokyo = { ...backup, snr: 10, lat: 35.7, lon: 139.7 };
+      receiverList.data = { receivers: [vermont, tokyo] };
+      const kbs = { khz: 9_580, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm" };
+      schedule.data = { season: "b26", bundled: false, broadcasts: [kbs] };
+      const view = render(<ListenPage />);
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "kbs" } });
+      fireEvent.click(screen.getByRole("button", { name: /^9,580 kHz/ }));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 9,580 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: vermont.host }));
+      view.unmount();
+      radio.tune.mockClear();
+      schedule.data = { ...schedule.data, broadcasts: [{ ...kbs, site: "KRE-k" }], sites: { "KRE-k": { lat: 35.8, lon: 126.8 } } };
+      render(<ListenPage />);
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "kbs" } });
+      fireEvent.click(screen.getByRole("button", { name: /^9,580 kHz/ }));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 9,580 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: tokyo.host }));
+    });
+
+    // Value: protects=Pick best for a broadcast with a placed site, from 10 MHz up, ranks by path without the skip zone, so a nearby stronger receiver is tried first; fails_when=startPickBest drops station.rules, stationOnDial stops setting them, or the run ranks by SNR; why_new=owner chose (2026-12-03) to drop the skip zone for broadcasts; seam=useRadio, useSchedule and the list hook mocked, system time set; no_claim=whether the broadcaster is heard nearby
+    it("doesn't mark a nearby receiver down for a broadcast's skip zone in Pick best", () => {
+      // Noon over Korea at the equinox: both paths from Kimjae are sunlit.
+      vi.setSystemTime(Date.UTC(2026, 2, 20, 3));
+      resetServerClock();
+      // Seoul (listed 30 dB) is about 200 km from Kimjae, inside the skip zone; Tokyo (listed 10 dB) about 1,160 km;
+      // Vermont (listed 40 dB, about 11,000 km) would lead a plain SNR ranking.
+      const seoul = { ...listed, lat: 37.57, lon: 126.98 };
+      const tokyo = { ...backup, snr: 10, lat: 35.7, lon: 139.7 };
+      const vermont = { ...listed, id: "vt", name: "VT", host: "vt.example", snr: 40, lat: 44.5, lon: -72.6 };
+      receiverList.data = { receivers: [vermont, tokyo, seoul] };
+      const kbs = { khz: 11_810, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm", site: "KRE-k" };
+      schedule.data = { season: "b26", bundled: false, broadcasts: [kbs], sites: { "KRE-k": { lat: 35.8, lon: 126.8 } } };
+      render(<ListenPage />);
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "kbs" } });
+      fireEvent.click(screen.getByRole("button", { name: /^11,810 kHz/ }));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 11,810 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: seoul.host }));
+      resetServerClock();
+    });
+
     // Value: protects=#129 a station page's Listen link (pick=1) opens the page tuned with a "Pick best for X kHz" button and nothing playing; the button runs Pick best for that frequency over a pinned receiver (the pin ends), and the run is labelled "station" on the answer (pick context 12); fails_when=the link starts audio by itself, tunes the pinned receiver instead of picking, or labels the run another source; why_new=#129 Listen; seam=useRadio, useSubmitReport and the list hook mocked; no_claim=autoplay rules in real browsers
     it("offers Pick best from a station page's link, over a pinned receiver", () => {
       savePin({ host: backup.host, port: backup.port, fromList: true });
@@ -3067,6 +3143,61 @@ describe("ListenPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
       const [, , , pick] = submitReport.mock.lastCall!;
       expect(pick).toMatchObject({ pickSource: "better", rankPos: 0, candidates: [`${backup.host}:${backup.port}`] });
+    });
+
+    // Value: protects=a broadcast with a placed site gets a path offer from a too-far receiver; the switch lists the rest by path with no skip zone (nearby stronger first); fails_when=offerStation, the hook or switchToBetter drops the station or its rules, or the prompt shows another reason; why_new=pick version 14 path offers for EiBi broadcasts; seam=useRadio, useSchedule, useSubmitReport and the list hook mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("switches by the broadcaster's transmitter path, with no skip zone", () => {
+      // Noon over Korea at the equinox: the paths from Kimjae to Seoul, Busan and Tokyo are sunlit.
+      vi.setSystemTime(Date.UTC(2026, 2, 20, 3));
+      resetServerClock();
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 11_810, mode: "am" }));
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 11_810, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm", site: "KRE-k" }],
+        sites: { "KRE-k": { lat: 35.8, lon: 126.8 } },
+      };
+      // K1VL in Vermont is about 11,000 km away; Seoul and Busan sit inside the skip zone, Tokyo just outside it.
+      const vermont = { ...listed, lat: 44.5, lon: -72.6 };
+      const seoul = { ...listed, id: "seoul", name: "Seoul", host: "seoul.example", port: 8073, lat: 37.57, lon: 126.98 };
+      const busan = { ...listed, id: "busan", name: "Busan", host: "busan.example", port: 8073, snr: 20, lat: 35.1, lon: 129.04 };
+      const tokyo = { ...backup, snr: 10, lat: 35.7, lon: 139.7 };
+      receiverList.data = { receivers: [vermont, tokyo, busan, seoul] };
+      savePin({ host: listed.host, port: listed.port, fromList: true, label: "K1VL" });
+      radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 11_810, mode: "am" };
+      const view = render(<ListenPage />);
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(document.querySelector(".switch-prompt")!.textContent).toContain("from KBS World Radio's transmitter, too far to hear it well.");
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Switch to Seoul" })));
+      radio.status = { state: "listening", host: seoul.host, port: seoul.port, freqKhz: 11_810, mode: "am" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(60_000));
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      const [, , , pick] = submitReport.mock.lastCall!;
+      expect(pick).toMatchObject({
+        pickSource: "better",
+        candidates: [`${seoul.host}:8073`, `${busan.host}:8073`, `${tokyo.host}:${tokyo.port}`],
+      });
+      resetServerClock();
+    });
+
+    // Value: protects=a WWV picked by link on 10 MHz, which four other stations share, still drives a path offer from its transmitter; fails_when=transmitterAt drops the signal-pick branch, so a shared channel gives no station; why_new=ship review: the branch had no test; seam=useRadio, useSchedule and the list hook mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("offers a receiver better placed for a picked WWV on a shared channel", () => {
+      // 18:00 UTC at the equinox: the sun is over the central US, so WWV to Dallas is sunlit.
+      vi.setSystemTime(Date.UTC(2026, 2, 20, 18));
+      resetServerClock();
+      timeSignals10();
+      // K1VL moved to Sydney (about 13,000 km from Fort Collins); Backup in Dallas (about 1,100 km).
+      receiverList.data = { receivers: [{ ...listed, lat: -33.9, lon: 151.2 }, { ...backup, lat: 32.8, lon: -96.8 }] };
+      window.history.replaceState(null, "", "/?f=10000&m=am&sig=wwv");
+      savePin({ host: listed.host, port: listed.port, fromList: true, label: "K1VL" });
+      radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 10_000, mode: "am" };
+      render(<ListenPage />);
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(document.querySelector(".switch-prompt")!.textContent).toContain("from WWV's transmitter, too far to hear it well.");
+      expect(screen.getByRole("button", { name: "Switch to Backup" })).toBeTruthy();
+      resetServerClock();
     });
 
     // Value: protects=the page asks only about a receiver on the public list it was served, since the server drops reports about any other; fails_when=the page passes onList as always true, or reads it from something other than the served list; why_new=PR #63 review; seam=receiver list hook mocked; no_claim=the server's own check (reports.test)

@@ -598,9 +598,9 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=a tab opened before the round 2, clock, round 3, scheduled clock, station search, GhostNet, on-now browse, signal stations, held-last, station pages or NAVTEX deploy still sends version 2 to 12; its context is kept and stored as sent, so the replay can tell it from version 13; fails_when=the server accepts only the current version (old tabs lose context) or rewrites the version it stores; why_new=round 2 raised PICK_CONTEXT_VERSION to 3, the monotonic clock to 4, round 3 to 5, the scheduled clock to 6, station search's "search" source to 7, GhostNet's "ghostnet" source to 8, on-now browse's "browse" source to 9, signal stations' "signal" source to 10, held-last ordering (#155) to 11, station pages' "station" source (#129) to 12, NAVTEX's "navtex" source (#216) to 13; seam=in-memory db; no_claim=Postgres
-  it.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])("keeps context from a tab on earlier version %i, storing that version", async (version) => { // pregate-literal: PICK_CONTEXT_VERSION=12 an earlier version on purpose
-    expect(PICK_CONTEXT_VERSION).toBe(13);
+  // Value: protects=a tab opened before the round 2, clock, round 3, scheduled clock, station search, GhostNet, on-now browse, signal stations, held-last, station pages, NAVTEX or path-offer deploy still sends version 2 to 13; its context is kept and stored as sent, so the replay can tell it from version 14; fails_when=the server accepts only the current version (old tabs lose context) or rewrites the version it stores; why_new=round 2 raised PICK_CONTEXT_VERSION to 3, the monotonic clock to 4, round 3 to 5, the scheduled clock to 6, station search's "search" source to 7, GhostNet's "ghostnet" source to 8, on-now browse's "browse" source to 9, signal stations' "signal" source to 10, held-last ordering (#155) to 11, station pages' "station" source (#129) to 12, NAVTEX's "navtex" source (#216) to 13, the better-receiver offer's transmitter-path runs to 14; seam=in-memory db; no_claim=Postgres
+  it.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])("keeps context from a tab on earlier version %i, storing that version", async (version) => { // pregate-literal: PICK_CONTEXT_VERSION=13 an earlier version on purpose
+    expect(PICK_CONTEXT_VERSION).toBe(14);
     const { data, warn } = await submit({ ...valid, pick: { ...pick, version } });
     expect(data).toMatchObject({ ...stored, pickVersion: version });
     expect(warn).not.toHaveBeenCalled();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { BETTER_SNR_DB, JUMP_KHZ, suggestBetter } from "./better-receiver";
+import { BETTER_SNR_DB, JUMP_KHZ, offerText, stationOnDial, suggestBetter, type PathContext } from "./better-receiver";
 import type { Receiver } from "./kiwi-list";
+import type { Transmitter } from "./signal-stations";
 
 function rx(host: string, over: Partial<Receiver> = {}): Receiver {
   return {
@@ -21,7 +22,7 @@ function rx(host: string, over: Partial<Receiver> = {}): Receiver {
 
 const here = rx("here", { snr: 10 });
 const never = () => false;
-const at = (freqKhz: number, anchorKhz: number, receivers: Receiver[], exclude: (r: Receiver) => boolean = never) =>
+const at = (freqKhz: number, anchorKhz: number | null, receivers: Receiver[], exclude: (r: Receiver) => boolean = never) =>
   suggestBetter({ receivers, playing: { host: "here", port: 8073 }, freqKhz, anchorKhz, exclude });
 
 describe("suggestBetter", () => {
@@ -40,6 +41,13 @@ describe("suggestBetter", () => {
     expect(at(10_000 - JUMP_KHZ, 10_000, [here, strong])?.reason).toBe("stronger");
     expect(at(10_000 + JUMP_KHZ - 1, 10_000, [here, strong])).toBeNull();
     expect(at(10_000 + JUMP_KHZ, 10_000, [here, rx("strong", { snr: 10 + BETTER_SNR_DB - 1 })])).toBeNull();
+  });
+
+  // Value: protects=a broadcast the listener picked (no anchor) gets the stronger offer with no move, but still only with a 12 dB gap; fails_when=a null anchor is treated as 0 kHz or NaN, or skips the SNR gate too; why_new=stronger receiver offer missing after a Find a station pick; seam=none; no_claim=whether the list's SNR predicts reception
+  it("offers a much stronger receiver for a picked broadcast without a move", () => {
+    const strong = rx("strong", { snr: 10 + BETTER_SNR_DB });
+    expect(at(10_000, null, [here, strong])?.reason).toBe("stronger");
+    expect(at(10_000, null, [here, rx("strong", { snr: 10 + BETTER_SNR_DB - 1 })])).toBeNull();
   });
 
   // Value: protects=the gap the prompt reads out is whole dB, rounded down so it never claims more than the list says; fails_when=raw float arithmetic reaches the text ("14.299999999999997 dB"); why_new=conventions review; seam=none; no_claim=none beyond protects
@@ -75,5 +83,109 @@ describe("suggestBetter", () => {
     expect(s?.target.host).toBe("next");
     expect(s?.playing.host).toBe("HERE");
     expect(at(20_000, 5_000, [here])).toBeNull();
+  });
+});
+
+describe("suggestBetter with a signal station's transmitter", () => {
+  const NARO_FOMINSK: Transmitter = { lat: 55.38, lon: 36.73, label: "Naro-Fominsk", confidence: "known" };
+  // Noon over Japan: a path from Moscow west to London is dark at its midpoint,
+  // one east to Novosibirsk still lit (as in signal-rank.test).
+  const path: PathContext = { station: "The Buzzer", tx: NARO_FOMINSK, sun: { declination: 0, subsolarLon: 140 } };
+  const london = rx("london", { snr: 5, lat: 51.5, lon: -0.12 });
+  const novosibirsk = rx("novosibirsk", { snr: 40, lat: 55.0, lon: 82.9 });
+  const sydney = rx("sydney", { snr: 40, lat: -33.9, lon: 151.2 });
+  const near = rx("moscow", { snr: 40, lat: 55.75, lon: 37.62 });
+  const playingAt = (host: string, khz: number, receivers: Receiver[], p: PathContext = path) =>
+    suggestBetter({ receivers, playing: { host, port: 8073 }, freqKhz: khz, anchorKhz: khz, exclude: never, path: p });
+
+  // Value: protects=a receiver too far from the transmitter to hear it gets an offer of a well-placed one at once (no 1 MHz move), even when its listed SNR is far higher; fails_when=the path offer is gated on the jump or on SNR, or the target is chosen by SNR; why_new=owner asked for transmitter-path offers so a Kiwi that will never hear a signal station is flagged; seam=none; no_claim=whether the path tests predict reception (#61 replay)
+  it("offers a well-placed receiver when the one playing is too far, whatever its SNR", () => {
+    const s = playingAt("sydney", 4_625, [sydney, london]);
+    expect(s?.reason).toBe("path");
+    expect(s?.target.host).toBe("london");
+    expect(s?.reason === "path" && s.fault.kind).toBe("far");
+    expect(offerText(s!, 4_625)).toMatch(
+      /^SYDNEY is 1[34],\d{3} km from The Buzzer's transmitter, too far to hear it well\.$/,
+    );
+  });
+
+  // Value: protects=a receiver in range but on a path with the wrong light for the frequency (daylight below 8 MHz) is offered one with a dark path, and the text says which light the frequency needs; fails_when=the light test is ignored, or "needs" is read backwards; why_new=transmitter-path offers; seam=none; no_claim=none beyond protects
+  it("offers a dark path below 8 MHz when the one playing is in daylight", () => {
+    const s = playingAt("novosibirsk", 4_625, [novosibirsk, london]);
+    expect(s?.target.host).toBe("london");
+    expect(s?.reason === "path" && s.fault).toEqual({ kind: "light", needs: "dark" });
+    expect(offerText(s!, 4_625)).toContain("The path from The Buzzer to NOVOSIBIRSK is in daylight; 4,625 kHz needs darkness.");
+  });
+
+  // Value: protects=from 10 MHz up a receiver inside the skip zone is flagged as too near, and the offer says so in words; fails_when=the near and far faults are swapped, or the "near" sentence reads as "too far" or drops the frequency; why_new=transmitter-path offers; ship coverage audit added the near text; seam=none; no_claim=none beyond protects
+  it("names the skip zone for a receiver too close on the high bands", () => {
+    const lit: PathContext = { ...path, sun: { declination: 0, subsolarLon: 20 } };
+    const s = playingAt("moscow", 15_000, [near, london], lit);
+    expect(s?.reason === "path" && s.fault.kind).toBe("near");
+    expect(offerText(s!, 15_000)).toMatch(
+      /^MOSCOW is only \d{2,3} km from The Buzzer's transmitter, inside its skip zone on 15,000 kHz\.$/,
+    );
+  });
+
+  // Value: protects=for a schedule broadcast (rules skipZone false) a nearby receiver on a sunlit high-band path gets no offer to leave, while a too-far one still does; fails_when=suggestBetter drops path.rules for the ranking or either fit; why_new=owner chose (2026-12-03) to drop the skip zone for broadcasts; seam=none; no_claim=whether the broadcaster is heard nearby
+  it("doesn't call a nearby receiver inside the skip zone for a broadcast", () => {
+    const broadcast: PathContext = { ...path, sun: { declination: 0, subsolarLon: 20 }, rules: { skipZone: false } };
+    expect(playingAt("moscow", 15_000, [near, london], broadcast)).toBeNull();
+    expect(playingAt("sydney", 15_000, [sydney, near], broadcast)?.target.host).toBe("moscow");
+  });
+
+  // Value: protects=from 10 MHz up a receiver in range on a dark path is offered one with a sunlit path, and the text says the frequency needs daylight; fails_when=faultOf reads "needs" from the wrong band edge (says darkness above 10 MHz) or the text swaps daylight and darkness; why_new=only the below-8 MHz light fault was tested (ship coverage audit); seam=none; no_claim=whether the light test predicts reception (#61 replay)
+  it("offers a sunlit path from 10 MHz up when the one playing is in darkness", () => {
+    const s = playingAt("london", 15_000, [london, novosibirsk]);
+    expect(s?.target.host).toBe("novosibirsk");
+    expect(s?.reason === "path" && s.fault).toEqual({ kind: "light", needs: "day" });
+    expect(offerText(s!, 15_000)).toContain("The path from The Buzzer to LONDON is in darkness; 15,000 kHz needs daylight.");
+  });
+
+  // Value: protects=no path offer when the receiver playing passes as many path tests as the best other one (listed SNR doesn't count), or when either has no position; fails_when=a stronger-SNR receiver is offered with a station on the dial, or a receiver with no position is judged badly placed; why_new=transmitter-path offers; seam=none; no_claim=none beyond protects
+  it("stays quiet when the one playing is as well placed, or nothing says where it is", () => {
+    const dublin = rx("dublin", { snr: 60, lat: 53.35, lon: -6.26 });
+    expect(playingAt("london", 4_625, [london, dublin, novosibirsk])).toBeNull();
+    expect(playingAt("nowhere", 4_625, [rx("nowhere", { snr: 0 }), london])).toBeNull();
+  });
+
+  // Value: protects=a receiver with no position, with a station on the dial, still gets the listed-stronger offer after a real move (the path can't judge it), and not without the move; fails_when=the path branch returns null for an unplaced receiver instead of falling back, or the fallback skips the move rule; why_new=owner chose (2026-12-03) to keep the stronger offer for receivers with no position (round-2 review); seam=none; no_claim=none beyond protects
+  it("falls back to the listed-stronger rule when the one playing has no position", () => {
+    const list = [rx("nowhere", { snr: 0 }), rx("strong", { snr: 20, lat: 51.5, lon: -0.12 })];
+    const moved = suggestBetter({ receivers: list, playing: { host: "nowhere", port: 8073 }, freqKhz: 4_625, anchorKhz: 3_000, exclude: never, path });
+    expect(moved).toMatchObject({ reason: "stronger", gapDb: 20, target: { host: "strong" } });
+    expect(playingAt("nowhere", 4_625, list)).toBeNull();
+  });
+});
+
+describe("stationOnDial", () => {
+  const sites = { "D-n": { lat: 52.6, lon: 13.4 }, "UAE-d": { lat: 24.4, lon: 54.5, group: true as const } };
+  const tx = { lat: 40.68, lon: -105.04, label: "Fort Collins", confidence: "known" as const };
+  const catalog = (slug: string) => (slug === "wwv" ? { slug, name: "WWV", tx } : slug === "notx" ? { slug, name: "No TX" } : undefined);
+  const eibi = (station: string, site?: string) => ({ station, source: "eibi", ...(site && { site }) });
+
+  // Value: protects=a lone EiBi broadcaster is judged from its placed site (a group as approx), even if its slug's catalog entry has no tx; a catalog station from its own; fails_when=the site key or group flag is ignored, the catalog's transmitter loses to the row's, or an EiBi row with a tx-less slug gets no site; why_new=owner opened EiBi sites to the page for path offers; seam=none; no_claim=whether EiBi's site is the one transmitting
+  it("finds the transmitter of the one station on the dial", () => {
+    // EiBi row matched to a catalog station without a transmitter: its placed site still counts.
+    expect(stationOnDial([{ station: "No TX", slug: "notx", source: "eibi", site: "D-n" }], sites, catalog)?.slug).toBe("eibi:No TX@D-n");
+    expect(stationOnDial([eibi("DW", "D-n")], sites, catalog)).toEqual({
+      slug: "eibi:DW@D-n",
+      name: "DW",
+      tx: { lat: 52.6, lon: 13.4, label: "D-n", confidence: "known" },
+      rules: { skipZone: false },
+    });
+    expect(stationOnDial([eibi("AWR", "UAE-d"), eibi("AWR", "UAE-d")], sites, catalog)?.tx.confidence).toBe("approx");
+    expect(stationOnDial([{ station: "WWV", slug: "wwv", source: "catalog" }], sites, catalog)?.tx).toBe(tx);
+  });
+
+  // Value: protects=no path context when it's unclear which transmitter is heard: two stations on the frequency, one station's rows on different sites, an unplaced or missing site, or a catalog station without a transmitter; fails_when=the first row wins on a shared frequency, or an unknown key is looked up anyway; why_new=path offers for EiBi; seam=none; no_claim=none beyond protects
+  it("stays out when the transmitter isn't clear", () => {
+    expect(stationOnDial([], sites, catalog)).toBeNull();
+    expect(stationOnDial([eibi("DW", "D-n"), eibi("VOA", "D-n")], sites, catalog)).toBeNull();
+    expect(stationOnDial([eibi("DW", "D-n"), eibi("DW", "UAE-d")], sites, catalog)).toBeNull();
+    expect(stationOnDial([eibi("DW", "D-x")], sites, catalog)).toBeNull();
+    expect(stationOnDial([eibi("DW")], sites, catalog)).toBeNull();
+    expect(stationOnDial([eibi("DW", "D-n")], undefined, catalog)).toBeNull();
+    expect(stationOnDial([{ station: "No TX", slug: "notx", source: "priyom" }], sites, catalog)).toBeNull();
   });
 });

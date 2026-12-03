@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.71.0.0",
+    date: "2026-12-03",
+    title: "Get pointed to a receiver that can hear the station",
+    body: "When the receiver you’re on is too far from a station’s transmitter, or the path has the wrong daylight for the frequency, skywave suggests one that’s better placed. Picking a broadcast in Find a station asks straight away, and Pick best ranks receivers the same way.",
+  },
+  {
     version: "0.70.0.0",
     date: "2026-12-03",
     issue: 225,

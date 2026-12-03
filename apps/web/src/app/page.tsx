@@ -66,6 +66,7 @@ import { noiseKey, rankByNoise } from "@/lib/noise-rank";
 import { channelAtDial, lastShownMessage, type NavtexChannel, type NavtexGroup } from "@/lib/navtex";
 import { useNoise } from "@/lib/use-noise";
 import { useHeld } from "@/lib/use-held";
+import { offerText, stationOnDial, type OfferStation } from "@/lib/better-receiver";
 import { useBetterReceiver } from "@/lib/use-better-receiver";
 import { useMapAdmission } from "@/lib/use-map-admission";
 import { useListenTracking } from "@/lib/use-listen-tracking";
@@ -745,6 +746,9 @@ export default function ListenPage() {
   heldRef.current = held;
   const noiseRef = useRef(noise);
   noiseRef.current = noise;
+  // The station with a known transmitter on a frequency (transmitterAt, set once
+  // the schedule is read further down), for Pick best's ranking.
+  const transmitterAtRef = useRef<(khz: number) => OfferStation | null>(() => null);
   const lastSavedPin = useRef<Heard | null>(null);
   /**
    * Back to Auto. Only the choice changes: nothing is tuned or stopped, and
@@ -837,7 +841,14 @@ export default function ListenPage() {
       acted.current++;
       if (receivers) {
         const khz = latest.current.freqKhz;
-        return pickFrom(rankByNoise(rankReceivers(receivers, khz), noiseRef.current, khz), from);
+        // A station there with a known transmitter (a signal station, or an EiBi
+        // broadcaster's placed site) is ranked by the path from it, as signal
+        // Listen does, so the better-receiver offer doesn't argue with the pick.
+        const station = transmitterAtRef.current(khz);
+        const ranked = station
+          ? rankForSignal(receivers, station.tx, khz, sunPosition(serverNow()), noiseRef.current, station.rules)
+          : rankByNoise(rankReceivers(receivers, khz), noiseRef.current, khz);
+        return pickFrom(ranked, from);
       }
       setPageMessage({ from });
       // The message points at the Receiver field and Try again, which are in the drawer.
@@ -1306,37 +1317,6 @@ export default function ListenPage() {
     changeFreq(clampKhz(Math.round((base + hz / 1000) * 100) / 100));
   };
 
-  // "Switch to a better receiver?" once the dial rests somewhere the receiver
-  // playing can't tune, or after a big move with a much stronger one listed.
-  // Only offered; the button switches, and through Pick best, so a switch that
-  // fails goes back to this receiver.
-  const {
-    offer,
-    dismiss: dismissOffer,
-    excluded,
-  } = useBetterReceiver({
-    enabled: playingNow !== null && !radio.tuning && pickBest.settled,
-    receivers,
-    playing: playingNow,
-    freqKhz,
-    isRefused: pickBest.isRefused,
-    // Never offered (the switch would be refused, skywave_cap), but the switch itself still tries it last.
-    isHeld,
-  });
-  // The offered receiver first, then the rest that cover the dial, minus the
-  // one playing and any it would leave out; the whole list names the way back.
-  const switchToBetter = () => {
-    if (!offer || !receivers) return;
-    const skip = new Set([receiverKey(offer.playing), receiverKey(offer.target)]);
-    const rest = rankReceivers(receivers, latest.current.freqKhz).filter(
-      (r) => !skip.has(receiverKey(r)) && !excluded(r),
-    );
-    dismissOffer();
-    pickFrom([offer.target, ...rest], "better", receivers);
-    // The prompt (and the button) goes away; the status row reports the switch.
-    statusRef.current?.focus();
-  };
-
   // A typed address that isn't what's tuned can be switched to while listening.
   const typed = draft.host.trim() ? parseDraft(draft) : null;
   const canSwitch = busy && typed !== null && !isTarget(typed.host, Number(typed.port));
@@ -1610,6 +1590,73 @@ export default function ListenPage() {
     const station = findStation(only.slug);
     return station ? signalAsk(station, freqKhz, priyom, now) : null;
   }, [signalPick, freqKhz, priyom, schedule, clock]);
+  // The station on the dial, with its transmitter, for the better-receiver
+  // offer: the signal station a Listen (or a link) picked, else the one station
+  // on the air on the dial's frequency, a catalog station's transmitter or an
+  // EiBi broadcaster's placed site (stationOnDial). Several sharing it leave the
+  // offer to listed SNR.
+  // Pick best for the dial ranks by the same transmitter (startPickBest).
+  const scheduleSites = scheduleQuery.data?.sites;
+  const transmitterAt = useCallback(
+    (khz: number): OfferStation | null => {
+      // Only what's on the air there: a link naming a station whose slot is over
+      // (or that's on another frequency) mustn't rank a run into silence (#148 D16).
+      const rows = schedule ? listedOn(schedule, khz, serverNow()) : [];
+      // A picked signal station on the air there wins over others sharing it (WWV over WWVH).
+      if (signalPick?.khzs.some((k) => onKhz(khz, k)) && rows.some((r) => r.slug === signalPick.slug)) {
+        const st = findStation(signalPick.slug);
+        if (st?.tx) return { slug: st.slug, name: st.name, tx: st.tx };
+      }
+      return stationOnDial(rows, scheduleSites, findStation);
+    },
+    [signalPick, schedule, scheduleSites],
+  );
+  transmitterAtRef.current = transmitterAt;
+  // Re-read each corrected minute (`clock`), as the station on the air changes.
+  const offerStation = useMemo(
+    () => (clock === null ? null : transmitterAt(freqKhz)),
+    [transmitterAt, freqKhz, clock],
+  );
+
+  // "Switch to a better receiver?" once the dial rests somewhere the receiver
+  // playing can't tune, or after a big move with a much stronger one listed, or,
+  // with a signal station on the dial, when another is better placed for its
+  // transmitter (the path tests Listen ranks by). Only offered; the button switches, and through Pick best, so a switch that
+  // fails goes back to this receiver.
+  const {
+    offer,
+    dismiss: dismissOffer,
+    excluded,
+    notePick,
+  } = useBetterReceiver({
+    enabled: playingNow !== null && !radio.tuning && pickBest.settled,
+    receivers,
+    playing: playingNow,
+    freqKhz,
+    isRefused: pickBest.isRefused,
+    // Never offered (the switch would be refused, skywave_cap), but the switch itself still tries it last.
+    isHeld,
+    station: offerStation,
+    now: serverNow,
+  });
+  // The offered receiver first, then the rest that cover the dial, minus the
+  // one playing and any it would leave out; the whole list names the way back.
+  const switchToBetter = () => {
+    if (!offer || !receivers) return;
+    const skip = new Set([receiverKey(offer.playing), receiverKey(offer.target)]);
+    const k = latest.current.freqKhz;
+    const ranked = offerStation
+      ? rankForSignal(receivers, offerStation.tx, k, sunPosition(serverNow()), noiseRef.current, offerStation.rules)
+      : rankReceivers(receivers, k);
+    const rest = ranked.filter(
+      (r) => !skip.has(receiverKey(r)) && !excluded(r),
+    );
+    dismissOffer();
+    pickFrom([offer.target, ...rest], "better", receivers);
+    // The prompt (and the button) goes away; the status row reports the switch.
+    statusRef.current?.focus();
+  };
+
   const reception = useReceptionPrompt(
     status,
     radio.heardAudio,
@@ -2160,9 +2207,7 @@ export default function ListenPage() {
         {offer && (
           <>
             <span>
-              {offer.reason === "uncovered"
-                ? `${offer.playing.name} can't tune ${freqKhz.toLocaleString("en-US", { maximumFractionDigits: 2 })} kHz.`
-                : `${offer.target.name} is listed ${offer.gapDb} dB stronger.`}{" "}
+              {offerText(offer, freqKhz)}{" "}
               Switch to a better receiver?
             </span>
             <button
@@ -2255,7 +2300,12 @@ export default function ListenPage() {
         strong={scan?.state === "done" && scannedKey === playingKey ? scan.signals : null}
         idle={!busy}
         reaches={status.state === "listening" && playingListed ? (khz) => covers(playingListed, khz) : undefined}
-        onTune={(khz, m) => changeFreq(clampKhz(khz), m)}
+        onTune={(khz, m) => {
+          const k = clampKhz(khz);
+          // A broadcast picked to hear: offer a much stronger receiver for it, however near the dial was.
+          notePick(k);
+          changeFreq(k, m);
+        }}
         onPickBest={pickBestAt}
         receiverPlace={receiverPlace}
         onAreaRegion={setFinderRegion}
