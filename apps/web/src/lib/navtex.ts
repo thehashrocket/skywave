@@ -127,17 +127,26 @@ export function splitMessages(text: string): NavtexSegment[] {
   return out;
 }
 
+/** The decoder's mark for text it lost (navtex.py GAP_MARKER), here for text the trim drops. */
+const GAP = "[…]";
+
 /**
  * Keeps the last `max` characters of decoded NAVTEX text, starting at a
  * message's header when one is in them (#216 red team): a plain cut can drop a
  * message's header and keep its body, which then reads as unplaced text the
- * type filter can't hide. With no header in them, the plain cut stands.
+ * type filter can't hide. With none in them, a message still running at the
+ * cut keeps its header ahead of a gap mark (#216 final review: one message
+ * longer than `max`); otherwise the plain cut stands.
  */
 export function trimToMessage(text: string, max: number): string {
   if (text.length <= max) return text;
-  const kept = text.slice(-max);
+  const cut = text.length - max;
+  const kept = text.slice(cut);
   const at = kept.search(HEADER_SEARCH);
-  return at > 0 ? kept.slice(at) : kept;
+  if (at >= 0) return kept.slice(at);
+  const last = [...text.slice(0, cut).matchAll(HEADER)].at(-1);
+  if (!last || text.slice(last.index, cut).includes(END)) return kept;
+  return `${last[0]}${GAP}${kept}`;
 }
 
 /**
@@ -156,7 +165,14 @@ export const NAVTEX_GROUPS = [
 ] as const;
 export type NavtexGroup = (typeof NAVTEX_GROUPS)[number]["id"];
 
-const GROUP_OF: Readonly<Record<string, NavtexGroup>> = { A: "nav", L: "nav", B: "wx-warning", E: "wx-forecast", D: "sar", C: "ice" };
+const GROUP_OF: Readonly<Record<string, NavtexGroup>> = {
+  A: "nav",
+  L: "nav",
+  B: "wx-warning",
+  E: "wx-forecast",
+  D: "sar",
+  C: "ice",
+};
 
 /** The filter group a message type falls in; null when the type wasn't read, which the filter never hides (owner, #216). */
 export function groupOf(type: string | null): NavtexGroup | null {

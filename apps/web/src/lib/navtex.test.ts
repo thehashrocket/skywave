@@ -88,7 +88,7 @@ describe("navtex", () => {
     }
   });
 
-  // Value: protects=trimmed NAVTEX text starts at a message's header when one is left, so a hidden type's body never surfaces headerless and unfiltered; fails_when=the trim is a plain cut, cuts past a header at the very front, or drops text with no header in it; why_new=#216 red team (4000-char buffer cut a header off); seam=none; no_claim=the buffer size (use-radio.test.ts)
+  // Value: protects=trimmed NAVTEX text starts at a message's header when one is left, so a hidden type's body never surfaces headerless and unfiltered; fails_when=the trim is a plain cut, cuts past a header at the very front, drops text with no header in it, or loses the header of one message longer than the cap (#216 final review) or keeps one whose message ended; why_new=#216 red team (4000-char buffer cut a header off); seam=none; no_claim=the buffer size (use-radio.test.ts)
   it("trims to the first whole message", () => {
     const msg = (t: string, n: string) => `ZCZC K${t}${n}\n${"X".repeat(20)}\nNNNN\n`;
     const text = msg("E", "01") + msg("A", "02") + msg("B", "03");
@@ -97,8 +97,14 @@ describe("navtex", () => {
     expect(trimToMessage(text, text.length - 5)).toBe(msg("A", "02") + msg("B", "03"));
     // The cut lands exactly on a header: kept as is.
     expect(trimToMessage(text, text.length - msg("E", "01").length)).toBe(msg("A", "02") + msg("B", "03"));
-    // No header in what's kept (one long message): the plain cut stands.
-    expect(trimToMessage("ZCZC KE01\n" + "Y".repeat(50), 20)).toBe("Y".repeat(20));
+    // One message longer than the cap: its header stays, ahead of a gap mark.
+    expect(trimToMessage("ZCZC KE01\n" + "Y".repeat(50), 20)).toBe("ZCZC KE01[…]" + "Y".repeat(20));
+    // ...and again on the next cut, so its type stays filterable.
+    const once = trimToMessage("ZCZC KE01\n" + "Y".repeat(50), 20) + "Z".repeat(10);
+    expect(trimToMessage(once, 20)).toBe("ZCZC KE01[…]" + "Y".repeat(10) + "Z".repeat(10));
+    // A message that ended before the cut, or no header at all: the plain cut stands.
+    expect(trimToMessage("ZCZC KE01\nX\nNNNN\n" + "Y".repeat(50), 20)).toBe("Y".repeat(20));
+    expect(trimToMessage("Y".repeat(50), 20)).toBe("Y".repeat(20));
   });
 
   // Value: protects=a damaged, foreign or blocked saved filter hides nothing it doesn't know and never throws, so the NAVTEX panel (and the page, which has no error boundary) still renders and the audio keeps playing; fails_when=the try/catch or the isGroup filter goes and a bad key throws in DecodePanel's state init or hides an unknown group; why_new=DecodePanel.test.tsx stores only valid values; seam=localStorage; no_claim=a full storage quota on save

@@ -2976,6 +2976,42 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
+    // Value: protects=a NAVTEX frequency button that starts no Pick best run (nothing listed covers the channel) drops the earlier run's pick context, so a reception answer there is saved with no pick, not credited to that run; fails_when=listenAt's no-start forgetPick leaves out the "navtex" source; why_new=#216 coverage audit gap (owner D10); seam=useRadio, useSchedule and useSubmitReport mocked, list hook mocked; no_claim=the GhostNet and signal no-start paths (their own tests)
+    it("drops an earlier pick's context when a NAVTEX button starts no run", () => {
+      vi.setSystemTime(Date.UTC(2026, 10, 27, 1, 10, 3));
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 516, start: 0, end: 1440, days: "", station: "Test Station", lang: "E", target: "NAm" }],
+      };
+      // An earlier run from the 518 kHz button chose K1VL.
+      receiverList.data = { receivers: [listed] };
+      radio.decodeState = { mode: "navtex", state: "searching", reverse: false };
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "518 kHz" })));
+      radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 516.3, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      // That session ended; now nothing listed covers 516.3 kHz, so the button can't start a run.
+      radio.status = { state: "error", message: "Gone." };
+      radio.heardAudio = false;
+      receiverList.data = { receivers: [{ ...listed, minKhz: 1_000 }] };
+      view.rerender(<ListenPage />);
+      radio.tune.mockClear();
+      act(() => fireEvent.click(screen.getByRole("button", { name: "518 kHz" })));
+      expect(radio.tune).not.toHaveBeenCalled();
+      radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 516.3, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(60_000));
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      const [, , , pick] = submitReport.mock.lastCall!;
+      expect(pick ?? null).toBeNull();
+      resetServerClock();
+    });
+
     // Value: protects=a GhostNet Listen that starts no Pick best run (nothing listed covers the net) drops the playing receiver's earlier pick context, so a reception answer on the net's frequency is saved with no pick, not credited to the earlier run (review D2); fails_when=listenAt keeps the old context on the GhostNet no-start path; why_new=Codex flagged #61 mislabels twice, owner chose to clear; seam=useRadio and useSubmitReport mocked, list hook mocked; no_claim=the beacon no-start rule (its own tests)
     it("drops an earlier pick's context when a GhostNet Listen starts no run", () => {
       vi.setSystemTime(Date.UTC(2026, 10, 27, 1, 10, 3));
@@ -4849,7 +4885,7 @@ describe("ListenPage", () => {
     );
   });
 
-  // Value: protects=a NAVTEX preset tunes the right dial in USB and turns the decoder on: the playing receiver moves there, and with nothing playing Pick best runs for it; fails_when=the dial offset puts the tones outside the passband (518 tuned as 518, or LSB), the decoder isn't turned on, Reverse switches NAVTEX back to RTTY, a playing receiver is switched away by Pick best, or another channel's button keeps the last channel's text in the panel (#216 outside review), clears a playing receiver's before the move (so the old channel's last text lands in it), or the same channel's button wipes it; why_new=new presets (#216); seam=useRadio mocked, real ranking; no_claim=the pick source recorded (its own test in "Did you hear it?"), or propagation
+  // Value: protects=a NAVTEX preset tunes the right dial in USB and turns the decoder on: the playing receiver moves there, and with nothing playing Pick best runs for it; fails_when=the dial offset puts the tones outside the passband (518 tuned as 518, or LSB), the decoder isn't turned on, Reverse switches NAVTEX back to RTTY, a playing receiver is switched away by Pick best, or another channel's button keeps the last channel's text in the panel (#216 outside review), clears before the move (so the old channel's last text lands in it), asks again on a click back to the frequency the receiver is still on, or the same channel's button wipes it; why_new=new presets (#216); seam=useRadio mocked, real ranking; no_claim=the pick source recorded (its own test in "Did you hear it?"), or propagation
   it("tunes a NAVTEX frequency on its USB dial and turns the decoder on", () => {
     vi.useFakeTimers();
     try {
@@ -4867,12 +4903,12 @@ describe("ListenPage", () => {
       // Nothing playing: Pick best for 516.3 USB.
       act(() => fireEvent.click(screen.getByRole("button", { name: "518 kHz" })));
       expect(radio.setDecode).not.toHaveBeenCalled(); // NAVTEX is already on
-      expect(radio.clearDecoded).toHaveBeenCalledTimes(1); // a new channel: an empty panel
+      expect(radio.clearDecodedOn).toHaveBeenLastCalledWith(516.3); // a new channel: empty once there
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 516.3, mode: "usb" }));
       // The same channel again keeps its text.
-      radio.clearDecoded.mockClear();
+      radio.clearDecodedOn.mockClear();
       act(() => fireEvent.click(screen.getByRole("button", { name: "518 kHz" })));
-      expect(radio.clearDecoded).not.toHaveBeenCalled();
+      expect(radio.clearDecodedOn).not.toHaveBeenCalled();
       // Playing: the receiver Pick best tuned retunes, no Pick best.
       const { host, port } = (radio.tune.mock.calls as unknown as [{ host: string; port: number }][]).at(-1)![0];
       radio.status = { state: "listening", host, port };
@@ -4887,6 +4923,7 @@ describe("ListenPage", () => {
       expect(radio.tune).not.toHaveBeenCalled();
       expect(radio.retune).toHaveBeenLastCalledWith(expect.objectContaining({ host, freqKhz: 4207.8, mode: "usb" }));
       // Playing, NAVTEX on: another channel empties once the receiver has moved, not now.
+      radio.status = { state: "listening", host, port, freqKhz: 4207.8 };
       radio.decodeState = { mode: "navtex", state: "locked", markHz: 1700, reverse: false };
       rerender(<ListenPage />);
       radio.clearDecoded.mockClear();
@@ -4894,6 +4931,10 @@ describe("ListenPage", () => {
       act(() => fireEvent.click(screen.getByRole("button", { name: "490 kHz" })));
       expect(radio.clearDecodedOn).toHaveBeenLastCalledWith(488.3);
       expect(radio.clearDecoded).not.toHaveBeenCalled();
+      // A click back before the receiver moved asks for nothing: it's still there.
+      radio.clearDecodedOn.mockClear();
+      act(() => fireEvent.click(screen.getByRole("button", { name: "4209.5 kHz" })));
+      expect(radio.clearDecodedOn).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

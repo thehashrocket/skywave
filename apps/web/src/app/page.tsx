@@ -328,7 +328,7 @@ const DECODE_CHOICES = [
 
 export default function ListenPage() {
   const radio = useRadio();
-  const { decodeState, setDecode, clearDecoded, clearDecodedOn } = radio;
+  const { decodeState, setDecode, clearDecodedOn } = radio;
   const { status, meter, tune, refusal } = radio;
   const sun = useSolarClock();
   // The receiver the page is tuned to (or last was): where dial retunes go.
@@ -985,23 +985,22 @@ export default function ListenPage() {
    * NAVTEX decoder on. A receiver that's playing moves there, as a saved
    * frequency does; with nothing playing, Pick best runs for it (owner, #216).
    * Another channel starts with an empty panel, so stations' bulletins never
-   * run together (#216 outside review): a playing receiver's once it has moved,
-   * after the old channel's last text; turning NAVTEX on clears it already.
+   * run together (#216 outside review): once a receiver is listening there,
+   * after the old channel's last text. Against the frequency the receiver is
+   * on, not the dial: a click back before the move went out moves nothing.
    */
   const listenToNavtex = useCallback(
     (ch: NavtexChannel) => {
       const { dialKhz } = ch;
-      const turnOn = !decodeState || decodeState.state === "error" || decodeState.mode !== "navtex";
-      if (turnOn) setDecode({ mode: "navtex" });
+      if (!decodeState || decodeState.state === "error" || decodeState.mode !== "navtex") setDecode({ mode: "navtex" });
+      if (dialKhz !== (status.freqKhz ?? freqKhz)) clearDecodedOn(dialKhz);
       if (status.state === "listening") {
-        if (dialKhz !== freqKhz) clearDecodedOn(dialKhz);
         changeFreq(dialKhz, "usb");
         return;
       }
-      if (!turnOn && dialKhz !== freqKhz) clearDecoded();
       listenAt(dialKhz, "usb", (list) => rankByNoise(rankReceivers(list, dialKhz), noiseRef.current, dialKhz), "navtex");
     },
-    [decodeState, setDecode, clearDecoded, clearDecodedOn, freqKhz, status.state, changeFreq, listenAt],
+    [decodeState, setDecode, clearDecodedOn, freqKhz, status.state, status.freqKhz, changeFreq, listenAt],
   );
   /**
    * Listen on a Signal stations row (#100), or header Listen on a station a

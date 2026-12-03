@@ -240,6 +240,9 @@ function serviceUrl() {
  * Audio and spectrum frames bypass React state entirely; only status and
  * the S-meter re-render.
  */
+/** Two frequencies the same as the service echoes them (it returns the one sent). */
+const sameKhz = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+
 export function useRadio() {
   const [status, setStatus] = useState<RadioStatus>({ state: "idle" });
   const [meter, setMeter] = useState<Meter | null>(null);
@@ -290,8 +293,14 @@ export function useRadio() {
   // that socket the service has the newer tuning, and the tune's own send
   // would undo it. (A fresh socket has had nothing, so the tune must go.)
   const retunedRef = useRef<WebSocket | null>(null);
-  // A frequency whose "listening" status empties the decoded text (#216): see clearDecodedOn.
+  // A channel change's clear (#216), see clearDecodedOn: asked for, then armed by
+  // the tune that goes there, then done by its "listening" status.
+  const clearAskRef = useRef<number | null>(null);
   const clearAtRef = useRef<number | null>(null);
+  const dropClear = useCallback(() => {
+    clearAskRef.current = null;
+    clearAtRef.current = null;
+  }, []);
   // Tunes sent while the service was playing that it hasn't answered yet. It
   // answers each with one status carrying its tuning: the new one, or the old
   // one if it failed or refused it (an uncoded error first, for a refusal);
@@ -314,6 +323,11 @@ export function useRadio() {
   // playing; one that arrives after its session ended opens no Kiwi channel.
   const sendTune = useCallback((ws: WebSocket, t: Tuning, retune = false) => {
     if (serviceLiveRef.current) owedRef.current++;
+    // The clear waits on a tune to its frequency; one anywhere else (a later
+    // dial move, or a click back before this one went out) drops it (#216).
+    const clear = clearAskRef.current ?? clearAtRef.current;
+    clearAskRef.current = null;
+    clearAtRef.current = clear !== null && sameKhz(t.freqKhz, clear) ? clear : null;
     // A new connection carries the listener's name for the receiver's user
     // list (#108); a retune keeps the one it joined with, so it isn't sent.
     const ident = retune ? undefined : loadIdent();
@@ -508,13 +522,17 @@ export function useRadio() {
             : undefined;
         const mode = isMode(msg.mode) ? msg.mode : undefined;
         // The move clearDecodedOn waits for: the service sends the old decoder's
-        // last text before this status, so it goes too. Anything but listening
-        // (a refusal, an ending) keeps the text (#216).
+        // last text before this status, so it goes too. Connecting (another
+        // receiver on that frequency) waits on; a refusal or an ending keeps
+        // the text (#216).
         const clearAt = clearAtRef.current;
-        const moved = freqKhz !== undefined && clearAt !== null && Math.abs(freqKhz - clearAt) < 1e-6;
-        if (clearAt !== null && (state !== "listening" || moved)) {
-          clearAtRef.current = null;
-          if (state === "listening") setDecoded("");
+        if (clearAt !== null) {
+          if (state === "listening" && freqKhz !== undefined && sameKhz(freqKhz, clearAt)) {
+            dropClear();
+            setDecoded("");
+          } else if (rejected || state === "idle" || state === "stopped") {
+            dropClear();
+          }
         }
         if (state === "listening") {
           serviceLiveRef.current = true;
@@ -640,7 +658,7 @@ export function useRadio() {
         }
       }
     },
-    [setTuningBoth, setHeardAudioBoth, clearScan, forgetOwed, sendView, sendDecode, setDecodeModesBoth],
+    [setTuningBoth, setHeardAudioBoth, clearScan, forgetOwed, sendView, sendDecode, setDecodeModesBoth, dropClear],
   );
 
   const handleBinary = useCallback(
@@ -750,6 +768,8 @@ export function useRadio() {
         nodeRef.current?.port.postMessage({ type: "reset" });
         listeningRef.current = null;
         forgetOwed();
+        // A move this socket owed won't come; a later visit there mustn't clear (#216).
+        dropClear();
         setCanScan(false);
         canViewRef.current = false;
         setCanView(false);
@@ -795,7 +815,16 @@ export function useRadio() {
         }
       };
     });
-  }, [handleBinary, handleText, setTuningBoth, setHeardAudioBoth, clearScan, forgetOwed, setDecodeModesBoth]);
+  }, [
+    handleBinary,
+    handleText,
+    setTuningBoth,
+    setHeardAudioBoth,
+    clearScan,
+    forgetOwed,
+    setDecodeModesBoth,
+    dropClear,
+  ]);
 
   /** Start listening, or retune if already connected. Call from a click so audio can start. */
   const tune = useCallback(
@@ -878,7 +907,7 @@ export function useRadio() {
     listeningRef.current = null;
     forgetOwed();
     clearScan();
-    clearAtRef.current = null;
+    dropClear();
     // The socket's close is ignored after a Stop, so reset what it would have.
     canViewRef.current = false;
     setCanView(false);
@@ -891,7 +920,7 @@ export function useRadio() {
     setTuningBoth(false);
     setHeardAudioBoth(false);
     setStatus({ state: "idle" });
-  }, [setTuningBoth, setHeardAudioBoth, clearScan, forgetOwed, setDecodeModesBoth]);
+  }, [setTuningBoth, setHeardAudioBoth, clearScan, forgetOwed, setDecodeModesBoth, dropClear]);
 
   /**
    * Scan the receiver being listened to for strong broadcast signals. `fresh`
@@ -953,14 +982,18 @@ export function useRadio() {
       decodeRef.current = d;
       if (!d) {
         setDecodeState(null);
+        dropClear();
       } else {
         // A new decoder starts a clean panel: RTTY's text isn't NAVTEX's.
-        if (!was || was.mode !== d.mode) setDecoded("");
+        if (!was || was.mode !== d.mode) {
+          setDecoded("");
+          dropClear();
+        }
         setDecodeState({ mode: d.mode, state: "searching", markHz: d.markHz, reverse: d.reverse === true });
       }
       sendDecode(wsRef.current);
     },
-    [sendDecode],
+    [sendDecode, dropClear],
   );
 
   const clearDecoded = useCallback(() => setDecoded(""), []);
@@ -968,9 +1001,10 @@ export function useRadio() {
    * Empties the decoded text once the service says it's listening on
    * `freqKhz`, not now: a retune first sends what the old frequency's decoder
    * still held, which would otherwise start the new channel's text (#216).
+   * Only if the next tune sent goes there, and nothing ends or refuses it first.
    */
   const clearDecodedOn = useCallback((freqKhz: number) => {
-    clearAtRef.current = freqKhz;
+    clearAskRef.current = freqKhz;
   }, []);
 
   const onWideFrame = useCallback((fn: WideListener) => {
