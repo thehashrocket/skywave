@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Receiver } from "./kiwi-list";
 import { noiseBand, noiseKey, type NoiseLevels } from "./noise-rank";
-import { rankForSignal, signalFit } from "./signal-rank";
+import { rankForSignal, signalFit, UTILITY_MAX_KM } from "./signal-rank";
 import type { Transmitter } from "./signal-stations";
 import type { SunPosition } from "./solar";
 
@@ -111,13 +111,18 @@ describe("rankForSignal", () => {
     expect(hosts(rankForSignal([london, paris], NARO_FOMINSK, 3_756, NOON_JAPAN))).toEqual(["paris", "london"]);
   });
 
-  // Value: protects=an "approx" transmitter position gets 300 km of slack: a receiver about 150 km past 8,000 km counts as in range for an approximate site but not for a known one; fails_when=SLACK_KM.approx drops to 0 or the slack isn't applied; why_new=#99 review (slack untested); seam=none; no_claim=how far off an approximate site is
+  // Value: protects=an "approx" transmitter position gets 300 km of slack: a receiver about 150 km past 8,000 km (or past a utility station's 4,000 km reach, rules maxKm) counts as in range for an approximate site but not for a known one; fails_when=SLACK_KM.approx drops to 0, the slack isn't applied, or maxKm replaces the far edge without its slack (`maxKm ?? MAX + slack`); why_new=#99 review (slack untested); maxKm rows added by the /ship coverage audit (utility reach, 2026-12-03); seam=none; no_claim=how far off an approximate site is
   it("stretches the range a little for an approximate position", () => {
     const tx: Transmitter = { lat: 0, lon: 0, label: "test", confidence: "approx" };
     // 8,150 km due east along the equator.
     const far = rx("far", 0, 8_150 / 111.195);
     expect(signalFit(far, tx, 9_000, NOON_JAPAN).inRange).toBe(true);
     expect(signalFit(far, { ...tx, confidence: "known" }, 9_000, NOON_JAPAN).inRange).toBe(false);
+    // A utility station's shorter reach keeps the same slack: 4,150 km is in range only for the approximate site.
+    const utility = { skipZone: false, maxKm: UTILITY_MAX_KM };
+    const past = rx("past", 0, (UTILITY_MAX_KM + 150) / 111.195);
+    expect(signalFit(past, tx, 9_000, NOON_JAPAN, utility).inRange).toBe(true);
+    expect(signalFit(past, { ...tx, confidence: "known" }, 9_000, NOON_JAPAN, utility).inRange).toBe(false);
   });
 
   // Value: protects=noise levels measured for another band than the station's frequency are ignored, so SNR decides; fails_when=the band check is dropped and a stale band's noise reorders the list; why_new=#99 review (band guard untested); seam=NoiseLevels shape; no_claim=none
