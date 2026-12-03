@@ -421,6 +421,15 @@ describe("globals.css", () => {
     }
   });
 
+  // Value: protects=decoded text in the panel's corners stays readable: a tall NAVTEX log isn't clipped into a stadium whose round ends hide the first and last characters of its top and bottom lines; fails_when=.decode-text goes back to --radius-knob (999px) or any radius past a few px; why_new=the pill radius shipped with #216 and cut off NAVTEX text on production; seam=none; no_claim=source text, not rendering; resolves the token from :root only
+  it("keeps the decoded text box's corners square enough not to clip its text", () => {
+    const radius = /border-radius:\s*([^;]+);/.exec(ruleBody(".decode-text"))?.[1]?.trim();
+    expect(radius, ".decode-text border-radius").toBeDefined();
+    const name = /var\((--[\w-]+)\)/.exec(radius!)?.[1];
+    const value = name ? new RegExp(`${name}\\s*:\\s*([^;]+);`).exec(ruleBody(":root"))?.[1]?.trim() ?? "" : radius!;
+    expect(parseFloat(value), `.decode-text radius ${radius} = ${value}`).toBeLessThanOrEqual(8);
+  });
+
   // Value: protects=Auto on a light device and an explicit Light choice show the same palette; fails_when=a token is added to or changed in one light block only; why_new=#227 needs the palette in two selectors (a media query can't share a rule with an attribute selector); seam=none; no_claim=which block a browser applies (source text only)
   it("keeps the two light palette blocks identical", () => {
     const decls = (body: string) => body.split(";").map((d) => d.trim()).filter(Boolean);

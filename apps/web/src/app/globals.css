@@ -3592,7 +3592,8 @@ body:has(.update-notice):has(.analytics-consent) {
   overflow-wrap: anywhere;
   color: var(--text);
   border: 1px solid var(--rule);
-  border-radius: var(--radius-knob);
+  /* A text well, not a knob: the pill radius turned a tall log into a stadium whose ends cut off the corner text. */
+  border-radius: var(--radius-inset);
 }
 
 /* NAVTEX in the decode panel (#216): its frequencies and note, then the type filter, then each
