@@ -7,6 +7,18 @@ Notable changes to skywave, newest first. Versions come from `VERSION` (four par
 ### Fixed
 - **Decoded text no longer gets cut off at the corners of the decode panel.** Once a NAVTEX or RTTY log filled the box, the box curved into a long oval, and its rounded ends hid the first and last letters of the top and bottom lines, such as a station name at the start of a weather table. The box now has small square corners, so every line reads in full.
 
+## [0.69.0.0] - 2026-12-02 ([#227](https://github.com/thehashrocket/skywave/issues/227))
+
+### Added
+- **skywave now has a light mode, and follows your device's light or dark setting by default.** A new Auto / Light / Dark switch at the bottom of every page sets it. Auto shows which mode your device picked, as in "Auto (light)", and changes with it. A Light or Dark choice is remembered in this browser, applies before the page draws so it never flashes the other mode, and carries over to your other open skywave tabs. Where the browser won't save it, the choice still holds for the visit.
+- **In light mode the waterfall, audio spectrum, receiver map and S-meter keep their dark faces,** like instrument screens, so signals look the same in either mode.
+- **Clicking Auto, Light or Dark leaves the arrow keys tuning,** as the AM / USB / LSB / CW buttons do, so the left and right arrow keys still move the frequency after you click the switch.
+
+### Changed
+- **The status dot by "Not listening" is now a plain outline color when idle,** in both modes, and turns the lamp yellow with a ring while connecting and listening, so it reads on a light page too.
+- **The map legend's colored dots now sit on small dark chips,** in both modes, so they match the dots on the dark map.
+- **The AM button's left corners are rounded again,** like the right end of the CW button. A hidden label had kept the first button from getting its rounded end.
+
 ## [0.68.0.0] - 2026-12-02 ([#217](https://github.com/thehashrocket/skywave/issues/217))
 
 ### Added

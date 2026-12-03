@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { THEMES, THEME_SCRIPT, THEME_STORAGE_KEY } from "@/lib/theme";
 
 // Repo-relative, so the pre-gate links this test to the stylesheet.
 const REPO = new URL("../../../../", import.meta.url);
@@ -47,11 +48,46 @@ function declares(text: string, selector: string, declaration: RegExp): boolean 
   );
 }
 
-/** A :root color token's hex value. */
-function token(name: string): string {
-  const m = new RegExp(`${name}\\s*:\\s*(#[0-9a-fA-F]{6})\\s*;`).exec(ruleBody(":root"));
-  if (!m) throw new Error(`no hex token ${name}`);
-  return m[1]!;
+const PALETTES = ["dark", "light"] as const;
+type Palette = (typeof PALETTES)[number];
+const LIGHT = ':root[data-theme="light"]';
+
+/** The dark palette rule (#227): `:root` and the dark screens' containers, as its selector list. */
+function darkRule(): { selectors: string[]; body: string } {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const m = /(?:^|\})\s*(:root,[^{]*)\{([^}]*)\}/.exec(text);
+  if (!m) throw new Error("no dark palette rule");
+  return { selectors: m[1]!.split(",").map((s) => s.trim()), body: m[2]! };
+}
+
+/** A palette's raw value for a token (rgba tints included): light falls back to dark for what it doesn't set. */
+function rawToken(name: string, palette: Palette): string {
+  const bodies = palette === "light" ? [ruleBody(LIGHT), darkRule().body] : [darkRule().body];
+  for (const body of bodies) {
+    const value = new RegExp(`(?:^|[\\s;])${name}\\s*:\\s*([^;]+);`).exec(body)?.[1]?.trim();
+    if (value) return value;
+  }
+  throw new Error(`no token ${name}`);
+}
+
+/** A palette's color token as #rrggbb, var() aliases followed. */
+function token(name: string, palette: Palette = "dark"): string {
+  const value = rawToken(name, palette);
+  const alias = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+  if (alias) return token(alias, palette);
+  if (/^#[0-9a-fA-F]{6}$/.test(value)) return value;
+  throw new Error(`${name} is not a hex color: ${value}`);
+}
+
+/** #rrggbb under an rgba() tint of `alpha`, blended by hand. */
+function blend(ground: string, rgba: string): string {
+  const m = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(rgba);
+  if (!m) throw new Error(`not rgba: ${rgba}`);
+  const [r, g, b, a] = m.slice(1).map(Number) as [number, number, number, number];
+  return `#${[1, 3, 5]
+    .map((i, k) => parseInt(ground.slice(i, i + 2), 16) * (1 - a) + [r, g, b][k]! * a)
+    .map((v) => Math.round(v).toString(16).padStart(2, "0"))
+    .join("")}`;
 }
 
 /** WCAG 2.x contrast ratio of two #rrggbb colors. */
@@ -67,20 +103,20 @@ function contrast(a: string, b: string): number {
 }
 
 describe("globals.css", () => {
-  // Value: protects=band labels on the dial glass (12px text) stay >= 4.5:1 against both ends of the glass gradient; fails_when=.dial-band-ham text goes back to --ham (3.65:1) or an ink token or the glass is retuned below AA; why_new=no test read token values; seam=none; no_claim=the gold radial overlay or real rendering (computed from :root hex values; source text only)
-  it("keeps the dial's band label text at WCAG AA contrast on the glass", () => {
-    const glass = [token("--glass"), token("--glass-shade")];
+  // Value: protects=band labels on the dial glass (12px text) stay >= 4.5:1 against both ends of the glass gradient; fails_when=.dial-band-ham text goes back to --ham (3.65:1) or an ink token or the glass is retuned below AA (#227: in the dark and the light palette); why_new=no test read token values; seam=none; no_claim=the gold radial overlay or real rendering (computed from :root hex values; source text only)
+  it.each(PALETTES)("keeps the dial's band label text at WCAG AA contrast on the glass (%s)", (palette) => {
+    const glass = [token("--glass", palette), token("--glass-shade", palette)];
     for (const row of ["broadcast", "ham"]) {
       const fill = /fill:\s*var\((--[\w-]+)\)/.exec(ruleBody(`.dial-band-${row} text`))?.[1];
       expect(fill, `.dial-band-${row} text fill`).toBeDefined();
-      for (const bg of glass) expect(contrast(token(fill!), bg), `${fill} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      for (const bg of glass) expect(contrast(token(fill!, palette), bg), `${fill} on ${bg}`).toBeGreaterThanOrEqual(4.5);
     }
     // The bar bites: --ham, the bar color, is too light for text on the glass's darker foot.
     expect(contrast(token("--ham"), token("--glass-shade"))).toBeLessThan(4.5);
   });
 
-  // Value: protects=brass outline buttons (Pick best, Stop, Save, and the presets' Export/Import/Copy link and dialog buttons, #97) keep their text at WCAG AA (4.5:1) on the page and a raised panel, at rest and over their 12% brass hover tint; fails_when=an outline button's color goes back to --brass, a hover tint gets stronger, or --enamel-raised or a brass token is retuned so either case drops below 4.5:1 (hover on a panel is 4.51:1 today); why_new=design critique 2026-11-27 measured --brass on --enamel-raised at 4.3:1, and no test read the hover tints; seam=the filled Listen button uses --ink on --brass and is not covered here; no_claim=reads token values and rules (alpha-blended by hand), not rendered pixels or the disabled state
-  it("keeps outline-button text at WCAG AA contrast on the page and on panels, hovered too", () => {
+  // Value: protects=brass outline buttons (Pick best, Stop, Save, and the presets' Export/Import/Copy link and dialog buttons, #97) keep their text at WCAG AA (4.5:1) on the page and a raised panel, at rest and over their 12% brass hover tint; fails_when=an outline button's color goes back to --brass, a hover tint gets stronger, or --enamel-raised or a brass token is retuned so either case drops below 4.5:1 (hover on a panel is 4.51:1 today) (#227: in the dark and the light palette); why_new=design critique 2026-11-27 measured --brass on --enamel-raised at 4.3:1, and no test read the hover tints; seam=the filled Listen button uses --ink on --brass and is not covered here; no_claim=reads token values and rules (alpha-blended by hand), not rendered pixels or the disabled state
+  it.each(PALETTES)("keeps outline-button text at WCAG AA contrast on the page and on panels, hovered too (%s)", (palette) => {
     const hex = (rgb: number[]) => `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
     const channels = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
     for (const [selector, hover] of [
@@ -98,17 +134,17 @@ describe("globals.css", () => {
       expect(tint, `${hover} tint`).not.toBeNull();
       const [r, g, b, a] = tint!.slice(1).map(Number) as [number, number, number, number];
       for (const bg of ["--enamel", "--enamel-raised"]) {
-        expect(contrast(token(color!), token(bg)), `${selector} ${color} on ${bg}`).toBeGreaterThanOrEqual(4.5);
-        const hovered = hex(channels(token(bg)).map((v, i) => v * (1 - a) + [r, g, b][i]! * a));
-        expect(contrast(token(color!), hovered), `${hover} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(token(color!, palette), token(bg, palette)), `${selector} ${color} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+        const hovered = hex(channels(token(bg, palette)).map((v, i) => v * (1 - a) + [r, g, b][i]! * a));
+        expect(contrast(token(color!, palette), hovered), `${hover} on ${bg}`).toBeGreaterThanOrEqual(4.5);
       }
     }
     // The bar bites: plain --brass, the buttons' border, is under AA on a raised panel.
-    expect(contrast(token("--brass"), token("--enamel-raised"))).toBeLessThan(4.5);
+    expect(contrast(token("--brass", palette), token("--enamel-raised", palette))).toBeLessThan(4.5);
   });
 
-  // Value: protects=text fields, selects and idle mode segments have a boundary of at least 3:1 (WCAG 1.4.11) against the page, a raised panel and their own deep fill, and no deep-fill field is left on --rule; fails_when=a listed rule goes back to --rule or a later rule overrides it with --rule, a new deep-fill well ships with a --rule border, or --rule-strong drops under 3:1 on any enamel tone; why_new=design critique 2026-11-27 measured --rule at 1.38:1 to 2.10:1, and review found .reception-comment missed by a selector list; seam=none; no_claim=does not cover focus rings (--lamp) or wells with no deep fill
-  it("gives fields, selects and idle mode segments a 3:1 boundary", () => {
+  // Value: protects=text fields, selects and idle mode segments have a boundary of at least 3:1 (WCAG 1.4.11) against the page, a raised panel and their own deep fill, and no deep-fill field is left on --rule; fails_when=a listed rule goes back to --rule or a later rule overrides it with --rule, a new deep-fill well ships with a --rule border, or --rule-strong drops under 3:1 on any enamel tone (#227: in the dark and the light palette); why_new=design critique 2026-11-27 measured --rule at 1.38:1 to 2.10:1, and review found .reception-comment missed by a selector list; seam=none; no_claim=does not cover focus rings (--lamp) or wells with no deep fill
+  it.each(PALETTES)("gives fields, selects and idle mode segments a 3:1 boundary (%s)", (palette) => {
     const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
     const rules = [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sels: sel!.split(",").map((s) => s.trim()), body: body! }));
     const controls = [".field input", ".field select", ".select-button", ".presets-save input", ".reception-comment", ".mode span", ".span-step", ".tuning-bar-mode"];
@@ -125,7 +161,7 @@ describe("globals.css", () => {
       .filter((s) => !notFields.has(s));
     expect(missed, "deep-fill wells still on --rule").toEqual([]);
     for (const bg of ["--enamel", "--enamel-raised", "--enamel-deep"]) {
-      expect(contrast(token("--rule-strong"), token(bg)), `--rule-strong on ${bg}`).toBeGreaterThanOrEqual(3);
+      expect(contrast(token("--rule-strong", palette), token(bg, palette)), `--rule-strong on ${bg}`).toBeGreaterThanOrEqual(3);
     }
   });
 
@@ -359,12 +395,12 @@ describe("globals.css", () => {
     }
   });
 
-  // Value: protects=the decode panel's title and decoded text, and NAVTEX's header lines (#216), stay >= 4.5:1 on the page's --enamel ground (#178); fails_when=.decode-title, .decode-text, .navtex-header or .navtex-raw goes back to --ink (dark ink meant for the dial glass, ~1.1:1 here) or a token is retuned below AA; why_new=no test read the decode panel's colours; seam=none; no_claim=computed from :root hex values on the body's --enamel only; source text, not rendering
-  it("keeps the decode panel's title and text at WCAG AA contrast on the page", () => {
+  // Value: protects=the decode panel's title and decoded text, and NAVTEX's header lines (#216), stay >= 4.5:1 on the page's --enamel ground (#178); fails_when=.decode-title, .decode-text, .navtex-header or .navtex-raw goes back to --ink (dark ink meant for the dial glass, ~1.1:1 here) or a token is retuned below AA (#227: in the dark and the light palette); why_new=no test read the decode panel's colours; seam=none; no_claim=computed from :root hex values on the body's --enamel only; source text, not rendering
+  it.each(PALETTES)("keeps the decode panel's title and text at WCAG AA contrast on the page (%s)", (palette) => {
     for (const selector of [".decode-title", ".decode-text", ".navtex-header", ".navtex-raw"]) {
       const color = /(?:^|[\s;])color:\s*var\((--[\w-]+)\)/.exec(ruleBody(selector))?.[1];
       expect(color, `${selector} color`).toBeDefined();
-      expect(contrast(token(color!), token("--enamel")), `${selector} ${color} on --enamel`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(token(color!, palette), token("--enamel", palette)), `${selector} ${color} on --enamel`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
@@ -375,5 +411,81 @@ describe("globals.css", () => {
     const name = /var\((--[\w-]+)\)/.exec(radius!)?.[1];
     const value = name ? new RegExp(`${name}\\s*:\\s*([^;]+);`).exec(ruleBody(":root"))?.[1]?.trim() ?? "" : radius!;
     expect(parseFloat(value), `.decode-text radius ${radius} = ${value}`).toBeLessThanOrEqual(8);
+  });
+
+  // Value: protects=Auto on a light device and an explicit Light choice show the same palette; fails_when=a token is added to or changed in one light block only; why_new=#227 needs the palette in two selectors (a media query can't share a rule with an attribute selector); seam=none; no_claim=which block a browser applies (source text only)
+  it("keeps the two light palette blocks identical", () => {
+    const decls = (body: string) => body.split(";").map((d) => d.trim()).filter(Boolean);
+    const media = /:root:not\(\[data-theme="dark"\]\)\s*\{([^}]*)\}/.exec(mediaBlock("(prefers-color-scheme: light)"))?.[1];
+    expect(media, "the Auto light block").toBeDefined();
+    expect(decls(media!)).toEqual(decls(ruleBody(LIGHT)));
+    expect(ruleBody(LIGHT)).toMatch(/color-scheme:\s*light\s*;/);
+  });
+
+  // Value: protects=the waterfall, spectrum, map, S-meter and map legend dots stay dark in light mode (#227 D1, D10, D17), and the canvases that read --wf-* from <html> get dark literals; fails_when=a screen container leaves the dark rule, a light block sets a --wf-* or --map-* token, a --wf-* stop becomes a var() alias (resolved on <html> to a light value), or a size token moves into the dark rule (a container would re-declare it and the media queries on :root would stop reaching it); why_new=#227 split :root into sizes and a dark palette shared with the screens; seam=Waterfall.tsx and AudioSpectrum.tsx read --wf-* from document.documentElement; no_claim=how a browser paints the screens
+  it("keeps the instrument screens on the dark palette in every mode", () => {
+    const { selectors, body } = darkRule();
+    expect(selectors).toEqual(
+      expect.arrayContaining([":root", ".waterfall-screen", ".audio-spectrum-screen", ".map-frame", ".smeter-track", ".key-night", ".key-beacon"]),
+    );
+    expect(body).toMatch(/color-scheme:\s*dark\s*;/);
+    for (let i = 0; i <= 4; i++) expect(body, `--wf-${i} literal`).toMatch(new RegExp(`--wf-${i}:\\s*#[0-9a-fA-F]{6}\\s*;`));
+    expect(ruleBody(LIGHT)).not.toMatch(/--(wf|map)-/);
+    expect(body).not.toMatch(/--(map-height|tuning-bar-h|radius-[\w-]+|font-[\w-]+)\s*:/);
+    // Every container in the list is a class the components really use.
+    const used = new Set(sources.flatMap((url) => classesIn(readFileSync(url, "utf8"))));
+    for (const s of selectors.filter((s) => s !== ":root")) expect(used.has(s.slice(1)), `${s} in a component`).toBe(true);
+  });
+
+  // Value: protects=the stylesheet's data-theme values and the head script's storage key come from lib/theme.ts; fails_when=either side renames a value or the key; why_new=#227 split the choice between CSS and a script; seam=THEME_SCRIPT is the only writer of data-theme before hydration; no_claim=the script running in a browser (lib/theme tests)
+  it("reads the data-theme values lib/theme.ts writes", () => {
+    const named = new Set([...css.matchAll(/data-theme="(\w+)"/g)].map((m) => m[1]!));
+    expect([...named].sort()).toEqual(["dark", "light"]);
+    for (const value of named) expect(THEMES).toContain(value);
+    expect(THEME_SCRIPT).toContain(JSON.stringify(THEME_STORAGE_KEY));
+  });
+
+  // Value: protects=body, muted, bright, link, error and strong-signal text stays >= 4.5:1 on the page and panels in both palettes (#227 D3, D14, D16); fails_when=a light value is retuned below AA or a dark one drifts; why_new=only the decode panel's colors were checked on the page; seam=none; no_claim=text over a tint or an image (computed from token values)
+  it.each(PALETTES)("keeps page text tokens at WCAG AA contrast on the page and panels (%s)", (palette) => {
+    for (const fg of ["--text", "--muted", "--text-strong", "--lamp", "--danger", "--meter-mid"]) {
+      for (const bg of ["--enamel", "--enamel-raised"]) {
+        expect(contrast(token(fg, palette), token(bg, palette)), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  // Value: protects=the #227 design decisions' new tokens: a pressed segment's text and its edge against the page and panels (D7), Listen's hover label (D6), a hovered table row's text (D11), checkbox and slider marks (D12) and, in light mode, the scrollbar thumb (D13); fails_when=a token is retuned below its bar or a rule stops using its token; why_new=new tokens in #227; seam=the dark scrollbar thumb is today's --rule, unchanged by D13; no_claim=rendered pixels or browser-drawn control parts
+  it.each(PALETTES)("keeps the new state tokens readable (%s)", (palette) => {
+    const t = (name: string) => token(name, palette);
+    expect(contrast(t("--selected-fg"), t("--selected-bg")), "pressed segment text").toBeGreaterThanOrEqual(4.5);
+    for (const bg of ["--enamel", "--enamel-raised"]) expect(contrast(t("--selected-bg"), t(bg)), `pressed segment on ${bg}`).toBeGreaterThanOrEqual(3);
+    expect(contrast(t("--ink"), t("--brass-hover")), "Listen hovered").toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t("--text"), blend(t("--enamel"), rawToken("--row-hover", palette))), "hovered row").toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t("--accent"), t("--enamel")), "checkbox and slider").toBeGreaterThanOrEqual(3);
+    if (palette === "light") expect(contrast(t("--scroll-thumb"), t("--enamel-deep")), "scrollbar thumb").toBeGreaterThanOrEqual(3);
+    // The rules really use them.
+    expect(ruleBody('.mode input:checked + span,\n.tuning-bar-mode[aria-pressed="true"]')).toMatch(/background:\s*var\(--selected-bg\)/);
+    expect(ruleBody(".receivers-table tbody tr:hover td")).toMatch(/background:\s*var\(--row-hover\)/);
+    expect([...css.matchAll(/accent-color:\s*var\((--[\w-]+)\)/g)].map((m) => m[1])).toEqual(["--accent", "--accent"]);
+  });
+
+  // Value: protects=the first and last segments of the mode buttons and the Theme switch get their rounded ends (and the first loses the -1px overlap); fails_when=the end rules go back to :first-child/:last-child, which the fieldset's hidden legend (its first child) keeps from ever matching the first segment; why_new=#227 review found the AM segment square-ended on the live site, and the Theme switch copied it; seam=page.tsx and ThemeControl.tsx put a legend first; no_claim=rendered corners (source text only)
+  it("rounds a segmented fieldset's ends past its hidden legend", () => {
+    const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(declares(text, ".mode:first-of-type span", /border-radius:\s*var\(--radius-knob\) 0 0 var\(--radius-knob\)\s*;[\s\S]*margin-left:\s*0\s*;/)).toBe(true);
+    expect(declares(text, ".mode:last-of-type span", /border-radius:\s*0 var\(--radius-knob\) var\(--radius-knob\) 0\s*;/)).toBe(true);
+    expect(text).not.toMatch(/\.mode:(first|last)-child/);
+    for (const file of ["./page.tsx", "../components/ThemeControl.tsx"]) {
+      expect(readFileSync(new URL(file, import.meta.url), "utf8"), file).toMatch(/<fieldset className="modes[^"]*">\s*<legend/);
+    }
+  });
+
+  // Value: protects=page text never uses the dial's glass color, which is 1.1:1 on the light page (#227 D16); fails_when=a new heading or hover rule writes color: var(--glass) instead of --text-strong; why_new=#227 found 21 such rules; seam=the map legend's night dot keeps --glass on its dark chip (D17); no_claim=fills and strokes on the dial
+  it("keeps page text off the dial's glass color", () => {
+    const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const glassText = [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, , body]) => /(?:^|[\s;])color:\s*var\(--glass\)/.test(body!))
+      .flatMap(([, sels]) => sels!.split(",").map((s) => s.trim()));
+    expect(glassText).toEqual([".key-night"]);
   });
 });

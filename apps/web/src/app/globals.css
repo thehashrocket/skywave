@@ -1,4 +1,39 @@
+/* Sizes, fonts and radii: the same in every color mode. */
 :root {
+  --font-ui: "Atkinson Hyperlegible", system-ui, sans-serif;
+  --font-instrument: "Barlow Condensed", "Arial Narrow", sans-serif;
+
+  --radius-knob: 999px;
+  --radius-panel: 6px;
+  --radius-dial: 10px;
+  --radius-inset: 4px;
+
+  --map-height: 360px;
+  /* The sticky tuning bar's height (#90): also the room scrolling leaves above focus while it shows. rem, so text zoom grows both. */
+  --tuning-bar-h: 3.75rem;
+  /* The page's focus color, resolved here on <html>: the map frame's own ring is drawn on the page, not on its dark screen. */
+  --page-lamp: var(--lamp);
+}
+
+/*
+ * The dark palette (#227): the page's in dark mode, and the instruments' in every
+ * mode. The waterfall, the audio spectrum, the map, the S-meter and the map
+ * legend's dots stay dark screens set into a light page (D1, D10, D17), so they
+ * re-declare these tokens and their var() aliases resolve again on them. The
+ * light palette below overrides <html> only. Canvas code reads the --wf-* stops
+ * from <html>, so they are literals that no light block sets.
+ */
+:root,
+.waterfall-screen,
+.audio-spectrum-screen,
+.map-frame,
+.smeter-track,
+.key-night,
+.key-full,
+.key-listening,
+.key-last,
+.key-beacon,
+.key-navtex {
   --enamel: #13303a;
   --enamel-deep: #0b1e24;
   --enamel-raised: #1b3f4a;
@@ -11,33 +46,35 @@
   --brass: #c19a4b;
   --brass-dim: #8a6c33;
   --text: #e6eee8;
+  --text-strong: #d4e6d8; /* headings and hover highlights: the glass's color in dark mode */
   --muted: #9db8b0;
   --ham: #2f6f6a;
   --lamp: #f2c55c;
   --danger: #f08a7e;
   /* Shades with one job each. */
-  --brass-bright: #d3ad5e; /* Listen under the pointer; outline-button text (--brass is 4.3:1 on --enamel-raised, this is 5.34:1) */
+  --brass-bright: #d3ad5e; /* outline-button text (--brass is 4.3:1 on --enamel-raised, this is 5.34:1) */
+  --brass-hover: #d3ad5e; /* Listen's fill under the pointer, under --ink: a literal, so light mode keeps it */
   --brass-ink: #6b5226; /* broadcast band labels on the dial glass */
   --ham-ink: #265a56; /* ham band labels on the dial glass: --ham is 3.65:1 at the glass's darker foot, this is 4.9:1 */
-  --meter-mid: #6fb29e; /* the S-meter gradient's midpoint */
+  --meter-mid: #6fb29e; /* the S-meter gradient's midpoint, and strong-signal text */
   --sea-signal: #7fb8c9; /* NAVTEX stations on the map and its legend (#217): apart from the brass beacons and the lamp-yellow playing dot */
+  --dial-bezel: #0b1e24; /* the ring around the dial glass */
+  --selected-bg: #d4e6d8; /* a pressed segment: glass, with ink text */
+  --selected-fg: #1b2a2f;
+  --lamp-lit: #f2c55c; /* the status lamp while listening: a literal, so it stays lit in light mode */
+  --lamp-ring: transparent; /* its edge, which light mode draws */
+  --row-hover: rgba(212, 230, 216, 0.08);
+  --accent: #c19a4b; /* checkboxes and the volume slider */
+  --scroll-thumb: #2b5560;
 
-  /* Waterfall colormap, low to high: read by Waterfall.tsx (FALLBACK_STOPS keeps these values). */
-  --wf-0: var(--enamel-deep);
+  /* Waterfall colormap, low to high: read from <html> by Waterfall.tsx and AudioSpectrum.tsx (FALLBACK_STOPS keeps these values). */
+  --wf-0: #0b1e24;
   --wf-1: #1b545c;
   --wf-2: #70b29e;
   --wf-3: #e8d27a;
   --wf-4: #fff8de;
 
-  --font-ui: "Atkinson Hyperlegible", system-ui, sans-serif;
-  --font-instrument: "Barlow Condensed", "Arial Narrow", sans-serif;
-
-  --radius-knob: 999px;
-  --radius-panel: 6px;
-  --radius-dial: 10px;
-  --radius-inset: 4px;
-
-  /* Receiver map: read into the MapLibre style (receiver-map-style.ts). */
+  /* Receiver map: read from the map's own container into the MapLibre style (receiver-map-style.ts). */
   --map-sea: var(--enamel-deep);
   --map-land: var(--enamel-raised);
   --map-rule: var(--rule);
@@ -49,10 +86,61 @@
   --map-last: rgba(212, 230, 216, 0.45);
   --map-beacon: var(--brass); /* IBP beacons and the selected one's path */
   --map-navtex: var(--sea-signal); /* NAVTEX stations (#217) */
-  --map-height: 360px;
-  /* The sticky tuning bar's height (#90): also the room scrolling leaves above focus while it shows. rem, so text zoom grows both. */
-  --tuning-bar-h: 3.75rem;
+  color: var(--text);
   color-scheme: dark;
+}
+
+/*
+ * The light palette (#227, design D3 pale sea-glass): Auto on a light device, or
+ * Light chosen (lib/theme.ts). The two blocks must stay identical (globals.test.ts).
+ * The dial glass, ink, needle, brass and band colors keep their dark-mode values.
+ */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --enamel: #e6efec;
+    --enamel-deep: #f5f9f7;
+    --enamel-raised: #d6e4e0;
+    --rule: #b3c9c3;
+    --rule-strong: #577f7b;
+    --text: #13303a;
+    --text-strong: #0b1e24;
+    --muted: #3f5f62;
+    --lamp: #8a4a00;
+    --danger: #a8281f;
+    --brass-bright: #6b4e16;
+    --meter-mid: #2a6a5e;
+    --dial-bezel: #13303a;
+    --selected-bg: #13303a;
+    --selected-fg: #e6efec;
+    --lamp-ring: #13303a;
+    --row-hover: rgba(19, 48, 58, 0.06);
+    --accent: #6b4e16;
+    --scroll-thumb: #577f7b;
+    color-scheme: light;
+  }
+}
+
+:root[data-theme="light"] {
+  --enamel: #e6efec;
+  --enamel-deep: #f5f9f7;
+  --enamel-raised: #d6e4e0;
+  --rule: #b3c9c3;
+  --rule-strong: #577f7b;
+  --text: #13303a;
+  --text-strong: #0b1e24;
+  --muted: #3f5f62;
+  --lamp: #8a4a00;
+  --danger: #a8281f;
+  --brass-bright: #6b4e16;
+  --meter-mid: #2a6a5e;
+  --dial-bezel: #13303a;
+  --selected-bg: #13303a;
+  --selected-fg: #e6efec;
+  --lamp-ring: #13303a;
+  --row-hover: rgba(19, 48, 58, 0.06);
+  --accent: #6b4e16;
+  --scroll-thumb: #577f7b;
+  color-scheme: light;
 }
 
 *,
@@ -93,7 +181,7 @@ textarea {
 html,
 .dial-scroll,
 .receivers-scroll {
-  scrollbar-color: var(--rule) var(--enamel-deep);
+  scrollbar-color: var(--scroll-thumb) var(--enamel-deep);
 }
 
 :focus-visible {
@@ -217,7 +305,7 @@ html,
   font-size: 2.6rem;
   line-height: 1;
   letter-spacing: 0.01em;
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 /* The wordmark and the UTC clock (#106) share the header's first row. If they can't fit (a 320px
@@ -333,7 +421,7 @@ html,
 }
 
 .power:hover {
-  background: var(--brass-bright);
+  background: var(--brass-hover);
 }
 
 .power-on {
@@ -507,7 +595,7 @@ html,
 .receivers-browse summary {
   width: fit-content;
   cursor: pointer;
-  color: var(--glass);
+  color: var(--text-strong);
   font-family: var(--font-instrument);
   font-weight: 600;
   font-size: 1.15rem;
@@ -549,7 +637,7 @@ html,
 .check input {
   width: 1.1rem;
   height: 1.1rem;
-  accent-color: var(--brass);
+  accent-color: var(--accent);
 }
 
 .link-button {
@@ -655,7 +743,7 @@ html,
 }
 
 .receivers-table tbody tr:hover td {
-  background: rgba(212, 230, 216, 0.08);
+  background: var(--row-hover);
 }
 
 .receivers-table .num {
@@ -691,7 +779,7 @@ html,
 
 /* The tuned row keeps its lamp colour under the pointer. */
 .receivers-table tbody tr:not([data-current]):hover .receiver-name {
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 .receiver-name,
@@ -719,7 +807,7 @@ html,
 }
 
 .receivers-table td[data-night="true"] {
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 .location-text {
@@ -862,7 +950,7 @@ html,
   box-shadow:
     inset 0 0 0 1px rgba(27, 42, 47, 0.35),
     inset 0 8px 18px rgba(255, 255, 255, 0.35),
-    0 0 0 6px var(--enamel-deep);
+    0 0 0 6px var(--dial-bezel);
   cursor: ew-resize;
   touch-action: pan-y;
   user-select: none;
@@ -1121,14 +1209,14 @@ html,
   margin-left: -1px;
 }
 
-/* The tuning bar's mode buttons share the segmented ends and the lit state. */
-.mode:first-child span,
+/* The tuning bar's mode buttons share the segmented ends and the lit state. Of-type, since the fieldset's hidden legend is its first child. */
+.mode:first-of-type span,
 .tuning-bar-mode:first-child {
   border-radius: var(--radius-knob) 0 0 var(--radius-knob);
   margin-left: 0;
 }
 
-.mode:last-child span,
+.mode:last-of-type span,
 .tuning-bar-mode:last-child {
   border-radius: 0 var(--radius-knob) var(--radius-knob) 0;
 }
@@ -1138,9 +1226,9 @@ html,
 .tuning-bar-mode[aria-pressed="true"] {
   position: relative;
   z-index: 1;
-  background: var(--glass);
-  border-color: var(--glass);
-  color: var(--ink);
+  background: var(--selected-bg);
+  border-color: var(--selected-bg);
+  color: var(--selected-fg);
 }
 
 .mode input:focus-visible + span {
@@ -1344,7 +1432,7 @@ html:has(.tuning-bar:not([hidden])) {
 
 .volume input {
   width: 100%;
-  accent-color: var(--brass);
+  accent-color: var(--accent);
 }
 
 /* Audio spectrum: what's going to the speaker, under the S-meter and volume
@@ -1413,17 +1501,20 @@ html:has(.tuning-bar:not([hidden])) {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: var(--rule);
+  background: var(--rule-strong);
   align-self: center;
 }
 
 .status[data-state="listening"] .status-lamp {
-  background: var(--lamp);
-  box-shadow: 0 0 8px var(--lamp);
+  background: var(--lamp-lit);
+  box-shadow:
+    0 0 0 1px var(--lamp-ring),
+    0 0 8px var(--lamp-lit);
 }
 
 .status[data-state="connecting"] .status-lamp {
-  background: var(--lamp);
+  background: var(--lamp-lit);
+  box-shadow: 0 0 0 1px var(--lamp-ring);
   opacity: 0.5;
 }
 
@@ -1647,9 +1738,9 @@ html:has(.tuning-bar:not([hidden])) {
 .span-step[aria-pressed="true"] {
   position: relative;
   z-index: 1;
-  background: var(--glass);
-  border-color: var(--glass);
-  color: var(--ink);
+  background: var(--selected-bg);
+  border-color: var(--selected-bg);
+  color: var(--selected-fg);
 }
 
 .span-step:disabled {
@@ -1714,11 +1805,11 @@ html:has(.tuning-bar:not([hidden])) {
   font-family: var(--font-instrument);
   font-weight: 600;
   font-size: 1.6rem;
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 /* Collapsible sections (SectionHeading): the h2 holds a button that folds the section's
-   body. Same glass heading as before; the chevron is glass too, never lamp. */
+   body. Same heading color as the h2 (--text-strong); the chevron follows it, never lamp. */
 .section-toggle {
   display: inline-flex;
   align-items: center;
@@ -1761,7 +1852,7 @@ html:has(.tuning-bar:not([hidden])) {
   font-family: var(--font-instrument);
   font-weight: 600;
   font-size: 1.15rem;
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 .presets-note {
@@ -1817,7 +1908,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .preset-tune:hover .preset-name {
-  color: var(--glass);
+  color: var(--text-strong);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1895,7 +1986,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .signals .preset-tune:hover .signal-strength {
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 /* Find a station (design review 10A): the presets' grid rows, filling across so "Show more"
@@ -2078,11 +2169,11 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .station-page-link:hover {
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 .station-results .preset-tune:hover .signal-station-name {
-  color: var(--glass);
+  color: var(--text-strong);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -2180,7 +2271,7 @@ html:has(.tuning-bar:not([hidden])) {
   font-family: var(--font-instrument);
   font-weight: 600;
   font-size: 1.3rem;
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 .presets-offer-list {
@@ -2218,14 +2309,14 @@ html:has(.tuning-bar:not([hidden])) {
   font-family: var(--font-instrument);
   font-weight: 600;
   font-size: 1.15rem;
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 .map-center {
   min-height: 44px;
   padding: 0 14px;
   font: inherit;
-  color: var(--glass);
+  color: var(--text-strong);
   background: transparent;
   border: 1px solid var(--rule);
   border-radius: var(--radius-knob);
@@ -2247,7 +2338,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .map-frame:focus-visible {
-  outline: 2px solid var(--lamp);
+  outline: 2px solid var(--page-lamp);
   outline-offset: 2px;
 }
 
@@ -2395,7 +2486,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .map-listen:hover:not(:disabled) {
-  background: var(--brass-bright);
+  background: var(--brass-hover);
 }
 
 .map-listen:disabled {
@@ -2411,6 +2502,22 @@ html:has(.tuning-bar:not([hidden])) {
   margin: 0;
   font-size: 0.85rem;
   color: var(--muted);
+}
+
+/* Each legend dot on a chip of the map's dark ground, so it shows the map's own color in either mode (#227 D17). */
+.key-night,
+.key-full,
+.key-listening,
+.key-last,
+.key-beacon,
+.key-navtex {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 0.2em;
+  border-radius: var(--radius-knob);
+  background: var(--enamel-deep);
+  text-align: center;
+  line-height: 1.4;
 }
 
 .key-night {
@@ -2444,7 +2551,7 @@ html:has(.tuning-bar:not([hidden])) {
 .ghostnet summary {
   width: fit-content;
   cursor: pointer;
-  color: var(--glass);
+  color: var(--text-strong);
   font-family: var(--font-instrument);
   font-weight: 600;
   font-size: 1.15rem;
@@ -2460,7 +2567,7 @@ html:has(.tuning-bar:not([hidden])) {
   margin: 8px 0 4px;
   font-family: var(--font-instrument);
   font-size: 1.05rem;
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 .sched-next {
@@ -2715,7 +2822,7 @@ html:has(.tuning-bar:not([hidden])) {
   cursor: pointer;
   font-family: var(--font-instrument);
   font-size: 1.05rem;
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 .map-note {
@@ -3019,6 +3126,11 @@ html:has(.tuning-bar:not([hidden])) {
   .mode span {
     padding-block: 10px;
   }
+  .theme-control .mode span {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
   /* The ✕ stays its size; the hit area grows to 44px around it. */
   .preset-delete {
     position: relative;
@@ -3063,6 +3175,18 @@ html:has(.tuning-bar:not([hidden])) {
   border-top: 1px solid var(--rule);
   font-size: 0.85rem;
   color: var(--muted);
+}
+
+/* Auto / Light / Dark (#227 D8): the mode buttons' segments, at the footer's size, on a line of their own. */
+.theme-control {
+  margin-top: 10px;
+}
+
+.theme-control .mode span {
+  padding: 3px 12px;
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-size: 0.85rem;
 }
 
 /* Asks before Google Tag Manager loads; shown only where NEXT_PUBLIC_GTM_ID is set. */
@@ -3124,7 +3248,7 @@ body:has(> .analytics-consent) {
   font-weight: 600;
   font-size: 2rem;
   line-height: 1.1;
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 .owners-lede {
@@ -3136,7 +3260,7 @@ body:has(> .analytics-consent) {
   font-family: var(--font-instrument);
   font-weight: 600;
   font-size: 1.6rem;
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 /* A section's subhead (#130: next season's slots with nothing filed), a step below h2. */
@@ -3145,7 +3269,7 @@ body:has(> .analytics-consent) {
   font-family: var(--font-instrument);
   font-weight: 600;
   font-size: 1.2rem;
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 .owners-body ul {
@@ -3352,9 +3476,9 @@ body:has(> .analytics-consent) {
 }
 
 .decode-button[aria-pressed="true"] {
-  background: var(--glass);
-  border-color: var(--glass);
-  color: var(--ink);
+  background: var(--selected-bg);
+  border-color: var(--selected-bg);
+  color: var(--selected-fg);
 }
 
 .decode-button:disabled {
@@ -3416,7 +3540,7 @@ body:has(> .analytics-consent) {
   display: block;
   margin-top: 0.4em;
   font-weight: 600;
-  color: var(--glass);
+  color: var(--text-strong);
 }
 
 .navtex-raw {
