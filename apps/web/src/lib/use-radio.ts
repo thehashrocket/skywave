@@ -290,6 +290,8 @@ export function useRadio() {
   // that socket the service has the newer tuning, and the tune's own send
   // would undo it. (A fresh socket has had nothing, so the tune must go.)
   const retunedRef = useRef<WebSocket | null>(null);
+  // A frequency whose "listening" status empties the decoded text (#216): see clearDecodedOn.
+  const clearAtRef = useRef<number | null>(null);
   // Tunes sent while the service was playing that it hasn't answered yet. It
   // answers each with one status carrying its tuning: the new one, or the old
   // one if it failed or refused it (an uncoded error first, for a refusal);
@@ -505,6 +507,15 @@ export function useRadio() {
             ? msg.freqKhz
             : undefined;
         const mode = isMode(msg.mode) ? msg.mode : undefined;
+        // The move clearDecodedOn waits for: the service sends the old decoder's
+        // last text before this status, so it goes too. Anything but listening
+        // (a refusal, an ending) keeps the text (#216).
+        const clearAt = clearAtRef.current;
+        const moved = freqKhz !== undefined && clearAt !== null && Math.abs(freqKhz - clearAt) < 1e-6;
+        if (clearAt !== null && (state !== "listening" || moved)) {
+          clearAtRef.current = null;
+          if (state === "listening") setDecoded("");
+        }
         if (state === "listening") {
           serviceLiveRef.current = true;
           refusedRef.current = false;
@@ -867,6 +878,7 @@ export function useRadio() {
     listeningRef.current = null;
     forgetOwed();
     clearScan();
+    clearAtRef.current = null;
     // The socket's close is ignored after a Stop, so reset what it would have.
     canViewRef.current = false;
     setCanView(false);
@@ -952,6 +964,14 @@ export function useRadio() {
   );
 
   const clearDecoded = useCallback(() => setDecoded(""), []);
+  /**
+   * Empties the decoded text once the service says it's listening on
+   * `freqKhz`, not now: a retune first sends what the old frequency's decoder
+   * still held, which would otherwise start the new channel's text (#216).
+   */
+  const clearDecodedOn = useCallback((freqKhz: number) => {
+    clearAtRef.current = freqKhz;
+  }, []);
 
   const onWideFrame = useCallback((fn: WideListener) => {
     wideListenersRef.current.add(fn);
@@ -1014,6 +1034,7 @@ export function useRadio() {
     decoded,
     setDecode,
     clearDecoded,
+    clearDecodedOn,
     tune,
     retune,
     stop,

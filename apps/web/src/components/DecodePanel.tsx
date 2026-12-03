@@ -114,10 +114,12 @@ export function DecodePanel({
     return { shown, hiddenCount: all.length - shown.length };
   }, [navtex, text, hidden]);
 
-  // A new decoder's text starts at the bottom, wherever the last one's was scrolled to.
+  // A new decoder's text, or a new channel's in an emptied panel (#216), starts at
+  // the bottom, wherever the last text was scrolled to.
+  const empty = text === "";
   useEffect(() => {
     followRef.current = true;
-  }, [state.mode]);
+  }, [state.mode, empty]);
   useEffect(() => {
     const el = logRef.current;
     if (el && followRef.current) el.scrollTop = el.scrollHeight;

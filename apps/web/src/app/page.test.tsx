@@ -29,6 +29,7 @@ const radio = {
   decoded: "",
   setDecode: vi.fn(),
   clearDecoded: vi.fn(),
+  clearDecodedOn: vi.fn(),
   tune: vi.fn(async () => {}),
   retune: vi.fn(),
   stop: vi.fn(),
@@ -4848,7 +4849,7 @@ describe("ListenPage", () => {
     );
   });
 
-  // Value: protects=a NAVTEX preset tunes the right dial in USB and turns the decoder on: the playing receiver moves there, and with nothing playing Pick best runs for it; fails_when=the dial offset puts the tones outside the passband (518 tuned as 518, or LSB), the decoder isn't turned on, Reverse switches NAVTEX back to RTTY, a playing receiver is switched away by Pick best, or another channel's button keeps the last channel's text in the panel (#216 outside review) or the same channel's button wipes it; why_new=new presets (#216); seam=useRadio mocked, real ranking; no_claim=the pick source recorded (its own test in "Did you hear it?"), or propagation
+  // Value: protects=a NAVTEX preset tunes the right dial in USB and turns the decoder on: the playing receiver moves there, and with nothing playing Pick best runs for it; fails_when=the dial offset puts the tones outside the passband (518 tuned as 518, or LSB), the decoder isn't turned on, Reverse switches NAVTEX back to RTTY, a playing receiver is switched away by Pick best, or another channel's button keeps the last channel's text in the panel (#216 outside review), clears a playing receiver's before the move (so the old channel's last text lands in it), or the same channel's button wipes it; why_new=new presets (#216); seam=useRadio mocked, real ranking; no_claim=the pick source recorded (its own test in "Did you hear it?"), or propagation
   it("tunes a NAVTEX frequency on its USB dial and turns the decoder on", () => {
     vi.useFakeTimers();
     try {
@@ -4885,6 +4886,14 @@ describe("ListenPage", () => {
       expect(radio.setDecode).toHaveBeenLastCalledWith({ mode: "navtex" }); // after an error, on again
       expect(radio.tune).not.toHaveBeenCalled();
       expect(radio.retune).toHaveBeenLastCalledWith(expect.objectContaining({ host, freqKhz: 4207.8, mode: "usb" }));
+      // Playing, NAVTEX on: another channel empties once the receiver has moved, not now.
+      radio.decodeState = { mode: "navtex", state: "locked", markHz: 1700, reverse: false };
+      rerender(<ListenPage />);
+      radio.clearDecoded.mockClear();
+      radio.clearDecodedOn.mockClear();
+      act(() => fireEvent.click(screen.getByRole("button", { name: "490 kHz" })));
+      expect(radio.clearDecodedOn).toHaveBeenLastCalledWith(488.3);
+      expect(radio.clearDecoded).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

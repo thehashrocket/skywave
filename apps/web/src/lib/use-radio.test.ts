@@ -1703,6 +1703,32 @@ describe("useRadio", () => {
       expect(result.current.decodeState).toMatchObject({ mode: "navtex", state: "error" });
     });
 
+    // Value: protects=a NAVTEX channel change empties the text once the service is listening on the new frequency, after the old decoder's flushed last text, and keeps it when the move doesn't happen; fails_when=the clear runs at once (the old channel's tail starts the new panel), never runs, or runs after a status that isn't the move; why_new=#216 final review (three readers); seam=FakeSocket; no_claim=the service's flush order (test_server.py)
+    it("empties the text for a new channel once the service has moved there", async () => {
+      const { result } = renderHook(() => useRadio());
+      await act(() => result.current.tune(tuning));
+      const ws = FakeSocket.instances[0]!;
+      const modes = { ...on, decodeModes: ["rtty", "navtex"] };
+      act(() => ws.status("listening", { ...modes, freqKhz: 516.3 }));
+      act(() => result.current.setDecode({ mode: "navtex" }));
+      act(() => text(ws, { type: "decoded", mode: "navtex", text: "ZCZC KE01 OLD", atMs: 1 }));
+      act(() => result.current.clearDecodedOn(488.3));
+      expect(result.current.decoded).toBe("ZCZC KE01 OLD");
+      // The old decoder's last text, flushed by the retune, then the move.
+      act(() => text(ws, { type: "decoded", mode: "navtex", text: " TAIL", atMs: 2 }));
+      act(() => ws.status("listening", { ...modes, freqKhz: 516.3 })); // not the move
+      expect(result.current.decoded).toBe("ZCZC KE01 OLD TAIL");
+      act(() => ws.status("listening", { ...modes, freqKhz: 488.3 }));
+      expect(result.current.decoded).toBe("");
+      act(() => text(ws, { type: "decoded", mode: "navtex", text: "ZCZC LA02", atMs: 3 }));
+      expect(result.current.decoded).toBe("ZCZC LA02");
+      // A move that ends in anything but listening keeps the text, and a later visit doesn't clear.
+      act(() => result.current.clearDecodedOn(4207.8));
+      act(() => ws.status("error", { ...modes, message: "Gone." }));
+      act(() => ws.status("listening", { ...modes, freqKhz: 4207.8 }));
+      expect(result.current.decoded).toBe("ZCZC LA02");
+    });
+
     // Value: protects=NAVTEX text over the panel's cap is trimmed to start at a header, so the type filter still sees the first message, while RTTY keeps a plain cut; fails_when=use-radio stops using trimToMessage for NAVTEX, or uses it for RTTY; why_new=#216 red team; seam=FakeSocket; no_claim=the trim's own cases (navtex.test.ts)
     it("trims NAVTEX text to a whole message at the cap", async () => {
       const { result } = renderHook(() => useRadio());

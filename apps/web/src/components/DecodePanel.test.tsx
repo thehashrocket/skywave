@@ -77,7 +77,7 @@ describe("DecodePanel", () => {
     expect([onReverse, onClear, onOff].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
   });
 
-  // Value: protects=a switch of decoder follows the new text even if the last one's log was scrolled up; fails_when=the follow flag survives a mode switch and NAVTEX's text stays off-screen until the listener scrolls down by hand; why_new=#216 review (two decoders share the panel); seam=scroll sizes stubbed (jsdom has no layout); no_claim=real scrolling
+  // Value: protects=a switch of decoder, or a new channel's emptied panel, follows the new text even if the last text was scrolled up; fails_when=the follow flag survives a mode switch or an emptied panel and the new text stays off-screen until the listener scrolls down by hand; why_new=#216 review (two decoders share the panel); seam=scroll sizes stubbed (jsdom has no layout); no_claim=real scrolling
   it("follows the new decoder's text after a switch", () => {
     const props = { ...panelProps, canDecode: true, playing: true };
     const { rerender } = render(<DecodePanel {...props} state={{ mode: "rtty", state: "locked", reverse: false }} text="RYRY" />);
@@ -91,6 +91,15 @@ describe("DecodePanel", () => {
     rerender(<DecodePanel {...props} state={{ mode: "navtex", state: "searching", reverse: false }} text="" />);
     rerender(<DecodePanel {...props} state={{ mode: "navtex", state: "locked", reverse: false }} text="ZCZC KE01" />);
     expect(screen.getByLabelText("Decoded text")).toBe(log);
+    expect(log.scrollTop).toBe(500);
+    // Scrolled up again, then another NAVTEX channel empties the panel (#216).
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    const locked = { mode: "navtex", state: "locked", reverse: false } as const;
+    rerender(<DecodePanel {...props} state={locked} text="ZCZC KE01 MORE" />);
+    expect(log.scrollTop).toBe(0);
+    rerender(<DecodePanel {...props} state={locked} text="" />);
+    rerender(<DecodePanel {...props} state={locked} text="ZCZC LA02" />);
     expect(log.scrollTop).toBe(500);
   });
 
