@@ -6310,6 +6310,28 @@ async def test_a_decoder_that_breaks_names_its_mode_on_the_error(mode):
     assert session._decode is None
 
 
+# Value: protects=a decode request whose handling crashes (handle()'s catch-all) answers with a decode error tagged with the decoder asked for, not the one before it, and turns decoding off without a status error; fails_when=the catch-all's error goes out with mode null or the previous decoder's mode (the browser, now on the new mode, would drop it and wait on a decoder that's off), or it sends a status error; why_new=only _feed_decoder's and _start_decoder's own failures were tested for the tag (#216); seam=_start_decoder replaced by one that raises, no Kiwi; no_claim=which real faults reach the catch-all
+@pytest.mark.parametrize("mode,before", [("rtty", "navtex"), ("navtex", "rtty")])
+async def test_a_decode_request_that_crashes_names_the_mode_asked_for(mode, before, monkeypatch):
+    from skywave_radio.session import ListenSession
+
+    sent: list[dict] = []
+
+    async def record(payload):
+        sent.append(payload)
+
+    def broken():
+        raise RuntimeError("broke")
+
+    session = ListenSession(settings(), record, _ignore)
+    session._decode = (before, None, False)
+    monkeypatch.setattr(session, "_start_decoder", broken)
+    await session.handle({"type": "decode", "mode": mode})
+    assert sent == [{"type": "decode", "mode": mode, "state": "error",
+                     "message": "The decoder broke. Check the radio service's logs."}]
+    assert session._decode is None and session._decoder is None
+
+
 class _Says:
     """A stand-in decoder that returns its lines in turn, then nothing."""
 
