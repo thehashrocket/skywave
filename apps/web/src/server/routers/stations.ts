@@ -307,9 +307,15 @@ export function siteSource({
     return parseSites(await fetchLatin1(fetchImpl, SITES_URL, "EiBi README"), best ?? undefined);
   }
 
-  return function get(): SiteTable {
+  /** The table this server has now, never starting a fetch: the page schedule's read (owner, 2026-12-03). */
+  function peek(): SiteTable {
     table ??= bundled();
     best ??= table;
+    return table;
+  }
+
+  function get(): SiteTable {
+    peek();
     const t = now();
     const backingOff = lastFailureAt !== null && t - lastFailureAt < RETRY_AFTER_MS;
     if (!inflight && !backingOff && t - fetchedAt >= TTL_MS) {
@@ -331,17 +337,23 @@ export function siteSource({
         });
       defer(inflight);
     }
-    return table;
-  };
+    return table!;
+  }
+  return Object.assign(get, { peek });
 }
 
-/** The one site table for this server, read by `reports.submit` and the page schedule. */
+/** The one site table for this server: `reports.submit` reads (and refreshes) it, the page schedule only peeks. */
 export const getSites = siteSource();
 
-/** The site table for the page schedule; never fails it, which is served without sites instead. */
+/**
+ * The site table for the page schedule, as this server has it: the bundled
+ * one, or a fresher one an answer fetched. A page load never fetches EiBi's
+ * README itself, so visits add no traffic to eibispace.de (owner, 2026-12-03).
+ * Never fails the schedule, which is served without sites instead.
+ */
 function sitesOrNone(): SiteTable | undefined {
   try {
-    return getSites();
+    return getSites.peek();
   } catch (error) {
     console.warn("stations.schedule: serving without sites:", error);
     return undefined;

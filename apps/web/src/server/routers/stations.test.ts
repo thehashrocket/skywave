@@ -252,6 +252,19 @@ describe("siteSource", () => {
     return { get, kimjae, fetchImpl, defer, advance: (ms: number) => (clock += ms) };
   }
 
+  // Value: protects=a page load's peek never fetches EiBi's README, yet serves the fresher table once an answer's lookup fetched it; fails_when=peek starts a fetch (every cold server would hit eibispace.de on a visit), or peek keeps the bundled table after a refresh; why_new=owner chose (2026-12-03) that page loads add no EiBi traffic; seam=fetch, defer; no_claim=how often Vercel starts servers
+  it("peeks without fetching, and sees what an answer fetched", async () => {
+    const { get, fetchImpl, defer } = sites();
+    expect(get.peek().get("KOR-k")!.coords[0]![0]).toBe(1);
+    get.peek();
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(defer).not.toHaveBeenCalled();
+    get();
+    await defer.mock.calls[0]![0];
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(get.peek().get("KOR-k")!.coords[0]![0]).not.toBe(1);
+  });
+
   // Value: protects=an answer never waits on eibispace.de: the first lookup answers from the bundled table and starts one background fetch of EiBi's README (no redirects), shared by answers while it runs, whose table later lookups use for a day; fails_when=submit awaits the README, the bundled table is ignored, answers during a download start more fetches, or every answer refetches; why_new=#72 D9; seam=fetch, defer; no_claim=eibispace.de's availability
   it("answers from the bundled table and refreshes in the background", async () => {
     const { kimjae, fetchImpl, defer, advance } = sites();
