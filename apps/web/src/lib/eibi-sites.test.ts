@@ -6,6 +6,7 @@ import {
   MIN_SHARE,
   MIN_SITES,
   parseSites,
+  placeName,
   siteKey,
   siteName,
   sitesFromJson,
@@ -176,5 +177,49 @@ describe("EiBi transmitter sites", () => {
     // A relay ("/UZB" on a Taiwanese station) with no default site names the host country, not the station's.
     expect(candidateFor(sites, "UZB", "TWN")).toEqual({ key: null, country: "UZB", coords: [] });
     expect(candidateFor(sites, undefined, "USA")).toEqual({ key: null, country: "USA", coords: [] });
+  });
+});
+
+describe("placeName", () => {
+  // Value: protects=the map's caption and headings show a place, never one of EiBi's notes (owner, 2026-12-03): links, "see …", "one of:", "N tx sites:", callsigns, coordinates written into the text, tails after a comma, and placeholders ("Unknown site", "Secret pirate site") all go, while a bracketed place or operator stays; fails_when=a rule is lost and "Nei Menggu network, see http://…" or "VKS737 Alice Springs NT" reaches a listener, or a comma inside brackets cuts the name mid-bracket; why_new=owner's site-name cleanup after T10 (D31); seam=none; no_claim=EiBi's future wording (the sweep below checks the bundled table only)
+  it("keeps only the place from EiBi's text", () => {
+    const cases: [string | undefined, string | undefined][] = [
+      ["Nauen", "Nauen"],
+      ["Nei Menggu network, see http://www.asiawaves.net/ for details", "Nei Menggu"],
+      ["one of: Inskip (Lancashire)", "Inskip (Lancashire)"],
+      ["Aero sites: Cape Pallarenda", "Cape Pallarenda"],
+      ["University of California Davis, 6 tx sites: Bodega Bay", "Bodega Bay"],
+      ["San Francisco Radio; one of: dx; HWA-m; ALS-ba; THA-hy", "San Francisco Radio"],
+      ["La Habana sites Quivicán/Bejucal/Bauta", "La Habana"],
+      ["VKS737 Alice Springs NT", "Alice Springs NT"],
+      ["Joliet, IL (WO2XPY)", "Joliet"],
+      ["Beijing-Chaoyang/Gaobeidian/Shuangqiao (CNR2-8)", "Beijing-Chaoyang/Gaobeidian/Shuangqiao"],
+      ["Baoji-Xinjie (Shaanxi, CNR2 9820)", "Baoji-Xinjie (Shaanxi)"],
+      ["Makurazaki (Kagoshima, Kyushu)", "Makurazaki (Kagoshima, Kyushu)"],
+      ["Brasilia, Parque do Rodeador, DF", "Brasilia"],
+      ["Trading sites, licensed until 2027: Kubota 35N26'47\"N-140E01'11\"/Minami-Boso", "Kubota"],
+      ["Muan HFDL 35N1'56\"-126E14'19\"", "Muan HFDL"],
+      ['"Huelva"', "Huelva"],
+      ["valle de Urubamba, Cusco", "Valle de Urubamba"],
+      ["Unknown site(s)", undefined],
+      ["Secret pirate site", undefined],
+      ["Varying site, see irts.ie", undefined],
+      ['Ship position given as "99123 10456" meaning 12.3N-45.6E', undefined],
+      ["VKS737 at sites va/ee/st/nc/ch/ct/pw/il/al/sb", undefined],
+      ["CFG8525 ON", undefined],
+      [undefined, undefined],
+    ];
+    for (const [raw, want] of cases) expect(placeName(raw), String(raw)).toBe(want);
+  });
+
+  // Value: protects=no bundled site name the page could show carries a link, a note's colon or semicolon, a power, a quote or a placeholder, and almost every site keeps a name; fails_when=a snapshot regenerated from a newer README brings a note shape the rules miss, or a rule starts dropping real names wholesale; why_new=owner's site-name cleanup after T10 (D31); seam=the bundled snapshot; no_claim=names in a fetched site table that differs from the bundle
+  it("leaves no note in any bundled site's name", () => {
+    const sites = sitesFromJson(snapshot.sites);
+    const shown = [...sites.values()].map((s) => placeName(s.name)).filter((n) => n !== undefined);
+    for (const n of shown) {
+      expect(n, n).not.toMatch(/https?:|www\.|\bsee\b|[:;"]|\d\s*kW|^unknown|^secret|^varying/i);
+      expect(n, n).toMatch(/^\p{Lu}/u);
+    }
+    expect(shown.length).toBeGreaterThan(sites.size * 0.95);
   });
 });

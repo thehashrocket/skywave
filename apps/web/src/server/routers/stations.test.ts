@@ -200,7 +200,7 @@ describe("stations.schedule for the page (#72)", () => {
     expect(spread.sites).toEqual({});
   });
 
-  // Value: protects=D31 a placed site reaches the page with its place name and its host country's display name (from the bundled README country list, through displayName: "Myanmar (Burma)" reads "Myanmar"), the host's country and not the broadcaster's, while a host code with no listed name leaves `country` out and a nameless site leaves `name` out (no blank strings); fails_when=the map caption gets an ITU code, the broadcaster's country, a blank, or "undefined" in place of a name, or the cache serves names for a different country table; why_new=D31 world map caption and list headings; seam=none; no_claim=how the page words a site with neither name
+  // Value: protects=D31 a placed site reaches the page with its place name and its host country's display name (from the bundled README country list, through displayName: "Myanmar (Burma)" reads "Myanmar"; SHORT_COUNTRY's "South Korea", "United Kingdom"), the host's country and not the broadcaster's, while a host code with no listed name leaves `country` out and a nameless site, or one whose name is only an EiBi note, leaves `name` out (no blank strings); fails_when=the map caption gets an ITU code, the broadcaster's country, a blank, "undefined", EiBi's raw note ("Varying site, see …") or an inverted country ("Korea, South") in place of a name, or the cache serves names for a different country table; why_new=D31 world map caption and list headings; seam=none; no_claim=how the page words a site with neither name
   it("names a placed site and its host country", async () => {
     const { get } = setup();
     const schedule = await get();
@@ -213,11 +213,16 @@ describe("stations.schedule for the page (#72)", () => {
     expect(unlisted.sites["KOR-k"]).toEqual({ lat: 37.5, lon: 127, name: "Kimjae" });
     // A site EiBi gives no name: no name key.
     const nameless = forPageSchedule(schedule, new Map([["KOR-k", { country: "KOR", coords: at }]]), countries);
-    expect(nameless.sites["KOR-k"]).toEqual({ lat: 37.5, lon: 127, country: "Korea, South" });
+    // EiBi's inverted "Korea, South" gets the map's short name (owner, 2026-12-03).
+    expect(nameless.sites["KOR-k"]).toEqual({ lat: 37.5, lon: 127, country: "South Korea" });
     // The same schedule and site table with another country list isn't served from the cache.
-    const table = new Map([["KOR-k", { country: "KOR", coords: at, name: "Kimjae" }]]);
-    expect(forPageSchedule(schedule, table, countries).sites["KOR-k"]!.country).toBe("Korea, South");
-    expect(forPageSchedule(schedule, table, { KOR: "Korea" }).sites["KOR-k"]!.country).toBe("Korea");
+    const table = new Map([["KOR-k", { country: "D", coords: at, name: "Kimjae" }]]);
+    expect(forPageSchedule(schedule, table, { D: "Germany" }).sites["KOR-k"]!.country).toBe("Germany");
+    expect(forPageSchedule(schedule, table, { D: "Deutschland" }).sites["KOR-k"]!.country).toBe("Deutschland");
+    // EiBi's notes don't reach the page: only the place, or no name at all (owner, 2026-12-03).
+    const noted = (name: string) => forPageSchedule(schedule, new Map([["KOR-k", { country: "G", coords: at, name }]])).sites["KOR-k"];
+    expect(noted("one of: Inskip (Lancashire)")).toMatchObject({ name: "Inskip (Lancashire)", country: "United Kingdom" });
+    expect(noted("Varying site, see rsgb.org/main/gb2rs/")).toEqual({ lat: 37.5, lon: 127, country: "United Kingdom" });
     // By default the bundled list names it (the real README's spelling).
     expect(forPageSchedule(schedule, new Map([["KOR-k", { country: "D", coords: at, name: "Nauen" }]])).sites["KOR-k"]).toMatchObject({
       name: "Nauen",
