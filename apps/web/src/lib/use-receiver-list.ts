@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useSyncExternalStore } from "react";
 import { LIST_MAX_AGE_MS, LIST_RETRY_MS } from "@/lib/kiwi-list";
 import { useTRPC } from "@/lib/trpc";
 
@@ -63,4 +64,51 @@ export function useReceiverList() {
     // The poll above is the retry policy; extra retries would only repeat the server's cached failure.
     retry: false,
   });
+}
+
+// Retries the listener asked for, from the Receivers section or the World map,
+// still in flight: shared per query client, so either place says "Trying again…" for both.
+type RetryStore = { count: number; watchers: Set<() => void> };
+const retryStores = new WeakMap<QueryClient, RetryStore>();
+function retryStore(client: QueryClient): RetryStore {
+  let store = retryStores.get(client);
+  if (!store) retryStores.set(client, (store = { count: 0, watchers: new Set() }));
+  return store;
+}
+const noRetry = () => false;
+
+/** A listener's retry of the list (not a background poll), and whether one is in flight anywhere on the page. */
+export function useListRetry(list: { refetch: () => Promise<unknown> }): { retrying: boolean; retry: () => void } {
+  const store = retryStore(useQueryClient());
+  const watch = useCallback(
+    (fn: () => void) => {
+      store.watchers.add(fn);
+      return () => store.watchers.delete(fn);
+    },
+    [store],
+  );
+  const retrying = useSyncExternalStore(watch, () => store.count > 0, noRetry);
+  const { refetch } = list;
+  const retry = useCallback(() => {
+    const changed = (by: number) => {
+      store.count += by;
+      for (const fn of store.watchers) fn();
+    };
+    changed(1);
+    // With no list yet, a second click joins the fetch already running, so both settle together.
+    void refetch().finally(() => changed(-1));
+  }, [refetch, store]);
+  return { retrying, retry };
+}
+
+/** The list as the World map needs it: receivers, their age now, whether the first load failed, and Retry. */
+export function useMapList() {
+  const list = useReceiverList();
+  const { retry } = useListRetry(list);
+  return {
+    receivers: list.data?.receivers,
+    ageMs: list.data && ageNow(list.data.ageMs ?? 0, list.dataUpdatedAt),
+    failed: listFailed(list),
+    retry,
+  };
 }

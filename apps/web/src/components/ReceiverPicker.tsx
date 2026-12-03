@@ -14,8 +14,7 @@ import {
 import { noiseKey } from "@/lib/noise-rank";
 import { formatHostPort } from "@/lib/receiver";
 import { isNight, type SunPosition } from "@/lib/solar";
-import { ageNow, LIST_FAILED_TEXT, listFailed, useReceiverList } from "@/lib/use-receiver-list";
-import type { MapList } from "./MapPanel";
+import { ageNow, LIST_FAILED_TEXT, listFailed, useListRetry, useReceiverList } from "@/lib/use-receiver-list";
 
 const PAGE = 50;
 
@@ -36,8 +35,8 @@ type Props = {
   onStopPicking: () => void;
   /** Shown under the heading, above the Pick best bar. */
   children?: ReactNode;
-  /** The receiver map, drawn from this list, between the Pick best bar and the table. */
-  map?: (list: MapList) => ReactNode;
+  /** Shown between the Pick best bar and the table: the beacon and GhostNet strips (D15; the map moved to the page). */
+  strips?: ReactNode;
   /** Receivers already at Skywave's per-receiver cap (use-held), by noiseKey: marked in the table. */
   held?: ReadonlySet<string>;
 };
@@ -54,7 +53,7 @@ export function ReceiverPicker({
   picking,
   onStopPicking,
   children,
-  map,
+  strips,
   held,
 }: Props) {
   const list = useReceiverList();
@@ -64,13 +63,8 @@ export function ReceiverPicker({
   const ageMs = list.data && ageNow(serverAgeMs!, receivedAt!);
   // After a failure, its Try again stays through every retry and poll.
   const failed = listFailed(list);
-  // A retry the listener asked for, not a background poll.
-  const [retrying, setRetrying] = useState(false);
-  // With no list yet, a second click joins the fetch already running, so both settle together.
-  const retry = () => {
-    setRetrying(true);
-    void list.refetch().finally(() => setRetrying(false));
-  };
+  // A retry the listener asked for here or on the World map, not a background poll.
+  const { retrying, retry } = useListRetry(list);
 
   return (
     <section className="receivers" aria-labelledby="receivers-heading">
@@ -126,7 +120,7 @@ export function ReceiverPicker({
         </span>
       </div>
 
-      {map?.({ receivers, ageMs, failed, retry })}
+      {strips}
 
       {receivers && (
         <details className="receivers-browse" open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)}>

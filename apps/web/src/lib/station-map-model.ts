@@ -51,6 +51,8 @@ export type StationRow = {
   khz: number;
   /** The name to show: EiBi's DRM mark ("DIGITAL") and a leading "#" dropped. */
   station: string;
+  /** The name as the schedule lists it ("#Radio X"), for matching the row back to the schedule on Tune. */
+  listed: string;
   /** The language codes ("F,E") and their names ("French, English"; empty when none is known). */
   lang: string;
   language: string;
@@ -153,6 +155,7 @@ function rowFor(siteKey: string, b: OnAirRow, now: number): StationRow {
     key: `${siteKey}|${b.khz}|${b.station}|${b.lang}`,
     khz: b.khz,
     station: name,
+    listed: b.station,
     lang: b.lang,
     language: languageNames(b.lang),
     minutesLeft: minutesLeft(b, now),
@@ -328,7 +331,11 @@ export function listOrder(sites: readonly StationSite[], dial: DialSummary): Lis
  *   its group; its group comes back with that row alone if nothing else airs there;
  * - every other ended row drops, as in `next`.
  */
-export function mergeEndedRows(prev: readonly ListSite[], next: readonly ListSite[], focusedKey: string | null): ListSite[] {
+export function mergeEndedRows(
+  prev: readonly ListSite[],
+  next: readonly ListSite[],
+  focusedKey: string | null,
+): ListSite[] {
   if (focusedKey === null) return [...next];
   const from = prev.findIndex((s) => s.key === focusedKey || s.rows.some((r) => r.key === focusedKey));
   if (from < 0) return [...next];
@@ -396,7 +403,13 @@ export function captionParts(dial: DialSummary, via: HeardVia): CaptionPart[] {
   const khz = khzText(dial.khz);
   const parts: CaptionPart[] = [];
   const text = (t: string) => parts.push({ kind: "text", text: t });
-  const site = (s: StationSite, t: string): CaptionPart => ({ kind: "site", text: t, siteKey: s.key, lat: s.lat, lon: s.lon });
+  const site = (s: StationSite, t: string): CaptionPart => ({
+    kind: "site",
+    text: t,
+    siteKey: s.key,
+    lat: s.lat,
+    lon: s.lon,
+  });
   if (!dial.loaded) text(khz);
   else if (dial.sites.length === 1) {
     text(`${khz}: scheduled from `);
@@ -420,7 +433,8 @@ export function captionParts(dial: DialSummary, via: HeardVia): CaptionPart[] {
 
   if (via) {
     text(" · heard via ");
-    if (via.lat !== undefined && via.lon !== undefined) parts.push({ kind: "receiver", text: via.name, lat: via.lat, lon: via.lon });
+    if (via.lat !== undefined && via.lon !== undefined)
+      parts.push({ kind: "receiver", text: via.name, lat: via.lat, lon: via.lon });
     else text(via.name);
   }
   return mergeText(parts);

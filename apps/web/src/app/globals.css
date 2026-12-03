@@ -2302,9 +2302,21 @@ html:has(.tuning-bar:not([hidden])) {
 
 /* Receiver map */
 
+/* The World map's own section (D1, D33): a section box like Saved frequencies; the
+   numerals in its heading ("· 9,535 kHz") stay tabular so the heading doesn't jitter. */
+.world-map h2 {
+  font-variant-numeric: tabular-nums;
+}
+
 .map-panel {
   display: grid;
   gap: 6px;
+}
+
+/* Back to map (DD19, D43): first in a drawer the map's Browse receivers opened. */
+.map-back {
+  display: block;
+  margin: 0 0 8px;
 }
 
 /* The toolbar (DD3): Flat|Globe left, location and Center right. Its height is held, so

@@ -666,6 +666,7 @@ function stationRow(key: string, over: Partial<StationRow> = {}): StationRow {
     key,
     khz: 9_535,
     station: `${key} station`,
+    listed: `${key} station`,
     lang: "D",
     language: "German",
     minutesLeft: 14,

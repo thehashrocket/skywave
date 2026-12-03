@@ -7,7 +7,15 @@ import { getReleaseState, resetReleaseWatch } from "@/lib/release-watch";
 import { noteResponse, resetServerClock } from "@/lib/server-clock";
 import { activeChannelAt, findStation } from "@/lib/signal-stations";
 import { fakeIntersectionObserver } from "@/test/fake-intersection-observer";
-import type { DecodedOrigin, DecodeMode, DecodeState, RadioRefusal, RadioStatus, ScanState, Settled } from "@/lib/use-radio";
+import type {
+  DecodedOrigin,
+  DecodeMode,
+  DecodeState,
+  RadioRefusal,
+  RadioStatus,
+  ScanState,
+  Settled,
+} from "@/lib/use-radio";
 
 const radio = {
   status: { state: "idle" } as RadioStatus,
@@ -89,8 +97,10 @@ vi.mock("@/components/MapPanel", () => ({
     onBrowse,
     beacons,
     navtex,
+    onTune,
     children,
   }: {
+    onTune?: (row: import("@/lib/station-map-model").StationRow, site: unknown) => void;
     admitted: boolean;
     last: { host: string; port: number } | null;
     onListen: (r: Receiver) => void;
@@ -112,9 +122,25 @@ vi.mock("@/components/MapPanel", () => ({
       <button type="button" onClick={onBrowse}>
         map browse
       </button>
+      <button type="button" onClick={() => onTune?.(mapRow, null)}>
+        map tune
+      </button>
     </>
   ),
 }));
+
+// A map card row (D8): an EiBi broadcast with no catalog page, on 9,535 kHz.
+const mapRow: import("@/lib/station-map-model").StationRow = {
+  key: "eibi:D-n|9535|Deutsche Welle|E",
+  khz: 9535,
+  station: "Deutsche Welle",
+  listed: "Deutsche Welle",
+  lang: "E",
+  language: "English",
+  minutesLeft: 30,
+  drm: false,
+  href: "/stations/deutsche-welle",
+};
 
 const listed: Receiver = {
   id: "k1vl",
@@ -156,7 +182,9 @@ const schedule: {
   refetch?: () => void;
 } = {};
 // Next season's hints (#130): none, as outside the weeks before a season change, unless a test sets them.
-const nextSeasonHints: { current: { planSeason: string; switchMs: number; changes: Record<string, number> } | undefined } = {
+const nextSeasonHints: {
+  current: { planSeason: string; switchMs: number; changes: Record<string, number> } | undefined;
+} = {
   current: undefined,
 };
 vi.mock("@/lib/use-schedule", () => ({
@@ -180,14 +208,18 @@ const priyomSchedule: { current: import("@/lib/priyom-schedule").PriyomTx[] | nu
 // `priyomCopyState.fetchedAt`), one object per list; "loading" stands for the first answer
 // still on its way.
 const priyomCopyState: { loading: boolean; fetchedAt?: number } = { loading: false };
-const priyomCopies = new WeakMap<object, { transmissions: import("@/lib/priyom-schedule").PriyomTx[]; fetchedAt: number }>();
+const priyomCopies = new WeakMap<
+  object,
+  { transmissions: import("@/lib/priyom-schedule").PriyomTx[]; fetchedAt: number }
+>();
 vi.mock("@/lib/use-priyom-schedule", () => ({
   usePriyomSchedule: () => priyomSchedule.current,
   usePriyomCopy: () => {
     if (priyomCopyState.loading) return undefined;
     const txs = priyomSchedule.current;
     if (txs === null) return null;
-    if (!priyomCopies.has(txs)) priyomCopies.set(txs, { transmissions: txs, fetchedAt: priyomCopyState.fetchedAt ?? Date.now() });
+    if (!priyomCopies.has(txs))
+      priyomCopies.set(txs, { transmissions: txs, fetchedAt: priyomCopyState.fetchedAt ?? Date.now() });
     return priyomCopies.get(txs);
   },
 }));
@@ -196,7 +228,10 @@ const signalHeard: { current: Record<string, import("@/lib/signal-heard").LastHe
 vi.mock("@/lib/use-signal-last-heard", () => ({ useSignalLastHeard: () => signalHeard.current }));
 // A shared-frequency answer (#150): sends unless it's "can't tell", as the real hook does.
 const submitGroupReport = vi.fn((_p: unknown, answer: unknown) => answer !== "unsure");
-vi.mock("@/lib/use-submit-report", () => ({ useSubmitReport: () => submitReport, useSubmitGroupReport: () => submitGroupReport }));
+vi.mock("@/lib/use-submit-report", () => ({
+  useSubmitReport: () => submitReport,
+  useSubmitGroupReport: () => submitGroupReport,
+}));
 // The radio service's measured noise floors (issue #67), as useNoise hands them to the page.
 const noise: { current: import("@/lib/noise-rank").NoiseLevels | null } = { current: null };
 vi.mock("@/lib/use-noise", () => ({ useNoise: () => noise.current }));
@@ -206,6 +241,8 @@ vi.mock("@/lib/use-held", () => ({ useHeld: () => held.current }));
 vi.mock("@/lib/use-receiver-list", async (actual) => ({
   ...(await actual<typeof import("@/lib/use-receiver-list")>()),
   useReceiverList: () => receiverList,
+  // The World map's view of the same list (D12: the map left the picker).
+  useMapList: () => ({ receivers: [listed, backup], ageMs: 0, failed: false, retry: () => {} }),
 }));
 
 vi.mock("@/components/ReceiverPicker", () => ({
@@ -217,7 +254,7 @@ vi.mock("@/components/ReceiverPicker", () => ({
     onPickBest,
     onStopPicking,
     children,
-    map,
+    strips,
     held: heldKeys,
   }: {
     held?: ReadonlySet<string>;
@@ -228,7 +265,7 @@ vi.mock("@/components/ReceiverPicker", () => ({
     onChoose: (r: Receiver) => void;
     onPickBest: (r: Receiver[]) => void;
     onStopPicking: () => void;
-    map?: (list: { receivers: Receiver[]; ageMs: number; failed: boolean; retry: () => void }) => React.ReactNode;
+    strips?: React.ReactNode;
   }) => (
     <>
       <output aria-label="browse">{open ? "open" : "closed"}</output>
@@ -246,7 +283,7 @@ vi.mock("@/components/ReceiverPicker", () => ({
         stop picking
       </button>
       {children}
-      {map?.({ receivers: [listed, backup], ageMs: 0, failed: false, retry: () => {} })}
+      {strips}
     </>
   ),
 }));
@@ -513,7 +550,9 @@ describe("ListenPage", () => {
       radio.retune.mockClear();
       fireEvent.keyDown(screen.getByRole("slider", { name: "Tuning dial" }), { key: "ArrowUp" });
       act(() => vi.advanceTimersByTime(500));
-      expect(radio.retune).toHaveBeenCalledWith(expect.objectContaining({ host: "wss.example", port: 8073, secure: true }));
+      expect(radio.retune).toHaveBeenCalledWith(
+        expect.objectContaining({ host: "wss.example", port: 8073, secure: true }),
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -591,8 +630,7 @@ describe("ListenPage", () => {
     try {
       radio.status = { state: "listening", host: listed.host, port: listed.port };
       const view = render(<ListenPage />);
-      // The map also waits for the drawer to have opened once; open it, so only audio is left.
-      fireEvent.click(screen.getByRole("button", { name: "Change receiver" }));
+      // No IntersectionObserver in jsdom: the World map's section counts as in view, so only audio is left.
       act(() => vi.advanceTimersByTime(30_000));
       expect(screen.getByLabelText("map admitted").textContent).toBe("no");
       radio.heardAudio = true;
@@ -604,13 +642,61 @@ describe("ListenPage", () => {
     }
   });
 
-  // Value: protects=a map that can't draw still leaves a way to pick a receiver; fails_when=Browse receivers doesn't open the table; why_new=design state table (map failed); seam=MapPanel mocked; no_claim=focus/scroll in a real browser
-  it("opens the receiver table from the map's Browse receivers", () => {
+  // Value: protects=a map that can't draw still leaves a way to pick a receiver: Browse receivers opens the drawer at its table, with Back to map first (DD19, D43); fails_when=Browse doesn't open the drawer or the table, or Back is missing; why_new=design state table (map failed); drawer part added when the map left it (D12); seam=MapPanel and ReceiverPicker mocked; no_claim=focus/scroll in a real browser
+  it("opens the drawer at the receiver table from the map's Browse receivers", () => {
     localStorage.setItem("skywave.receiver", JSON.stringify({ host: "f4kiy.ddns.net", port: "8073" }));
     render(<ListenPage />);
     expect(screen.getByLabelText("browse").textContent).toBe("closed");
+    expect(screen.queryByRole("button", { name: "Back to map" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "map browse" }));
     expect(screen.getByLabelText("browse").textContent).toBe("open");
+    expect(screen.getByRole("button", { name: "Change receiver" }).getAttribute("aria-expanded")).toBe("true");
+    const drawer = document.getElementById("receiver-drawer")!;
+    expect(drawer.querySelector("button")!.textContent).toBe("Back to map");
+  });
+
+  // Value: protects=D29/E3 focus comes back to the World map heading from a drawer the map opened, by Back to map or by choosing a receiver, while "change" keeps sending it to change; fails_when=closeDrawer ignores where the drawer was opened from, Back leaves focus in an inert drawer, or Back outlives the drawer; why_new=D29, DD19, D43; seam=MapPanel and ReceiverPicker mocked; no_claim=scroll position
+  it("returns focus to the World map heading from a drawer the map opened", () => {
+    localStorage.setItem("skywave.receiver", JSON.stringify({ host: "f4kiy.ddns.net", port: "8073" }));
+    render(<ListenPage />);
+    const mapToggle = () => document.querySelector<HTMLElement>("#map-heading button")!;
+    const change = screen.getByRole("button", { name: "Change receiver" });
+
+    fireEvent.click(screen.getByRole("button", { name: "map browse" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to map" }));
+    expect(change.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(mapToggle());
+    expect(screen.queryByRole("button", { name: "Back to map" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "map browse" }));
+    const choose = screen.getByRole("button", { name: "choose listed" });
+    choose.focus();
+    fireEvent.click(choose);
+    expect(change.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(mapToggle());
+
+    // Opened by change, it goes back to change, as before the map moved.
+    fireEvent.click(change);
+    expect(screen.queryByRole("button", { name: "Back to map" })).toBeNull();
+    screen.getByRole("button", { name: "choose listed" }).focus();
+    fireEvent.click(screen.getByRole("button", { name: "choose listed" }));
+    expect(document.activeElement).toBe(change);
+  });
+
+  // Value: protects=D17/X5 a map row's Tune with nothing playing starts Pick best on the row's frequency and mode; while listening it moves the dial and asks the receiver playing, with no Pick best that could cut the audio; fails_when=Tune always runs Pick best, never does, or tunes the old dial frequency; why_new=D8, D17; seam=MapPanel mocked (its row), use-radio mocked; no_claim=the better-receiver offer that follows (its own tests)
+  it("tunes a map row: Pick best when idle, the dial alone while listening", () => {
+    render(<ListenPage />);
+    fireEvent.click(screen.getByRole("button", { name: "map tune" }));
+    expect(radio.tune).toHaveBeenCalledWith(expect.objectContaining({ freqKhz: 9535, mode: "am", source: "list" }));
+    cleanup();
+    radio.tune.mockClear();
+
+    radio.status = { state: "listening", host: listed.host, port: listed.port };
+    radio.heardAudio = true;
+    render(<ListenPage />);
+    fireEvent.click(screen.getByRole("button", { name: "map tune" }));
+    expect(radio.tune).not.toHaveBeenCalled();
+    expect(Number(screen.getByRole("slider", { name: "Tuning dial" }).getAttribute("aria-valuenow"))).toBe(9535);
   });
 
   // Value: protects=a first-time visitor who opens the drawer finds the receiver list already open, a returning one doesn't get it in the way; fails_when=the first-visit setBrowseOpen(!host) is dropped or inverted; why_new=the picker mock ignored `open`; seam=none; no_claim=the details element's own toggle
@@ -705,7 +791,9 @@ describe("ListenPage", () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/?f=4625&m=usb&rx=backup.example%3A8073&sig=uvb-76`);
+    expect(writeText).toHaveBeenCalledWith(
+      `${window.location.origin}/?f=4625&m=usb&rx=backup.example%3A8073&sig=uvb-76`,
+    );
   });
 
   // Value: protects=a shared link naming a station with nothing of it to tune (off the air for good, a numbers station without its frequency, or a frequency that isn't the station's) leaves header Listen as plain Pick best on the dial (the list's order: Sydney's higher SNR), never a dead button or a path-ranked "signal" run on an unrelated frequency; fails_when=sig sets a station pick it can't tune (Listen does nothing, or #61 gets a false signal row); why_new=#100 review findings 1 and 2, then the /ship review (an unrelated f); seam=useRadio and the list hook mocked; no_claim=none
@@ -731,7 +819,9 @@ describe("ListenPage", () => {
     window.history.replaceState(null, "", "/?f=4625&sig=uvb-76");
     render(<ListenPage />);
     act(() => fireEvent.click(screen.getByRole("button", { name: "Listen" })));
-    expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: berlin.host, freqKhz: 4_625, mode: "usb" }));
+    expect(radio.tune).toHaveBeenLastCalledWith(
+      expect.objectContaining({ host: berlin.host, freqKhz: 4_625, mode: "usb" }),
+    );
   });
 
   // Value: protects=header Listen on a picked numbers station ranks by its path only while Priyom lists it on the air; once its slot is over it's plain Pick best, so no "signal" run goes into silence; fails_when=the pick outlives the schedule; why_new=/ship review of #100, clock pinned in #139; seam=usePriyomSchedule mocked, Date pinned to midday over the Berlin path (20 MHz ranks by daylight, so the real clock made it fail at night); no_claim=the 10-minute on-air estimate, the daylight rule itself (signal-rank tests)
@@ -765,7 +855,9 @@ describe("ListenPage", () => {
     const sydney = { ...listed, snr: 50, lat: -33.9, lon: 151.2 };
     const berlin = { ...backup, snr: 5, lat: 52.5, lon: 13.4 };
     receiverList.data = { receivers: [sydney, berlin] };
-    priyomSchedule.current = [{ station: "E11", startMs: Date.now() - 60_000, khz: 4_909, mode: "usb", summary: "E11 4909kHz USB" }];
+    priyomSchedule.current = [
+      { station: "E11", startMs: Date.now() - 60_000, khz: 4_909, mode: "usb", summary: "E11 4909kHz USB" },
+    ];
     window.history.replaceState(null, "", "/?f=5371&m=usb&sig=e11");
     try {
       render(<ListenPage />);
@@ -783,7 +875,16 @@ describe("ListenPage", () => {
     receiverList.data = { receivers: [listed, backup] };
     radio.decodeModes = ["rtty", "navtex"];
     priyomSchedule.current = [
-      { station: "F06", designator: "F06a", startMs: Date.now() - 60_000, khz: 17_529.875, mode: "usb", data: true, listedKhz: 17_532, summary: "F06a 17532kHz RTTY" },
+      {
+        station: "F06",
+        designator: "F06a",
+        startMs: Date.now() - 60_000,
+        khz: 17_529.875,
+        mode: "usb",
+        data: true,
+        listedKhz: 17_532,
+        summary: "F06a 17532kHz RTTY",
+      },
     ];
     try {
       render(<ListenPage />);
@@ -791,7 +892,10 @@ describe("ListenPage", () => {
       const cell = document.querySelector('tr[data-slug="f06"] .sched-freq')!;
       expect(cell.textContent).toBe("17532 kHz RTTY · dial 17529.875 USB");
       expect(cell.classList.contains("sched-freq-split")).toBe(true);
-      expect([...cell.querySelectorAll(".sched-freq-parts > span")].map((e) => e.textContent)).toEqual(["17532 kHz RTTY", "· dial 17529.875 USB"]);
+      expect([...cell.querySelectorAll(".sched-freq-parts > span")].map((e) => e.textContent)).toEqual([
+        "17532 kHz RTTY",
+        "· dial 17529.875 USB",
+      ]);
       act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to F06 on/ })));
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 17_529.875, mode: "usb" }));
       expect(radio.setDecode).not.toHaveBeenCalled();
@@ -1609,13 +1713,16 @@ describe("ListenPage", () => {
     radio.status = { state: "listening", host: listed.host, port: listed.port };
     render(<ListenPage />);
     const presets = screen.getByLabelText("presets");
-    for (const later of [screen.getByLabelText("Station name"), screen.getByRole("heading", { name: "Strong signals now" })])
+    for (const later of [
+      screen.getByLabelText("Station name"),
+      screen.getByRole("heading", { name: "Strong signals now" }),
+    ])
       expect(presets.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   describe("page-wide keys (#89)", () => {
     const dialAt = () => Number(screen.getByRole("slider", { name: "Tuning dial" }).getAttribute("aria-valuenow"));
-    const checkedMode = () => (document.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value ?? null);
+    const checkedMode = () => document.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value ?? null;
     const preset = () => screen.getByRole("button", { name: "preset 9580" });
 
     // Value: protects=after clicking a saved frequency, ← → tune 1 kHz and Shift 10 from the button that keeps focus, while ↑ ↓ PgUp PgDn are left to scroll the page (D2); fails_when=the page handler is missing, steps differently from the dial, or takes a scroll key; why_new=arrows only worked on the focused dial; seam=presets mocked as one button; no_claim=real browser focus after a click (hand check)
@@ -1909,7 +2016,10 @@ describe("ListenPage", () => {
       fireEvent.click(listen, { detail: 1 });
       if (step === "choose") fireEvent.click(screen.getByRole("button", { name: "choose listed" }));
       // "choose" keeps focus in the bar, so only the other action can stop the move; "focus" moves it off the bar.
-      const keep = step === "choose" ? inBar().getByRole("button", { name: "AM" }) : screen.getByRole("button", { name: "Copy link" });
+      const keep =
+        step === "choose"
+          ? inBar().getByRole("button", { name: "AM" })
+          : screen.getByRole("button", { name: "Copy link" });
       keep.focus();
       radio.status = { state: "error", code: "busy", message: "full", host: listed.host, port: listed.port };
       view.rerender(<ListenPage />);
@@ -2029,20 +2139,29 @@ describe("ListenPage", () => {
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: listed.host }));
     });
 
-    // Value: protects=the map stays unloaded until the drawer has been opened once (a map loading unseen can't be checked for drawing), and stays admitted after it closes; fails_when=admission ignores the drawer or is lost on close; why_new=the map moved into the drawer; seam=MapPanel mocked, fake timers; no_claim=MapLibre's own sizing
-    it("admits the map once the drawer has been opened, and keeps it", () => {
+    // Value: protects=D13/D32 the map loads only once its section nears the screen, never while folded, and stays loaded after it scrolls away; no drawer gate any more (D12); fails_when=admission ignores the section's place, loads while folded, is lost on scroll, or still waits for the drawer; why_new=the map moved out of the drawer (D1, D12; retires the drawer-gated test); seam=MapPanel mocked, fake IntersectionObserver, fake timers; no_claim=the real observer's 200px margin
+    it("admits the map once its section nears the screen, never while folded, and keeps it", () => {
+      const report = fakeIntersectionObserver();
       vi.useFakeTimers();
       try {
         localStorage.setItem("skywave.receiver", JSON.stringify({ host: "old.example", port: "8073" }));
         render(<ListenPage />);
         act(() => vi.advanceTimersByTime(30_000));
-        expect(screen.getByLabelText("map admitted").textContent).toBe("no");
-        fireEvent.click(change());
-        expect(screen.getByLabelText("map admitted").textContent).toBe("yes");
-        fireEvent.click(change());
-        expect(screen.getByLabelText("map admitted").textContent).toBe("yes");
+        const admitted = () => screen.getByLabelText("map admitted").textContent;
+        expect(admitted()).toBe("no");
+        // Folded: nothing watches the section, so scrolling to it loads nothing.
+        const toggle = document.querySelector<HTMLElement>("#map-heading button")!;
+        fireEvent.click(toggle);
+        report(true);
+        expect(admitted()).toBe("no");
+        fireEvent.click(toggle);
+        report(true);
+        expect(admitted()).toBe("yes");
+        report(false);
+        expect(admitted()).toBe("yes");
       } finally {
         vi.useRealTimers();
+        vi.unstubAllGlobals();
       }
     });
 
@@ -2411,7 +2530,9 @@ describe("ListenPage", () => {
       schedule.data = {
         season: "b26",
         bundled: false,
-        broadcasts: [{ khz: 9_580, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm" }],
+        broadcasts: [
+          { khz: 9_580, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm" },
+        ],
       };
       savePin({ host: listed.host, port: listed.port, fromList: true, label: "K1VL" });
       radio.status = { state: "listening", host: listed.host, port: listed.port };
@@ -2496,7 +2617,12 @@ describe("ListenPage", () => {
       act(() => vi.advanceTimersByTime(1));
       expect(line().textContent).toMatch(/^Did you hear UVB-76 on the receiver .* on 4,625 kHz\?/);
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-      expect(submitReport.mock.lastCall![0].tx).toEqual({ kind: "signal", name: "uvb-76", detail: "4625", label: "UVB-76" });
+      expect(submitReport.mock.lastCall![0].tx).toEqual({
+        kind: "signal",
+        name: "uvb-76",
+        detail: "4625",
+        label: "UVB-76",
+      });
       linked.unmount();
 
       // The same link, then header Listen: Pick best on the station's path, and a question after the dwell.
@@ -2515,7 +2641,12 @@ describe("ListenPage", () => {
       act(() => vi.advanceTimersByTime(1));
       expect(line().textContent).toMatch(/^Did you hear UVB-76 on the receiver .* on 4,625 kHz\?/);
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-      expect(submitReport.mock.lastCall![0].tx).toEqual({ kind: "signal", name: "uvb-76", detail: "4625", label: "UVB-76" });
+      expect(submitReport.mock.lastCall![0].tx).toEqual({
+        kind: "signal",
+        name: "uvb-76",
+        detail: "4625",
+        label: "UVB-76",
+      });
       // The signal Listen's pick context goes with it (#61).
       expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "signal" });
     });
@@ -2543,7 +2674,11 @@ describe("ListenPage", () => {
       act(() => vi.advanceTimersByTime(1));
       expect(line().textContent).toMatch(/^Did you hear The Pip on the receiver/);
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-      expect(submitReport.mock.lastCall![0].tx).toMatchObject({ kind: "signal", name: "the-pip", detail: String(now.khz) });
+      expect(submitReport.mock.lastCall![0].tx).toMatchObject({
+        kind: "signal",
+        name: "the-pip",
+        detail: String(now.khz),
+      });
     });
 
     // Value: protects=with 4+ stations on the frequency the question and the readout name the one aimed at the playing receiver's region and the answer records that region, never the region Find a station is filtered to; a listed receiver with no position keeps EiBi's first and records no region; fails_when=page.tsx hands the prompt the filter's region (audioRegion) or none, so #61's askRegion records where the listener browses; why_new=#115 review D3 (Codex: the region source was untested); seam=useRadio, useSchedule and useSubmitReport mocked, list hook mocked; no_claim=the ranking rules (eibi.test, reception.test)
@@ -2559,7 +2694,10 @@ describe("ListenPage", () => {
       ];
       receiverList.data = { receivers: [{ ...listed, ...place }, backup] };
       // Find a station filtered to Africa: were the page to rank by it, Africa Three would lead.
-      localStorage.setItem("skywave.stationFilters", JSON.stringify({ area: "region:af", languages: [], nonVoice: true }));
+      localStorage.setItem(
+        "skywave.stationFilters",
+        JSON.stringify({ area: "region:af", languages: [], nonVoice: true }),
+      );
       listeningOn(9_580);
       act(() => vi.advanceTimersByTime(60_000));
       expect(line().textContent).toContain(`Did you hear ${station} on the receiver`);
@@ -2572,9 +2710,15 @@ describe("ListenPage", () => {
 
     // Value: protects=#130 the page hands the readout the playing station's next-season link only when the server's hints name that station's slug, pointing at its page's plans section with the count of slots that differ; fails_when=page.tsx stops passing the hints, looks up the wrong slug, links a station with no plan, or keeps a link from hints held past the season change (#130 review); why_new=FrequencyReadout.test feeds the prop directly and this page's tests always had no hints; seam=useNextSeasonHints mocked; no_claim=when the hook asks the server (previewWindow, use-schedule.ts)
     it("links the playing station's filed plans from the readout when the hints name it", () => {
-      nextSeasonHints.current = { planSeason: "a27", switchMs: Date.parse("2027-03-28T00:00:00Z"), changes: { "kbs-world-radio": 2 } };
+      nextSeasonHints.current = {
+        planSeason: "a27",
+        switchMs: Date.parse("2027-03-28T00:00:00Z"),
+        changes: { "kbs-world-radio": 2 },
+      };
       const { unmount } = listeningOn(9_580);
-      const link = screen.getByRole("link", { name: /^Next season for KBS World Radio: 2 slots differ in the filed plans/ });
+      const link = screen.getByRole("link", {
+        name: /^Next season for KBS World Radio: 2 slots differ in the filed plans/,
+      });
       expect(link.getAttribute("href")).toBe("/stations/kbs-world-radio#station-next-season");
       unmount();
       nextSeasonHints.current = { ...nextSeasonHints.current, changes: { "radio-one": 2 } };
@@ -2583,14 +2727,26 @@ describe("ListenPage", () => {
       expect(screen.queryByRole("link", { name: /^Next season/ })).toBeNull();
       // #130 review: hints a tab still holds from before the change (switchMs passed) link nothing.
       cleanup();
-      nextSeasonHints.current = { planSeason: "a26", switchMs: Date.parse("2026-03-29T00:00:00Z"), changes: { "kbs-world-radio": 2 } };
+      nextSeasonHints.current = {
+        planSeason: "a26",
+        switchMs: Date.parse("2026-03-29T00:00:00Z"),
+        changes: { "kbs-world-radio": 2 },
+      };
       listeningOn(9_580);
       expect(document.querySelector(".readout-station")!.textContent).toMatch(/^KBS World Radio/);
       expect(screen.queryByRole("link", { name: /^Next season/ })).toBeNull();
     });
 
     const timeSignals10 = () => {
-      const daily = (station: string, target: string) => ({ khz: 10_000, start: 0, end: 1440, days: "", station, lang: "-TS", target });
+      const daily = (station: string, target: string) => ({
+        khz: 10_000,
+        start: 0,
+        end: 1440,
+        days: "",
+        station,
+        lang: "-TS",
+        target,
+      });
       schedule.data!.broadcasts = [
         daily("PPE Observatorio Nac.", "B"),
         daily("BPM Xian", "CHN"),
@@ -2665,7 +2821,15 @@ describe("ListenPage", () => {
         // A station on 10 MHz three hours from now, for a row Find a station lists as later.
         const minute = new Date().getUTCHours() * 60 + new Date().getUTCMinutes();
         const start = (minute + 180) % 1380;
-        schedule.data!.broadcasts.push({ khz: 10_000, start, end: start + 60, days: "", station: "Later Test Radio", lang: "E", target: "USA" });
+        schedule.data!.broadcasts.push({
+          khz: 10_000,
+          start,
+          end: start + 60,
+          days: "",
+          station: "Later Test Radio",
+          lang: "E",
+          target: "USA",
+        });
       }
       receiverList.data = { receivers: [listed, backup] };
       window.history.replaceState(null, "", "/?f=10000&m=am&sig=wwv");
@@ -2731,26 +2895,39 @@ describe("ListenPage", () => {
 
     // Value: protects=D3 on a frequency only one catalog station uses: hand-tuned to 20,000 kHz, where EiBi lists only WWV, the question is one signal question about wwv (with its hint), never EiBi's question about "WWV Colorado (m.ann.)"; fails_when=the hand-tuned signal path is lost and the EiBi question comes back, or WWV's catalog row isn't seen as the only station; why_new=R10 named this case; seam=useRadio, useSchedule and useSubmitReport mocked, fake timers; no_claim=that WWV is on the air
     it("asks one signal question about WWV alone on 20 MHz", () => {
-      schedule.data!.broadcasts = [{ khz: 20_000, start: 0, end: 1440, days: "", station: "WWV Colorado (m.ann.)", lang: "-TS", target: "USA" }];
+      schedule.data!.broadcasts = [
+        { khz: 20_000, start: 0, end: 1440, days: "", station: "WWV Colorado (m.ann.)", lang: "-TS", target: "USA" },
+      ];
       receiverList.data = { receivers: [listed, backup] };
       listeningOn(20_000);
       act(() => vi.advanceTimersByTime(62_000));
       expect(line().textContent).toMatch(/^Did you hear WWV \(a man's voice\) on the receiver/);
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-      expect(submitReport.mock.lastCall![0].tx).toEqual({ kind: "signal", name: "wwv", detail: "20000", label: "WWV (a man's voice)" });
+      expect(submitReport.mock.lastCall![0].tx).toEqual({
+        kind: "signal",
+        name: "wwv",
+        detail: "20000",
+        label: "WWV (a man's voice)",
+      });
     });
 
     // Value: protects=the prompt in Priyom's three page states (#148 D4, D3, D13): while the first answer loads, a frequency EiBi lists only for E11 asks nothing; with E11's slot live on 4,909 a hand-tuned listener gets one signal question carrying the slot's start; with a copy 9 days old, E11's EiBi row shows marked unconfirmed and asks nothing; fails_when=loading falls back to EiBi's name, the live slot asks the EiBi question or drops slotStartMs, or a stale copy asks about an unconfirmed row; why_new=review: untested state-matrix cells; seam=useRadio, useSchedule, the Priyom hooks and useSubmitReport mocked, fake timers; no_claim=the server's slot check (reports.test)
     it.each([
       ["loading", () => (priyomCopyState.loading = true)],
-      ["a copy 9 days old", () => ((priyomSchedule.current = []), (priyomCopyState.fetchedAt = Date.now() - 9 * 24 * 3_600_000))],
+      [
+        "a copy 9 days old",
+        () => ((priyomSchedule.current = []), (priyomCopyState.fetchedAt = Date.now() - 9 * 24 * 3_600_000)),
+      ],
     ])("asks nothing about E11's EiBi frequency while Priyom's schedule is %s", (state, set) => {
-      schedule.data!.broadcasts = [{ khz: 12_200, start: 0, end: 1440, days: "", station: "E11 Polish Spy Numbers", lang: "E", target: "" }];
+      schedule.data!.broadcasts = [
+        { khz: 12_200, start: 0, end: 1440, days: "", station: "E11 Polish Spy Numbers", lang: "E", target: "" },
+      ];
       receiverList.data = { receivers: [listed, backup] };
       set();
       try {
         listeningOn(12_200);
-        if (state !== "loading") expect(screen.getAllByText(/^E11 · English \(season schedule, not confirmed\)/).length).toBeGreaterThan(0);
+        if (state !== "loading")
+          expect(screen.getAllByText(/^E11 · English \(season schedule, not confirmed\)/).length).toBeGreaterThan(0);
         else expect(document.querySelector(".readout-station")).toBeNull();
         act(() => vi.advanceTimersByTime(3 * 60_000));
         expect(line().textContent).toBe("");
@@ -2762,16 +2939,25 @@ describe("ListenPage", () => {
     });
 
     it("asks one signal question with the slot's start when E11 is live on the dial", () => {
-      schedule.data!.broadcasts = [{ khz: 5_371, start: 0, end: 1440, days: "", station: "E11 Polish Spy Numbers", lang: "E", target: "" }];
+      schedule.data!.broadcasts = [
+        { khz: 5_371, start: 0, end: 1440, days: "", station: "E11 Polish Spy Numbers", lang: "E", target: "" },
+      ];
       receiverList.data = { receivers: [listed, backup] };
       const slotStartMs = Date.now() - 60_000;
-      priyomSchedule.current = [{ station: "E11", startMs: slotStartMs, khz: 4_909, mode: "usb", summary: "E11 4909kHz USB" }];
+      priyomSchedule.current = [
+        { station: "E11", startMs: slotStartMs, khz: 4_909, mode: "usb", summary: "E11 4909kHz USB" },
+      ];
       try {
         listeningOn(4_909);
         act(() => vi.advanceTimersByTime(62_000));
         expect(line().textContent).toMatch(/^Did you hear E11 on the receiver .* on 4,909 kHz\?/);
         fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-        expect(submitReport.mock.lastCall![0].tx).toMatchObject({ kind: "signal", name: "e11", detail: "4909", slotStartMs });
+        expect(submitReport.mock.lastCall![0].tx).toMatchObject({
+          kind: "signal",
+          name: "e11",
+          detail: "4909",
+          slotStartMs,
+        });
       } finally {
         priyomSchedule.current = null;
       }
@@ -2827,7 +3013,12 @@ describe("ListenPage", () => {
       act(() => vi.advanceTimersByTime(60_000));
       act(() => fireEvent.click(screen.getByRole("button", { name: "choose listed" })));
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-      expect(submitReport).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 9_580 }), "heard", "", undefined);
+      expect(submitReport).toHaveBeenLastCalledWith(
+        expect.objectContaining({ freqKhz: 9_580 }),
+        "heard",
+        "",
+        undefined,
+      );
     });
 
     // Value: protects=after the listener tunes away by hand and back, the answer carries no pick context (its time would be long before this listening); fails_when=the page never forgets the pick on a dial move, so returning revives it; why_new=final-round review (red team); seam=useRadio, picker and useSubmitReport mocked; no_claim=the server's checks (reports.test)
@@ -2843,7 +3034,12 @@ describe("ListenPage", () => {
       act(() => fireEvent.keyDown(dial, { key: "ArrowDown" }));
       act(() => vi.advanceTimersByTime(60_000));
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-      expect(submitReport).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 9_580 }), "heard", "", undefined);
+      expect(submitReport).toHaveBeenLastCalledWith(
+        expect.objectContaining({ freqKhz: 9_580 }),
+        "heard",
+        "",
+        undefined,
+      );
     });
 
     // Value: protects=the context sent is the one in force when the question appeared, not one from a run started while it waited; fails_when=answerReception reads pickedFor at answer time, so a later run's time and list ride along; why_new=adversarial review (Codex structured P1) A2; seam=useRadio, picker and useSubmitReport mocked; no_claim=the server's checks (reports.test)
@@ -2878,7 +3074,12 @@ describe("ListenPage", () => {
       act(() => fireEvent.keyDown(screen.getByRole("slider", { name: "Tuning dial" }), { key: "ArrowUp" }));
       act(() => fireEvent.click(screen.getByRole("button", { name: "pick best" })));
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-      expect(submitReport).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 9_580 }), "heard", "", undefined);
+      expect(submitReport).toHaveBeenLastCalledWith(
+        expect.objectContaining({ freqKhz: 9_580 }),
+        "heard",
+        "",
+        undefined,
+      );
     });
 
     // Value: protects=a question left up through a dial move away and back, then a new run that picks the same receiver on the original frequency, sends no context, since the choice it snapshotted was dropped in between; fails_when=answerReception checks only that the live choice matches the receiver and frequency, not that it was never dropped; why_new=round-2 edge cases (Codex structured P2, #74); seam=useRadio, picker and useSubmitReport mocked; no_claim=the server's checks (reports.test)
@@ -2896,7 +3097,12 @@ describe("ListenPage", () => {
       act(() => fireEvent.keyDown(dial, { key: "ArrowDown" }));
       act(() => fireEvent.click(screen.getByRole("button", { name: "pick best" })));
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-      expect(submitReport).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 9_580 }), "heard", "", undefined);
+      expect(submitReport).toHaveBeenLastCalledWith(
+        expect.objectContaining({ freqKhz: 9_580 }),
+        "heard",
+        "",
+        undefined,
+      );
     });
 
     // Value: protects=a blank Listen's run is labelled "listen" on the answer; fails_when=the Listen call site passes another source or none; why_new=#73 proposed test 2; seam=useRadio and useSubmitReport mocked, list hook mocked; no_claim=the link path (same startPickBest(from) call)
@@ -2949,7 +3155,11 @@ describe("ListenPage", () => {
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: vermont.host }));
       view.unmount();
       radio.tune.mockClear();
-      schedule.data = { ...schedule.data, broadcasts: [{ ...kbs, site: "KRE-k" }], sites: { "KRE-k": { lat: 35.8, lon: 126.8 } } };
+      schedule.data = {
+        ...schedule.data,
+        broadcasts: [{ ...kbs, site: "KRE-k" }],
+        sites: { "KRE-k": { lat: 35.8, lon: 126.8 } },
+      };
       render(<ListenPage />);
       fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "kbs" } });
       fireEvent.click(screen.getByRole("button", { name: /^9,580 kHz/ }));
@@ -2968,8 +3178,22 @@ describe("ListenPage", () => {
       const tokyo = { ...backup, snr: 10, lat: 35.7, lon: 139.7 };
       const vermont = { ...listed, id: "vt", name: "VT", host: "vt.example", snr: 40, lat: 44.5, lon: -72.6 };
       receiverList.data = { receivers: [vermont, tokyo, seoul] };
-      const kbs = { khz: 11_810, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm", site: "KRE-k" };
-      schedule.data = { season: "b26", bundled: false, broadcasts: [kbs], sites: { "KRE-k": { lat: 35.8, lon: 126.8 } } };
+      const kbs = {
+        khz: 11_810,
+        start: 0,
+        end: 1440,
+        days: "",
+        station: "KBS World Radio",
+        lang: "E",
+        target: "NAm",
+        site: "KRE-k",
+      };
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [kbs],
+        sites: { "KRE-k": { lat: 35.8, lon: 126.8 } },
+      };
       render(<ListenPage />);
       fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "kbs" } });
       fireEvent.click(screen.getByRole("button", { name: /^11,810 kHz/ }));
@@ -3070,7 +3294,9 @@ describe("ListenPage", () => {
       receiverList.data = { receivers: [{ ...listed, lat: 44.3, lon: -72.6 }] };
       const view = render(<ListenPage />);
       openDrawerStrip("ghostnet");
-      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to North America net, JS8Call on 7.107 MHz USB" })));
+      act(() =>
+        fireEvent.click(screen.getByRole("button", { name: "Listen to North America net, JS8Call on 7.107 MHz USB" })),
+      );
       radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 7_107, mode: "usb" };
       radio.heardAudio = true;
       view.rerender(<ListenPage />);
@@ -3164,7 +3390,9 @@ describe("ListenPage", () => {
       view.rerender(<ListenPage />);
       openDrawerStrip("ghostnet");
       radio.tune.mockClear();
-      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to North America net, JS8Call on 7.107 MHz USB" })));
+      act(() =>
+        fireEvent.click(screen.getByRole("button", { name: "Listen to North America net, JS8Call on 7.107 MHz USB" })),
+      );
       expect(radio.tune).not.toHaveBeenCalled();
       act(() => vi.advanceTimersByTime(60_000));
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
@@ -3201,20 +3429,50 @@ describe("ListenPage", () => {
       schedule.data = {
         season: "b26",
         bundled: false,
-        broadcasts: [{ khz: 11_810, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm", site: "KRE-k" }],
+        broadcasts: [
+          {
+            khz: 11_810,
+            start: 0,
+            end: 1440,
+            days: "",
+            station: "KBS World Radio",
+            lang: "E",
+            target: "NAm",
+            site: "KRE-k",
+          },
+        ],
         sites: { "KRE-k": { lat: 35.8, lon: 126.8 } },
       };
       // K1VL in Vermont is about 11,000 km away; Seoul and Busan sit inside the skip zone, Tokyo just outside it.
       const vermont = { ...listed, lat: 44.5, lon: -72.6 };
-      const seoul = { ...listed, id: "seoul", name: "Seoul", host: "seoul.example", port: 8073, lat: 37.57, lon: 126.98 };
-      const busan = { ...listed, id: "busan", name: "Busan", host: "busan.example", port: 8073, snr: 20, lat: 35.1, lon: 129.04 };
+      const seoul = {
+        ...listed,
+        id: "seoul",
+        name: "Seoul",
+        host: "seoul.example",
+        port: 8073,
+        lat: 37.57,
+        lon: 126.98,
+      };
+      const busan = {
+        ...listed,
+        id: "busan",
+        name: "Busan",
+        host: "busan.example",
+        port: 8073,
+        snr: 20,
+        lat: 35.1,
+        lon: 129.04,
+      };
       const tokyo = { ...backup, snr: 10, lat: 35.7, lon: 139.7 };
       receiverList.data = { receivers: [vermont, tokyo, busan, seoul] };
       savePin({ host: listed.host, port: listed.port, fromList: true, label: "K1VL" });
       radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 11_810, mode: "am" };
       const view = render(<ListenPage />);
       act(() => vi.advanceTimersByTime(1_500));
-      expect(document.querySelector(".switch-prompt")!.textContent).toContain("from KBS World Radio's transmitter, too far to hear it well.");
+      expect(document.querySelector(".switch-prompt")!.textContent).toContain(
+        "from KBS World Radio's transmitter, too far to hear it well.",
+      );
       act(() => fireEvent.click(screen.getByRole("button", { name: "Switch to Seoul" })));
       radio.status = { state: "listening", host: seoul.host, port: seoul.port, freqKhz: 11_810, mode: "am" };
       radio.heardAudio = true;
@@ -3239,13 +3497,36 @@ describe("ListenPage", () => {
         season: "b26",
         bundled: false,
         broadcasts: [
-          { khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" },
-          { khz: 6_640, start: 0, end: 1440, days: "", station: "San Francisco R. LDOC", lang: "E", target: "Oc", site: "USA-dx" },
+          {
+            khz: 6_640,
+            start: 0,
+            end: 1440,
+            days: "",
+            station: "New York Radio",
+            lang: "E",
+            target: "NAO",
+            site: "USA-bg",
+          },
+          {
+            khz: 6_640,
+            start: 0,
+            end: 1440,
+            days: "",
+            station: "San Francisco R. LDOC",
+            lang: "E",
+            target: "Oc",
+            site: "USA-dx",
+          },
         ],
         sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
       };
       // K1VL moved to Freital (about 6,600 km from Barnegat); Backup in Montreal (about 650 km). Same listed SNR.
-      receiverList.data = { receivers: [{ ...listed, snr: 20, lat: 51.0, lon: 13.65 }, { ...backup, snr: 20, lat: 45.5, lon: -73.6 }] };
+      receiverList.data = {
+        receivers: [
+          { ...listed, snr: 20, lat: 51.0, lon: 13.65 },
+          { ...backup, snr: 20, lat: 45.5, lon: -73.6 },
+        ],
+      };
       savePin({ host: listed.host, port: listed.port, fromList: true, label: "K1VL" });
       radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 6_500, mode: "usb" };
       render(<ListenPage />);
@@ -3259,7 +3540,9 @@ describe("ListenPage", () => {
       fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "new york" } });
       fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
       act(() => vi.advanceTimersByTime(1_500));
-      expect(document.querySelector(".switch-prompt")!.textContent).toContain("from New York Radio's transmitter, too far to hear it well.");
+      expect(document.querySelector(".switch-prompt")!.textContent).toContain(
+        "from New York Radio's transmitter, too far to hear it well.",
+      );
       expect(screen.getByRole("button", { name: "Switch to Backup" })).toBeTruthy();
       // Leaving the frequency ends the pick: back on 6640 kHz by hand, the shared frequency names no transmitter again.
       for (const value of ["6500", "6640"]) {
@@ -3281,8 +3564,26 @@ describe("ListenPage", () => {
         season: "b26",
         bundled: false,
         broadcasts: [
-          { khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" },
-          { khz: 6_640, start: 0, end: 1440, days: "", station: "San Francisco R. LDOC", lang: "E", target: "Oc", site: "USA-dx" },
+          {
+            khz: 6_640,
+            start: 0,
+            end: 1440,
+            days: "",
+            station: "New York Radio",
+            lang: "E",
+            target: "NAO",
+            site: "USA-bg",
+          },
+          {
+            khz: 6_640,
+            start: 0,
+            end: 1440,
+            days: "",
+            station: "San Francisco R. LDOC",
+            lang: "E",
+            target: "Oc",
+            site: "USA-dx",
+          },
         ],
         sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
       };
@@ -3306,8 +3607,26 @@ describe("ListenPage", () => {
         season: "b26",
         bundled: false,
         broadcasts: [
-          { khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" },
-          { khz: 6_640, start: 0, end: 1440, days: "", station: "San Francisco R. LDOC", lang: "E", target: "Oc", site: "USA-dx" },
+          {
+            khz: 6_640,
+            start: 0,
+            end: 1440,
+            days: "",
+            station: "New York Radio",
+            lang: "E",
+            target: "NAO",
+            site: "USA-bg",
+          },
+          {
+            khz: 6_640,
+            start: 0,
+            end: 1440,
+            days: "",
+            station: "San Francisco R. LDOC",
+            lang: "E",
+            target: "Oc",
+            site: "USA-dx",
+          },
         ],
         sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
       };
@@ -3401,7 +3720,15 @@ describe("ListenPage", () => {
       vi.setSystemTime(Date.UTC(2026, 2, 20, 6));
       resetServerClock();
       timeSignals10();
-      schedule.data!.broadcasts.push({ khz: 10_000, start: 370, end: 430, days: "", station: "Later Test Radio", lang: "E", target: "USA" });
+      schedule.data!.broadcasts.push({
+        khz: 10_000,
+        start: 370,
+        end: 430,
+        days: "",
+        station: "Later Test Radio",
+        lang: "E",
+        target: "USA",
+      });
       const sydney = { ...listed, lat: -33.9, lon: 151.2 };
       const dallas = { ...backup, lat: 32.8, lon: -96.8 };
       const tokyo = { ...listed, id: "tokyo", name: "Tokyo", host: "tokyo.example", port: 8073, lat: 35.7, lon: 139.7 };
@@ -3428,13 +3755,20 @@ describe("ListenPage", () => {
       resetServerClock();
       timeSignals10();
       // K1VL moved to Sydney (about 13,000 km from Fort Collins); Backup in Dallas (about 1,100 km).
-      receiverList.data = { receivers: [{ ...listed, lat: -33.9, lon: 151.2 }, { ...backup, lat: 32.8, lon: -96.8 }] };
+      receiverList.data = {
+        receivers: [
+          { ...listed, lat: -33.9, lon: 151.2 },
+          { ...backup, lat: 32.8, lon: -96.8 },
+        ],
+      };
       window.history.replaceState(null, "", "/?f=10000&m=am&sig=wwv");
       savePin({ host: listed.host, port: listed.port, fromList: true, label: "K1VL" });
       radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 10_000, mode: "am" };
       render(<ListenPage />);
       act(() => vi.advanceTimersByTime(1_500));
-      expect(document.querySelector(".switch-prompt")!.textContent).toContain("from WWV's transmitter, too far to hear it well.");
+      expect(document.querySelector(".switch-prompt")!.textContent).toContain(
+        "from WWV's transmitter, too far to hear it well.",
+      );
       expect(screen.getByRole("button", { name: "Switch to Backup" })).toBeTruthy();
       resetServerClock();
     });
@@ -3644,7 +3978,13 @@ describe("ListenPage", () => {
 
     // Value: protects=Skywave being full (skywave_full, #146) offers no Pick best link, since every receiver would be refused the same way; fails_when=the link shows for any coded error naming a host; why_new=skywave_full is the one coded error not about the receiver (review finding); seam=list hook mocked; no_claim=the service's side
     it("offers no Pick best link when Skywave is full", () => {
-      radio.status = { state: "error", code: "skywave_full", message: "Skywave is full right now.", host: "typed.example", port: 8073 };
+      radio.status = {
+        state: "error",
+        code: "skywave_full",
+        message: "Skywave is full right now.",
+        host: "typed.example",
+        port: 8073,
+      };
       render(<ListenPage />);
       expect(message()).toBe("Skywave is full right now.");
       expect(screen.queryByRole("button", { name: "Pick best receiver" })).toBeNull();
@@ -4070,7 +4410,9 @@ describe("ListenPage", () => {
         schedule.data = {
           season: "b26",
           bundled: false,
-          broadcasts: [{ khz: 11_100, start: 0, end: 1440, days: "", station: "Sound of Hope", lang: "M", target: "CHN" }],
+          broadcasts: [
+            { khz: 11_100, start: 0, end: 1440, days: "", station: "Sound of Hope", lang: "M", target: "CHN" },
+          ],
         };
         playing(view);
         const modeChecked = (m: string) => (screen.getByRole("radio", { name: m }) as HTMLInputElement).checked;
@@ -4092,7 +4434,9 @@ describe("ListenPage", () => {
       schedule.refetch = refetch;
       try {
         render(<ListenPage />);
-        expect(document.querySelector(".station-search-status")!.textContent).toBe("Couldn't load the station schedule.");
+        expect(document.querySelector(".station-search-status")!.textContent).toBe(
+          "Couldn't load the station schedule.",
+        );
         fireEvent.click(screen.getByRole("button", { name: "Try again" }));
         expect(refetch).toHaveBeenCalledTimes(1);
       } finally {
@@ -4104,7 +4448,15 @@ describe("ListenPage", () => {
     // Value: protects=Find a station sits above Strong signals, searches the page's schedule with its target names, marks "Strong here" from the playing receiver's finished scan, tunes a row in its own mode, and its Pick best button starts a run with source "search" (with no receiver list it says to press that button again); fails_when=the section is mounted elsewhere or unwired, another receiver's scan marks rows, every row tunes AM, or the no-list message tells a search user to press Listen; why_new=station search D2, D3, D11, design 6B/6bA, eng re-check C5; seam=useRadio, useSchedule and both waterfalls mocked; no_claim=the search rules (station-search tests)
     it("wires Find a station above Strong signals", () => {
       localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 9_650, mode: "am" }));
-      const daily = (khz: number, station: string, target = "Eu") => ({ khz, start: 0, end: 1440, days: "", station, lang: "E", target });
+      const daily = (khz: number, station: string, target = "Eu") => ({
+        khz,
+        start: 0,
+        end: 1440,
+        days: "",
+        station,
+        lang: "E",
+        target,
+      });
       radio.canScan = true;
       radio.scan = {
         state: "done",
@@ -4136,7 +4488,9 @@ describe("ListenPage", () => {
       // A scan from another receiver marks nothing.
       radio.scan = { ...radio.scan, host: "other.example" };
       view.rerender(<ListenPage />);
-      expect(screen.getByRole("button", { name: /^12,095 kHz/ }).getAttribute("aria-label")).not.toContain("strong here");
+      expect(screen.getByRole("button", { name: /^12,095 kHz/ }).getAttribute("aria-label")).not.toContain(
+        "strong here",
+      );
       fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "volmet" } });
       fireEvent.click(screen.getByRole("button", { name: /^8,957 kHz USB/ }));
       expect((screen.getByRole("radio", { name: "USB" }) as HTMLInputElement).checked).toBe(true);
@@ -4146,7 +4500,9 @@ describe("ListenPage", () => {
       view.rerender(<ListenPage />);
       fireEvent.click(screen.getByRole("button", { name: /^8,957 kHz USB/ }));
       fireEvent.click(screen.getByRole("button", { name: "Pick best for 8,957 kHz" }));
-      expect(screen.getByText("The receiver list is still loading. Press Pick best for 8,957 kHz again in a moment.")).toBeTruthy();
+      expect(
+        screen.getByText("The receiver list is still loading. Press Pick best for 8,957 kHz again in a moment."),
+      ).toBeTruthy();
     });
 
     // Value: protects=Find a station on the real page searches the merged schedule (#148): "E11" finds Priyom's slot on 4,909 kHz, not EiBi's season row on 5,371, and a click tunes the slot in Priyom's USB rather than the AM the 60 m band would guess; fails_when=page.tsx passes the raw EiBi query data to StationSearch again, or StationSearch's tune ignores the row's mode; why_new=/ship coverage audit of #148: on-air.test checks findBroadcasts over the merge, not the page's wiring or the click's mode; seam=useRadio, useSchedule and usePriyomSchedule mocked; no_claim=the search rules (station-search, on-air tests)
@@ -4155,10 +4511,14 @@ describe("ListenPage", () => {
       schedule.data = {
         season: "b26",
         bundled: false,
-        broadcasts: [{ khz: 5_371, start: 0, end: 1440, days: "", station: "E11 Polish Spy Numbers", lang: "E", target: "" }],
+        broadcasts: [
+          { khz: 5_371, start: 0, end: 1440, days: "", station: "E11 Polish Spy Numbers", lang: "E", target: "" },
+        ],
         targetNames: {},
       };
-      priyomSchedule.current = [{ station: "E11", startMs: Date.now() - 60_000, khz: 4_909, mode: "usb", summary: "E11 4909kHz USB" }];
+      priyomSchedule.current = [
+        { station: "E11", startMs: Date.now() - 60_000, khz: 4_909, mode: "usb", summary: "E11 4909kHz USB" },
+      ];
       try {
         const view = render(<ListenPage />);
         playing(view);
@@ -4184,7 +4544,9 @@ describe("ListenPage", () => {
       render(<ListenPage />);
       fireEvent.click(screen.getByRole("button", { name: /^9,410 kHz/ }));
       fireEvent.click(screen.getByRole("button", { name: "Pick best for 9,410 kHz" }));
-      expect(screen.getByText("The receiver list is still loading. Press Pick best for 9,410 kHz again in a moment.")).toBeTruthy();
+      expect(
+        screen.getByText("The receiver list is still loading. Press Pick best for 9,410 kHz again in a moment."),
+      ).toBeTruthy();
     });
 
     // Value: protects=Find a station says a clicked row is out of range only for a listed receiver playing that stops short of it, by the list's range, and says nothing for a typed receiver whose range is unknown; fails_when=the page stops passing reaches (no range note), reads it from another receiver or the dial, or passes it for a typed receiver (a false "doesn't reach"); why_new=StationSearch's own test passes reaches by hand; the page's wiring of covers() and playingListed was untested (/ship coverage audit); seam=useRadio and useSchedule mocked, list hook mocked; no_claim=the receiver's real range (the list's minKhz/maxKhz stand in)
@@ -4209,7 +4571,12 @@ describe("ListenPage", () => {
     // Value: protects=when Find a station's Pick best can't start a run (no receiver on the list covers the row), the receiver playing is asked for that frequency, so the dial settles on what really plays instead of showing a frequency nothing is tuned to; fails_when=onPickBest moves the dial and sends nothing when no run starts; why_new=/ship r2 red team edge (owner D4: fix), as beacon Listen's fallback retune; seam=useRadio mocked; no_claim=the service refusing the retune and the dial's settle (settled test)
     it("asks the receiver playing for a search row's frequency when Pick best can't start", () => {
       localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 9_650, mode: "am" }));
-      receiverList.data = { receivers: [{ ...listed, maxKhz: 10_000 }, { ...backup, maxKhz: 10_000 }] };
+      receiverList.data = {
+        receivers: [
+          { ...listed, maxKhz: 10_000 },
+          { ...backup, maxKhz: 10_000 },
+        ],
+      };
       schedule.data = {
         season: "b26",
         bundled: false,
@@ -4337,7 +4704,15 @@ describe("ListenPage", () => {
     const NOW = Date.UTC(2026, 10, 27, 1, 10, 3);
     // A weaker receiver inside North America, and a stronger one in Europe.
     const nyc: Receiver = { ...listed, id: "nyc", name: "New York", host: "nyc.example", snr: 10, lat: 40.7, lon: -74 };
-    const london: Receiver = { ...listed, id: "london", name: "London", host: "london.example", snr: 50, lat: 51.5, lon: -0.12 };
+    const london: Receiver = {
+      ...listed,
+      id: "london",
+      name: "London",
+      host: "london.example",
+      snr: 50,
+      lat: 51.5,
+      lon: -0.12,
+    };
     const NA_JS8 = "Listen to North America net, JS8Call on 7.107 MHz USB";
 
     beforeEach(() => {
@@ -4376,11 +4751,19 @@ describe("ListenPage", () => {
       expect((screen.getByRole("radio", { name: "RTTY" }) as HTMLInputElement).checked).toBe(true);
       // RTTY already on: not asked again. NAVTEX on: switched to RTTY (#216).
       radio.setDecode.mockClear();
-      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to North America net, RTTY on 7.077 MHz, dial 7.0749 USB" })));
+      act(() =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Listen to North America net, RTTY on 7.077 MHz, dial 7.0749 USB" }),
+        ),
+      );
       expect(radio.setDecode).not.toHaveBeenCalled();
       radio.decodeState = { mode: "navtex", state: "locked", markHz: 1700, reverse: false };
       rerender(<ListenPage />);
-      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to North America net, RTTY on 7.077 MHz, dial 7.0749 USB" })));
+      act(() =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Listen to North America net, RTTY on 7.077 MHz, dial 7.0749 USB" }),
+        ),
+      );
       expect(radio.setDecode).toHaveBeenLastCalledWith({ mode: "rtty" });
     });
 
@@ -4408,7 +4791,8 @@ describe("ListenPage", () => {
         [
           () => presetSelect.current!({ freqKhz: 9_580, mode: "am" }),
           // Each step renders on its own, so the page sees the dial off the slot.
-          () => (presetSelect.current! as (p: { freqKhz: number; mode: string }) => void)({ freqKhz: 7_107, mode: "usb" }),
+          () =>
+            (presetSelect.current! as (p: { freqKhz: number; mode: string }) => void)({ freqKhz: 7_107, mode: "usb" }),
         ],
       ],
     ] as const)("ends the GhostNet pick on %s", (_how, steps) => {
@@ -4461,32 +4845,41 @@ describe("ListenPage", () => {
     });
 
     // Value: protects=a beacon Listen still waiting on the clock does nothing once a GhostNet Listen follows before the receiver list has loaded, so the beacon can't drag the dial back (owner D10), whether the strip was opened before or after the beacon Listen; fails_when=listenAt bumps neither the action count nor the beacon ticket without a list (the "before" row: opening the strip after the beacon Listen is itself a listener action that drops it); why_new=outside-voice finding O3/C1, "before" row from the ship coverage audit; seam=MapPanel/picker/radio mocked, real server clock with a fetch answering after a delay; no_claim=real network timing
-    it.each([["after", false], ["before", true]] as const)("drops a waiting beacon Listen once GhostNet Listen follows with no list (strip opened %s the beacon Listen)", async (_when, openFirst) => {
-      resetServerClock();
-      receiverList.data = undefined;
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(
-          () =>
-            new Promise<Response>((resolve) =>
-              setTimeout(() => resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } })), 500),
-            ),
-        ),
-      );
-      render(<ListenPage />);
-      if (openFirst) openGhostNet();
-      openDrawerStrip("beacons");
-      act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to \S+ on 14\.100 MHz$/ })));
-      expect(screen.getByText("Checking the time with the server…")).toBeTruthy();
-      if (!openFirst) openGhostNet();
-      act(() => fireEvent.click(screen.getByRole("button", { name: NA_JS8 })));
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2_000);
-      });
-      expect(screen.getByLabelText("map beacons").textContent).toBe("on, selected none");
-      expect(radio.tune).not.toHaveBeenCalled();
-      expect(radio.retune).not.toHaveBeenCalledWith(expect.objectContaining({ mode: "cw" }));
-    });
+    it.each([
+      ["after", false],
+      ["before", true],
+    ] as const)(
+      "drops a waiting beacon Listen once GhostNet Listen follows with no list (strip opened %s the beacon Listen)",
+      async (_when, openFirst) => {
+        resetServerClock();
+        receiverList.data = undefined;
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(
+            () =>
+              new Promise<Response>((resolve) =>
+                setTimeout(
+                  () => resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } })),
+                  500,
+                ),
+              ),
+          ),
+        );
+        render(<ListenPage />);
+        if (openFirst) openGhostNet();
+        openDrawerStrip("beacons");
+        act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to \S+ on 14\.100 MHz$/ })));
+        expect(screen.getByText("Checking the time with the server…")).toBeTruthy();
+        if (!openFirst) openGhostNet();
+        act(() => fireEvent.click(screen.getByRole("button", { name: NA_JS8 })));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2_000);
+        });
+        expect(screen.getByLabelText("map beacons").textContent).toBe("on, selected none");
+        expect(radio.tune).not.toHaveBeenCalled();
+        expect(radio.retune).not.toHaveBeenCalledWith(expect.objectContaining({ mode: "cw" }));
+      },
+    );
 
     // Listen on the North America net's JS8 slot, then the receiver plays it.
     const listenToNaNet = () => {
@@ -4540,7 +4933,13 @@ describe("ListenPage", () => {
       radio.status =
         state === "stopped"
           ? { state: "idle" }
-          : { state: state === "playing" ? "listening" : "connecting", host: nyc.host, port: nyc.port, freqKhz: 7107, mode: "usb" };
+          : {
+              state: state === "playing" ? "listening" : "connecting",
+              host: nyc.host,
+              port: nyc.port,
+              freqKhz: 7107,
+              mode: "usb",
+            };
       radio.heardAudio = state === "playing";
       view.rerender(<ListenPage />);
       const tunes = radio.tune.mock.calls.length;
@@ -4626,7 +5025,10 @@ describe("ListenPage", () => {
         vi.fn(
           () =>
             new Promise<Response>((resolve) =>
-              setTimeout(() => resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } })), 500),
+              setTimeout(
+                () => resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } })),
+                500,
+              ),
             ),
         ),
       );
@@ -4642,7 +5044,9 @@ describe("ListenPage", () => {
       act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to \S+ on 14\.100 MHz$/ })));
       expect(screen.getByText("Checking the time with the server…")).toBeTruthy();
       act(() => fireEvent.click(screen.getByRole("button", { name: NA_JS8 })));
-      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: "nyc.example", freqKhz: 7107, mode: "usb" }));
+      expect(radio.tune).toHaveBeenLastCalledWith(
+        expect.objectContaining({ host: "nyc.example", freqKhz: 7107, mode: "usb" }),
+      );
       const tunes = radio.tune.mock.calls.length;
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2_000);
@@ -4725,7 +5129,10 @@ describe("ListenPage", () => {
         vi.fn(
           () =>
             new Promise<Response>((resolve) =>
-              setTimeout(() => resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } })), 500),
+              setTimeout(
+                () => resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } })),
+                500,
+              ),
             ),
         ),
       );
@@ -4762,7 +5169,10 @@ describe("ListenPage", () => {
         vi.fn(
           () =>
             new Promise<Response>((resolve) =>
-              setTimeout(() => resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } })), 500),
+              setTimeout(
+                () => resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } })),
+                500,
+              ),
             ),
         ),
       );
@@ -4788,7 +5198,10 @@ describe("ListenPage", () => {
         vi.fn(
           () =>
             new Promise<Response>((resolve) =>
-              setTimeout(() => resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } })), 500),
+              setTimeout(
+                () => resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } })),
+                500,
+              ),
             ),
         ),
       );
@@ -4814,7 +5227,10 @@ describe("ListenPage", () => {
       const start = performance.now();
       vi.stubGlobal(
         "fetch",
-        vi.fn(async () => new Response(null, { status: 204, headers: { "x-server-ms": String(NOW + performance.now() - start) } })),
+        vi.fn(
+          async () =>
+            new Response(null, { status: 204, headers: { "x-server-ms": String(NOW + performance.now() - start) } }),
+        ),
       );
       render(<ListenPage />);
       openStrip();
@@ -4835,7 +5251,10 @@ describe("ListenPage", () => {
     // Value: protects=a waiting beacon Listen counts only what the listener does: Pick best moving on to its next receiver by itself doesn't drop it, and closing the drawer does; fails_when=every receiver tune counts (tuneReceiver bumps), or closing the drawer doesn't; why_new=round 4 adversarial review (owner: fix it); seam=MapPanel/picker/radio mocked, real server clock with a fetch that never answers; no_claim=none beyond protects
     it("lets a run's own next receiver pass, but not closing the drawer", async () => {
       resetServerClock();
-      vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => new Promise<Response>(() => {})),
+      );
       const page = render(<ListenPage />);
       openStrip();
       act(() => fireEvent.click(screen.getByRole("button", { name: "Listen" })));
@@ -4864,7 +5283,10 @@ describe("ListenPage", () => {
     it("tunes only the latest beacon Listen clicked while checking the time", async () => {
       resetServerClock();
       vi.setSystemTime(NOW + 8_000);
-      vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => new Promise<Response>(() => {})),
+      );
       render(<ListenPage />);
       openStrip();
       act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to VE8AT on 14.100 MHz" })));
@@ -4901,9 +5323,9 @@ describe("ListenPage", () => {
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 14_100, mode: "cw" }));
       rbnQuiet.current = { day: "2026-11-16", quiet: new Set(["4U1UN"]) };
       page.rerender(<ListenPage />);
-      expect(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" }).closest("tr")!.textContent).toContain(
-        "Not spotted by RBN on 16 Nov.",
-      );
+      expect(
+        screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" }).closest("tr")!.textContent,
+      ).toContain("Not spotted by RBN on 16 Nov.");
     });
 
     it("marks a beacon listed off the air, and still listens to it", () => {
@@ -4977,9 +5399,11 @@ describe("ListenPage", () => {
     it("keeps the header to the receiver and change, with both strips in the drawer", () => {
       render(<ListenPage />);
       const strip = document.querySelector<HTMLElement>(".tuned-to")!;
-      expect(within(strip).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
-        "Change receiver",
-      ]);
+      expect(
+        within(strip)
+          .getAllByRole("button")
+          .map((b) => b.getAttribute("aria-label") ?? b.textContent),
+      ).toEqual(["Change receiver"]);
       const drawer = document.getElementById("receiver-drawer")!;
       const beacons = drawer.querySelector<HTMLDetailsElement>("details.beacons")!;
       const ghostNet = drawer.querySelector<HTMLDetailsElement>("details.ghostnet")!;

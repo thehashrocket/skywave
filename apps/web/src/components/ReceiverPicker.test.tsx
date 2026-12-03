@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Receiver } from "@/lib/kiwi-list";
 import { sunPosition } from "@/lib/solar";
 import { TRPCProvider } from "@/lib/trpc";
+import { useMapList } from "@/lib/use-receiver-list";
 import type { AppRouter } from "@/server/root";
 import type { MapList } from "./MapPanel";
 import { ReceiverPicker, ReceiverTable } from "./ReceiverPicker";
@@ -303,6 +304,11 @@ describe("ReceiverTable list age", () => {
   });
 });
 
+/** The World map's view of the same list, beside the picker as on the page (D12: the map left the picker). */
+function MapProbe({ render }: { render: (list: MapList) => React.ReactNode }) {
+  return <>{render(useMapList())}</>;
+}
+
 // Stands in for the network: answers receivers.list with whatever `load` settles to.
 function renderPicker(
   load: Promise<unknown> | (() => Promise<unknown>),
@@ -337,10 +343,10 @@ function renderPicker(
           onPickBest={onPickBest}
           picking={onStopPicking !== null}
           onStopPicking={onStopPicking ?? (() => {})}
-          map={map}
         >
           {children}
         </ReceiverPicker>
+        {map && <MapProbe render={map} />}
       </TRPCProvider>
     </QueryClientProvider>,
   );
@@ -401,8 +407,8 @@ describe("ReceiverPicker", () => {
     expect(screen.getByRole("status").textContent).toBe("Loading the public receiver list…");
   });
 
-  // Value: protects=the map is told the list failed only after a load fails (not while loading), can retry it, and gets the list's age; fails_when=failed keys on !receivers alone or retry/ageMs are miswired; why_new=page and MapPanel tests mock the picker/list, so this derivation was unexercised; seam=none; no_claim=MapPanel's rendering of these (its own tests)
-  it("hands the map slot the list, its failure state, a retry and its age", async () => {
+  // Value: protects=the map is told the list failed only after a load fails (not while loading), can retry it, and gets the list's age; fails_when=failed keys on !receivers alone or retry/ageMs are miswired; why_new=page and MapPanel tests mock the picker/list, so this derivation was unexercised; moved from the picker's map slot to useMapList with the map (D12); seam=none; no_claim=MapPanel's rendering of these (its own tests)
+  it("gives the map the list, its failure state, a retry and its age", async () => {
     let calls = 0;
     const seen: MapList[] = [];
     let resolveFirst!: (e: unknown) => void;

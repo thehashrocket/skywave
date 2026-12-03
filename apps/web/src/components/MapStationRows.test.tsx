@@ -10,6 +10,7 @@ const row = (i: number, khz = 6_000 + i * 5): StationRow => ({
   key: `s|${i}`,
   khz,
   station: `Station ${i}`,
+  listed: `Station ${i}`,
   lang: "E",
   language: "English",
   minutesLeft: null,
