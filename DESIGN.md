@@ -241,7 +241,7 @@ Depth comes from three enamel tones, not shadows:
 - `--enamel`: the page, plus surfaces that float over the map (card, tooltip, MapLibre controls), which sit on the deep map.
 - `--enamel-raised`: panels on the page (`.controls`, `.receivers-table-wrap`, the sticky tuning bar), and the presets dialog.
 
-Stacking on the map: `.map-tooltip` and `.map-card` sit at `z-index: 3`, "above MapLibre's controls (z-index 2)". The sticky table header is at `z-index: 1`. The sticky tuning bar is at `z-index: 10`, above both. `.map-overlay` is a translucent enamel-deep scrim (0.82) with no blur. No `backdrop-filter` is used anywhere.
+Stacking on the map: `.map-tooltip` and `.map-card` sit at `z-index: 3`, "above MapLibre's controls (z-index 2)". The sticky table header is at `z-index: 1`. The sticky tuning bar is at `z-index: 10`, above both. The bottom stack (update bar and cookie bar, #225) is at `z-index: 50`, above the map, its drawers and the tuning bar. `.map-overlay` is a translucent enamel-deep scrim (0.82) with no blur. No `backdrop-filter` is used anywhere.
 
 The only real glass effect is the dial (`.dial-glass`):
 
