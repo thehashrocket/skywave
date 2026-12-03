@@ -40,12 +40,21 @@ export const SKIP_KM = 1_000;
 export const SLACK_KM: Record<Transmitter["confidence"], number> = { known: 0, approx: 300, country: 1_500 };
 
 /**
+ * How far a low-power utility station (aircraft and ship traffic, VOLMET,
+ * weather fax, coast guard: an EiBi row tuned in USB) is treated as heard,
+ * instead of MAX_SIGNAL_KM: about what an oceanic air-traffic station is
+ * built to cover (owner, 2026-12-03).
+ */
+export const UTILITY_MAX_KM = 4_000;
+
+/**
  * How the path tests apply. `skipZone: false` drops the inner edge of the
  * distance range (SKIP_KM from DAY_FROM_KHZ up): for scheduled broadcasts,
  * whose high power is often heard inside the skip zone (owner, 2026-12-03);
- * signal stations and beacons keep it.
+ * signal stations and beacons keep it. `maxKm` replaces the outer edge
+ * (MAX_SIGNAL_KM), for a utility station's shorter reach (UTILITY_MAX_KM).
  */
-export type PathRules = { skipZone?: boolean };
+export type PathRules = { skipZone?: boolean; maxKm?: number };
 
 /** How one receiver sits for a station. Distance is null without a position. */
 export type SignalFit = {
@@ -64,7 +73,7 @@ export function signalFit(r: Receiver, tx: Transmitter, khz: number, sun: SunPos
   const km = distanceKm(tx, at);
   const slack = SLACK_KM[tx.confidence];
   const skip = khz >= DAY_FROM_KHZ && rules.skipZone !== false ? SKIP_KM : 0;
-  const kmOutside = kmOutsideRange(km, Math.max(0, skip - slack), MAX_SIGNAL_KM + slack);
+  const kmOutside = kmOutsideRange(km, Math.max(0, skip - slack), (rules.maxKm ?? MAX_SIGNAL_KM) + slack);
   const mid = midpoint(tx, at);
   const sunlit = sunElevation(mid.lat, mid.lon, sun) >= NIGHT_ELEVATION;
   let lightOk = true;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BETTER_SNR_DB, JUMP_KHZ, offerText, stationOnDial, suggestBetter, type PathContext } from "./better-receiver";
 import type { Receiver } from "./kiwi-list";
+import { UTILITY_MAX_KM } from "./signal-rank";
 import type { Transmitter } from "./signal-stations";
 
 function rx(host: string, over: Partial<Receiver> = {}): Receiver {
@@ -134,6 +135,21 @@ describe("suggestBetter with a signal station's transmitter", () => {
     expect(playingAt("sydney", 15_000, [sydney, near], broadcast)?.target.host).toBe("moscow");
   });
 
+  // Value: protects=a utility station's shorter reach (rules maxKm) flags a receiver past it as too far, in words that say so, and offers a nearer one, where the broadcaster rules call the same receiver well placed; fails_when=suggestBetter or signalFit drops maxKm, or faultOf still measures "far" from MAX_SIGNAL_KM and calls a 6,572 km receiver inside the skip zone; why_new=owner chose a 4,000 km reach for USB utility stations (New York Radio heard as static on FREITAL, 2026-12-03); seam=none; no_claim=whether 4,000 km is the true reach of any one station
+  it("calls a receiver past a utility station's reach too far, where a broadcaster's reaches it", () => {
+    const barnegat: Transmitter = { lat: 39.75, lon: -74.3917, label: "USA-bg", confidence: "known" };
+    // About 19:30 UTC on 3 December: the Freital path's midpoint over the Atlantic is dark.
+    const sun = { declination: -22, subsolarLon: -112 };
+    const freital = rx("freital", { snr: 30, lat: 51.0, lon: 13.65 });
+    const montreal = rx("montreal", { snr: 10, lat: 45.5, lon: -73.6 });
+    const nyRadio: PathContext = { station: "New York Radio", tx: barnegat, sun, rules: { skipZone: false, maxKm: UTILITY_MAX_KM } };
+    const s = playingAt("freital", 6_640, [freital, montreal], nyRadio);
+    expect(s?.target.host).toBe("montreal");
+    expect(s?.reason === "path" && s.fault.kind).toBe("far");
+    expect(offerText(s!, 6_640)).toBe("FREITAL is 6,572 km from New York Radio's transmitter, too far to hear it well.");
+    expect(playingAt("freital", 6_640, [freital, montreal], { ...nyRadio, rules: { skipZone: false } })).toBeNull();
+  });
+
   // Value: protects=from 10 MHz up a receiver in range on a dark path is offered one with a sunlit path, and the text says the frequency needs daylight; fails_when=faultOf reads "needs" from the wrong band edge (says darkness above 10 MHz) or the text swaps daylight and darkness; why_new=only the below-8 MHz light fault was tested (ship coverage audit); seam=none; no_claim=whether the light test predicts reception (#61 replay)
   it("offers a sunlit path from 10 MHz up when the one playing is in darkness", () => {
     const s = playingAt("london", 15_000, [london, novosibirsk]);
@@ -162,12 +178,13 @@ describe("stationOnDial", () => {
   const sites = { "D-n": { lat: 52.6, lon: 13.4 }, "UAE-d": { lat: 24.4, lon: 54.5, group: true as const } };
   const tx = { lat: 40.68, lon: -105.04, label: "Fort Collins", confidence: "known" as const };
   const catalog = (slug: string) => (slug === "wwv" ? { slug, name: "WWV", tx } : slug === "notx" ? { slug, name: "No TX" } : undefined);
-  const eibi = (station: string, site?: string) => ({ station, source: "eibi", ...(site && { site }) });
+  // 9,500 kHz is in a broadcast band, so Find a station tunes it in AM: a broadcaster.
+  const eibi = (station: string, site?: string, khz = 9_500) => ({ station, source: "eibi", khz, lang: "E", ...(site && { site }) });
 
   // Value: protects=a lone EiBi broadcaster is judged from its placed site (a group as approx), even if its slug's catalog entry has no tx; a catalog station from its own; fails_when=the site key or group flag is ignored, the catalog's transmitter loses to the row's, or an EiBi row with a tx-less slug gets no site; why_new=owner opened EiBi sites to the page for path offers; seam=none; no_claim=whether EiBi's site is the one transmitting
   it("finds the transmitter of the one station on the dial", () => {
     // EiBi row matched to a catalog station without a transmitter: its placed site still counts.
-    expect(stationOnDial([{ station: "No TX", slug: "notx", source: "eibi", site: "D-n" }], sites, catalog)?.slug).toBe("eibi:No TX@D-n");
+    expect(stationOnDial([{ station: "No TX", slug: "notx", source: "eibi", site: "D-n", khz: 9_500, lang: "E" }], sites, catalog)?.slug).toBe("eibi:No TX@D-n");
     expect(stationOnDial([eibi("DW", "D-n")], sites, catalog)).toEqual({
       slug: "eibi:DW@D-n",
       name: "DW",
@@ -175,7 +192,7 @@ describe("stationOnDial", () => {
       rules: { skipZone: false },
     });
     expect(stationOnDial([eibi("AWR", "UAE-d"), eibi("AWR", "UAE-d")], sites, catalog)?.tx.confidence).toBe("approx");
-    expect(stationOnDial([{ station: "WWV", slug: "wwv", source: "catalog" }], sites, catalog)?.tx).toBe(tx);
+    expect(stationOnDial([{ station: "WWV", slug: "wwv", source: "catalog", khz: 10_000, lang: "" }], sites, catalog)?.tx).toBe(tx);
   });
 
   // Value: protects=no path context when it's unclear which transmitter is heard: two stations on the frequency, one station's rows on different sites, an unplaced or missing site, or a catalog station without a transmitter; fails_when=the first row wins on a shared frequency, or an unknown key is looked up anyway; why_new=path offers for EiBi; seam=none; no_claim=none beyond protects
@@ -186,6 +203,21 @@ describe("stationOnDial", () => {
     expect(stationOnDial([eibi("DW", "D-x")], sites, catalog)).toBeNull();
     expect(stationOnDial([eibi("DW")], sites, catalog)).toBeNull();
     expect(stationOnDial([eibi("DW", "D-n")], undefined, catalog)).toBeNull();
-    expect(stationOnDial([{ station: "No TX", slug: "notx", source: "priyom" }], sites, catalog)).toBeNull();
+    expect(stationOnDial([{ station: "No TX", slug: "notx", source: "priyom", khz: 9_500, lang: "" }], sites, catalog)).toBeNull();
+  });
+
+  // Value: protects=on a shared frequency the station picked in Find a station is judged from its own site, and a pick not on the air there changes nothing; fails_when=the picked name is ignored (shared frequency stays null) or a stale pick hides the frequency's one station; why_new=owner chose (2026-12-03) that a Find a station pick wins on a shared frequency (New York Radio and San Francisco Radio on 6640 kHz); seam=none; no_claim=whether the picked station is the one audible
+  it("judges the station picked in Find a station on a shared frequency", () => {
+    const shared = [eibi("DW", "D-n"), eibi("AWR", "UAE-d")];
+    expect(stationOnDial(shared, sites, catalog)).toBeNull();
+    expect(stationOnDial(shared, sites, catalog, "AWR")?.slug).toBe("eibi:AWR@UAE-d");
+    expect(stationOnDial([eibi("DW", "D-n")], sites, catalog, "VOA")?.slug).toBe("eibi:DW@D-n");
+  });
+
+  // Value: protects=an EiBi row Find a station tunes in USB (aircraft and ship bands), or one whose row gives USB, gets the utility reach; a broadcast-band row keeps the broadcaster's; fails_when=the mode test is skipped, reads the wrong frequency, or ignores a row's own mode; why_new=owner chose (2026-12-03) USB-tuned rows as utility stations with a 4,000 km reach; seam=clickMode (station-search) real; no_claim=that every USB row is low power
+  it("gives a USB-tuned row a utility station's reach", () => {
+    expect(stationOnDial([eibi("New York Radio", "D-n", 6_640)], sites, catalog)?.rules).toEqual({ skipZone: false, maxKm: UTILITY_MAX_KM });
+    expect(stationOnDial([{ ...eibi("Odd", "D-n"), mode: "usb" as const }], sites, catalog)?.rules).toEqual({ skipZone: false, maxKm: UTILITY_MAX_KM });
+    expect(stationOnDial([eibi("DW", "D-n")], sites, catalog)?.rules).toEqual({ skipZone: false });
   });
 });

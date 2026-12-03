@@ -800,6 +800,19 @@ export default function ListenPage() {
     listenedKhz?: number;
   } | null>(null);
   if (signalPick && !signalPick.khzs.some((k) => onKhz(freqKhz, k))) setSignalPick(null);
+  // The station picked in Find a station, while the dial stays on its frequency:
+  // on a shared frequency the better-receiver offer and Pick best judge that one
+  // (stationOnDial). Kept in a ref too, since Pick best starts in the same click.
+  const [searchPick, setSearchPick] = useState<{ station: string; khz: number } | null>(null);
+  const searchPickRef = useRef<{ station: string; khz: number } | null>(null);
+  if (searchPick && !onKhz(freqKhz, searchPick.khz)) {
+    searchPickRef.current = null;
+    setSearchPick(null);
+  }
+  const noteSearchPick = useCallback((station: string, khz: number) => {
+    searchPickRef.current = { station, khz };
+    setSearchPick(searchPickRef.current);
+  }, []);
   // The station-page offer stays until sound plays (owner, #129 ship review): a run that fails before any audio leaves it for another try.
   if (linkPick && (playingAudio || !onKhz(freqKhz, linkPick.khz))) setLinkPick(null);
   // A shared link naming a station brings the page to the panel once, after the first render.
@@ -864,8 +877,9 @@ export default function ListenPage() {
    * tunes read the dial from here.
    */
   const pickBestAt = useCallback(
-    (khz: number, m: Mode, from: "search" | "browse" | "station") => {
+    (khz: number, m: Mode, from: "search" | "browse" | "station", station?: string) => {
       const k = clampKhz(khz);
+      if (station !== undefined) noteSearchPick(station, k);
       latest.current = { freqKhz: k, mode: m };
       setFreqKhz(k);
       setMode(m);
@@ -873,7 +887,7 @@ export default function ListenPage() {
       // the frequency instead, so the dial settles on what really plays, as beacon Listen does.
       if (!startPickBest(from)) sendRetune({ freqKhz: k, mode: m });
     },
-    [startPickBest, sendRetune],
+    [startPickBest, sendRetune, noteSearchPick],
   );
   // Beacon mode as last set; the strip can report it open again while open, which isn't a change.
   const beaconOn = useRef(false);
@@ -1594,7 +1608,8 @@ export default function ListenPage() {
   // offer: the signal station a Listen (or a link) picked, else the one station
   // on the air on the dial's frequency, a catalog station's transmitter or an
   // EiBi broadcaster's placed site (stationOnDial). Several sharing it leave the
-  // offer to listed SNR.
+  // offer to listed SNR, unless one of them is the station picked in Find a
+  // station (searchPick), which is then judged alone.
   // Pick best for the dial ranks by the same transmitter (startPickBest).
   const scheduleSites = scheduleQuery.data?.sites;
   const transmitterAt = useCallback(
@@ -1607,9 +1622,10 @@ export default function ListenPage() {
         const st = findStation(signalPick.slug);
         if (st?.tx) return { slug: st.slug, name: st.name, tx: st.tx };
       }
-      return stationOnDial(rows, scheduleSites, findStation);
+      const picked = searchPickRef.current;
+      return stationOnDial(rows, scheduleSites, findStation, picked && onKhz(khz, picked.khz) ? picked.station : undefined);
     },
-    [signalPick, schedule, scheduleSites],
+    [signalPick, searchPick, schedule, scheduleSites],
   );
   transmitterAtRef.current = transmitterAt;
   // Re-read each corrected minute (`clock`), as the station on the air changes.
@@ -2300,8 +2316,9 @@ export default function ListenPage() {
         strong={scan?.state === "done" && scannedKey === playingKey ? scan.signals : null}
         idle={!busy}
         reaches={status.state === "listening" && playingListed ? (khz) => covers(playingListed, khz) : undefined}
-        onTune={(khz, m) => {
+        onTune={(khz, m, station) => {
           const k = clampKhz(khz);
+          noteSearchPick(station, k);
           // A broadcast picked to hear: offer a much stronger receiver for it, however near the dial was.
           notePick(k);
           changeFreq(k, m);

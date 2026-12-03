@@ -81,10 +81,22 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * infers it from the time, frequency, schedule and site table (TODOS.md,
  * "count pick version 14 in #61"), and a page that hadn't loaded them ranked
  * by SNR without saying so.
- * The server still accepts 2 to 13 from tabs opened before those deploys.
+ * 15 (owner, 2026-12-03, after New York Radio on 6640 kHz gave FREITAL
+ * static and no offer) changes which transmitter and reach a path ranking
+ * uses, for the `better` offer and the same Pick best sources as 14: on a
+ * frequency several stations share, the station picked in Find a station
+ * (by a result's click or its Pick best) is judged alone while the dial
+ * stays on its frequency, where 14 used SNR; and an EiBi row Find a station
+ * tunes in USB (aircraft and ship traffic, VOLMET, fax, coast guard: about a
+ * ninth of b26's rows) is a utility station heard to 4,000 km
+ * (UTILITY_MAX_KM) instead of 8,000. Group 6 to 15 as 14 says, splitting at
+ * 14 and at 15 anything that reads `ranked`'s order; which station a v15 run
+ * was judged by isn't stored either, and a shared-frequency pick can't be
+ * inferred from the schedule alone (the station picked isn't saved).
+ * The server still accepts 2 to 14 from tabs opened before those deploys.
  * Raise it whenever what the page records, or when it records it, changes.
  */
-export const PICK_CONTEXT_VERSION = 14;
+export const PICK_CONTEXT_VERSION = 15;
 
 /** How many of the ranked list's receivers a report keeps, best first. */
 export const MAX_CANDIDATES = 10;

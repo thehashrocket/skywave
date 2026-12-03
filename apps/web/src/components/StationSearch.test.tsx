@@ -99,7 +99,7 @@ describe("StationSearch", () => {
     expect(row.querySelector(".preset-freq")!.textContent).toBe("17,532");
     expect(row.textContent).toContain("RTTY · dial 17,529.875 USB");
     fireEvent.click(row);
-    expect(props.onTune).toHaveBeenCalledWith(17_529.875, "usb");
+    expect(props.onTune).toHaveBeenCalledWith(17_529.875, "usb", "F06");
   });
 
   // Value: protects=every state before results says what's happening: loading (field off) until both the schedule and the page's clock are in, a failed load with Try again (outside the live region) that keeps typed text, and the empty field's hint; fails_when=a failed load says "Loading" forever, retry is missing, the empty section is blank, or the field opens before the clock is set (results worked out for 1970); why_new=design review 3A, 5A and the eng re-check error state; clock-null case added by the /ship coverage audit; seam=none; no_claim=react-query's retry timing
@@ -162,10 +162,10 @@ describe("StationSearch", () => {
     type("volmet");
     expect(rowNames()).toEqual(["8,957 kHz USB, Shannon Volmet, English, on now"]);
     fireEvent.click(screen.getByRole("button", { name: /^8,957 kHz/ }));
-    expect(props.onTune).toHaveBeenCalledWith(8957, "usb");
+    expect(props.onTune).toHaveBeenCalledWith(8957, "usb", "Shannon Volmet");
     type("bbc");
     fireEvent.click(screen.getByRole("button", { name: /^12,095 kHz/ }));
-    expect(props.onTune).toHaveBeenLastCalledWith(12095, "am");
+    expect(props.onTune).toHaveBeenLastCalledWith(12095, "am", "BBC");
   });
 
   // Value: protects=#129 each row links its station's page beside (not inside) the row's button, in a new tab with no opener or referrer (this page's URL can name a receiver), and a catalog station's row goes straight to its /signals page; fails_when=the link nests in the button (invalid, and clicking it would also tune), opens in the listening tab, leaks the URL, or points at a redirect; why_new=#129 links; seam=none; no_claim=layout
@@ -280,7 +280,7 @@ describe("StationSearch", () => {
     fireEvent.click(screen.getByRole("button", { name: /^6,195 kHz/ }));
     expect(screen.getByText("Nothing is playing.").getAttribute("role")).toBe("status");
     fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,195 kHz" }));
-    expect(props.onPickBest).toHaveBeenCalledWith(6195, "am", "search");
+    expect(props.onPickBest).toHaveBeenCalledWith(6195, "am", "search", "BBC");
     rerender({ idle: false });
     expect(screen.queryByText("Nothing is playing.")).toBeNull();
     rerender({ idle: false, reaches: (khz) => khz < 10_000 });
@@ -300,7 +300,7 @@ describe("StationSearch", () => {
     type("bbc");
     fireEvent.click(screen.getByRole("button", { name: /^12,095 kHz/ }));
     fireEvent.click(screen.getByRole("button", { name: "Pick best for 12,095 kHz" }));
-    expect(props.onPickBest).toHaveBeenCalledWith(12095, "am", "search");
+    expect(props.onPickBest).toHaveBeenCalledWith(12095, "am", "search", "BBC");
   });
 
   // Value: protects=the "starts at" note is worded from the clock each minute, and says the broadcast should be on once its start has passed; fails_when=the note keeps the wait from the click ("in 6 h" an hour later) or promises a start that has gone by; why_new=/ship adversarial review (native N2); seam=none; no_claim=none beyond protects
@@ -513,11 +513,11 @@ describe("StationSearch", () => {
     const { props, type } = show({ idle: true });
     fireEvent.click(screen.getByRole("button", { name: /^9,410 kHz/ }));
     fireEvent.click(screen.getByRole("button", { name: "Pick best for 9,410 kHz" }));
-    expect(props.onPickBest).toHaveBeenLastCalledWith(9410, "am", "browse");
+    expect(props.onPickBest).toHaveBeenLastCalledWith(9410, "am", "browse", "BBC");
     type("bbc");
     fireEvent.click(screen.getByRole("button", { name: /^9,410 kHz/ }));
     fireEvent.click(screen.getByRole("button", { name: "Pick best for 9,410 kHz" }));
-    expect(props.onPickBest).toHaveBeenLastCalledWith(9410, "am", "search");
+    expect(props.onPickBest).toHaveBeenLastCalledWith(9410, "am", "search", "BBC");
   });
 
   // Value: protects=typing in the Languages filter lists names that start with the text first, then a later word that does, then other matches, each group in the usual order, so "hin" then Tab lands on Hindi, not Chinese; fails_when=matches stay in common-first order or the groups lose their order; why_new=TODOS P2 from the #109/#110 /ship browser check (scripted "hin" landed on Chinese); seam=none; no_claim=screen reader announcement of the reordered list

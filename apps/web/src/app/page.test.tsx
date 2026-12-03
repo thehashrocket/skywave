@@ -3182,6 +3182,41 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
+    // Value: protects=a utility station picked in Find a station on a frequency it shares with another placed station drives a path offer from its own transmitter, with the shorter utility reach, where the same frequency tuned by hand gets none; fails_when=StationSearch stops passing the station, the page drops searchPick before Pick best or the offer reads it, or the utility reach is lost; why_new=owner chose (2026-12-03) Find a station picks and a 4,000 km utility reach after New York Radio on 6640 kHz gave FREITAL static and no offer; seam=useRadio, useSchedule and the list hook mocked, system time set; no_claim=whether the station is on the air at that moment (it only speaks when there's traffic)
+    it("offers a nearer receiver for New York Radio picked in Find a station on a shared frequency", () => {
+      // About 19:30 UTC on 3 December: the path from Barnegat to Freital is dark, so only the reach can fault it.
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 6_500, mode: "usb" }));
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [
+          { khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" },
+          { khz: 6_640, start: 0, end: 1440, days: "", station: "San Francisco R. LDOC", lang: "E", target: "Oc", site: "USA-dx" },
+        ],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      // K1VL moved to Freital (about 6,600 km from Barnegat); Backup in Montreal (about 650 km). Same listed SNR.
+      receiverList.data = { receivers: [{ ...listed, snr: 20, lat: 51.0, lon: 13.65 }, { ...backup, snr: 20, lat: 45.5, lon: -73.6 }] };
+      savePin({ host: listed.host, port: listed.port, fromList: true, label: "K1VL" });
+      radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 6_500, mode: "usb" };
+      render(<ListenPage />);
+      // Tuned by hand: two stations share it, so nothing says which transmitter to judge by.
+      const readout = screen.getByLabelText("Frequency in kilohertz") as HTMLInputElement;
+      act(() => readout.focus());
+      fireEvent.change(readout, { target: { value: "6640" } });
+      fireEvent.submit(readout.form!);
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(document.querySelector(".switch-prompt")!.textContent).toBe("");
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "new york" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(document.querySelector(".switch-prompt")!.textContent).toContain("from New York Radio's transmitter, too far to hear it well.");
+      expect(screen.getByRole("button", { name: "Switch to Backup" })).toBeTruthy();
+      resetServerClock();
+    });
+
     // Value: protects=a WWV picked by link on 10 MHz, which four other stations share, still drives a path offer from its transmitter; fails_when=transmitterAt drops the signal-pick branch, so a shared channel gives no station; why_new=ship review: the branch had no test; seam=useRadio, useSchedule and the list hook mocked, system time set; no_claim=the path tests' accuracy (#61)
     it("offers a receiver better placed for a picked WWV on a shared channel", () => {
       // 18:00 UTC at the equinox: the sun is over the central US, so WWV to Dallas is sunlit.

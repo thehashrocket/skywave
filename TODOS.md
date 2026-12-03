@@ -677,6 +677,20 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Priority:** P3
 **Depends on:** None
 
+### After the utility-reach deploy: count pick version 15 in #61 (#61)
+
+**What:** Once the Find a station pick and utility reach deploy, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 15 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 15 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 15, splitting at 14 and at 15 anything that reads the ranked order: from 15 a path ranking on a shared frequency can follow the station picked in Find a station, and an EiBi row Find a station tunes in USB (`clickMode`) is judged with a 4,000 km reach (`UTILITY_MAX_KM`) instead of 8,000. The `apps/web/prisma/schema.prisma` comments already say "2 to 15".
+
+Which station a version 15 run was judged by isn't stored, and unlike 14 a shared-frequency pick can't be inferred from the schedule: the replay can still infer the reach (USB-tuned row or not) for a frequency with one placed station, but should treat a v15 run on a shared frequency whose candidates follow neither station's path order as unknown.
+
+**Why:** Every Pick best answer from a current tab carries version 15 after the deploy; a filter that stops at 14 drops them all, and without the cutoff they're labelled by the wrong rules.
+
+**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph, `stationOnDial` in `apps/web/src/lib/better-receiver.ts`. The SQL file is local analysis data, outside this worktree.
+
+**Effort:** XS
+**Priority:** P1
+**Depends on:** The utility-reach deploy
+
 ### Update bar: live check on the next listener release (#225 follow-up)
 
 **What:** Before merging the first listener release after #225, open the live site in a tab (on the build that has the update bar) with nothing playing. Merge, wait for the deploy, then go back to that tab. Within a few seconds of the tab becoming visible, or 10 minutes at most, the bar should appear and read "skywave has new features. Reload to get them." If it never appears, check Vercel Skew Protection (it pins an old tab's requests to its own deployment) and whether `x-skywave-build` reaches the browser on a HEAD to `/api/trpc/clock`. Also note `x-skywave-build` before and after the next radio- or docs-only merge: it should not change, and no bar should show (the build id hashes the web app's source, `webBuildId` in `apps/web/next.config.ts`).

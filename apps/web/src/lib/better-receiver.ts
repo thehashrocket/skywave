@@ -1,5 +1,7 @@
 import { covers, findReceiver, isFull, rankReceivers, receiverKey, type Receiver } from "./kiwi-list";
-import { MAX_SIGNAL_KM, NIGHT_BELOW_KHZ, rankForSignal, signalFit, type PathRules, type SignalFit } from "./signal-rank";
+import type { Mode } from "./radio-types";
+import { MAX_SIGNAL_KM, NIGHT_BELOW_KHZ, rankForSignal, signalFit, UTILITY_MAX_KM, type PathRules, type SignalFit } from "./signal-rank";
+import { clickMode } from "./station-search";
 import type { Transmitter } from "./signal-stations";
 import type { SunPosition } from "./solar";
 
@@ -16,7 +18,7 @@ export const BETTER_SNR_DB = 12;
 
 /** Why the playing receiver is badly placed for a transmitter (signal-rank's two path tests). */
 export type PathFault =
-  | { kind: "far"; km: number } // Past MAX_SIGNAL_KM (and the position's slack).
+  | { kind: "far"; km: number } // Past MAX_SIGNAL_KM, or a utility station's UTILITY_MAX_KM (and the position's slack).
   | { kind: "near"; km: number } // Inside the skip zone, from DAY_FROM_KHZ up (not for broadcasts: PathRules).
   | { kind: "light"; needs: "dark" | "day" }; // The path's midpoint has the wrong light for the frequency.
 
@@ -32,8 +34,10 @@ export type PathContext = { station: string; tx: Transmitter; sun: SunPosition; 
 
 const met = (f: SignalFit) => Number(f.inRange) + Number(f.lightOk);
 
-function faultOf(f: SignalFit, khz: number): PathFault {
-  if (!f.inRange) return f.distanceKm! >= MAX_SIGNAL_KM ? { kind: "far", km: f.distanceKm! } : { kind: "near", km: f.distanceKm! };
+function faultOf(f: SignalFit, khz: number, rules: PathRules = {}): PathFault {
+  // Out of range past the outer edge (a utility station's shorter one included) is too far; short of the inner one, the skip zone.
+  const far = f.distanceKm! >= (rules.maxKm ?? MAX_SIGNAL_KM);
+  if (!f.inRange) return far ? { kind: "far", km: f.distanceKm! } : { kind: "near", km: f.distanceKm! };
   // lightOk fails only below NIGHT_BELOW_KHZ (wants darkness) or from DAY_FROM_KHZ up (wants daylight).
   return { kind: "light", needs: khz < NIGHT_BELOW_KHZ ? "dark" : "day" };
 }
@@ -77,7 +81,7 @@ export function suggestBetter(a: {
     // can't judge it, so the listed-stronger rule below decides (owner, 2026-12-03).
     if (here.distanceKm !== null && there.distanceKm !== null) {
       if (met(there) <= met(here)) return null;
-      return { reason: "path", station: path.station, fault: faultOf(here, a.freqKhz), target: byPath, playing };
+      return { reason: "path", station: path.station, fault: faultOf(here, a.freqKhz, path.rules), target: byPath, playing };
     }
   }
   const target = pick(rankReceivers(a.receivers, a.freqKhz));
@@ -108,13 +112,24 @@ type Site = { lat: number; lon: number; group?: true };
  * group of transmitters (`group`) counts as an approximate position. A
  * broadcaster's high power is often heard inside the skip zone, so its
  * nearby receivers aren't marked down for it (owner, 2026-12-03); a catalog
- * station keeps the full rules.
+ * station keeps the full rules. An EiBi row Find a station tunes in USB
+ * (clickMode: aircraft and ship traffic, VOLMET, fax, coast guard) is a
+ * low-power utility station, heard to UTILITY_MAX_KM rather than
+ * MAX_SIGNAL_KM (owner, 2026-12-03).
+ *
+ * `picked` is the station the listener chose in Find a station for this
+ * frequency: on a shared one (New York Radio and San Francisco Radio on
+ * 6640 kHz) its rows are the ones judged, as a picked signal station wins
+ * over WWVH. Not on the air there, it changes nothing.
  */
 export function stationOnDial(
-  rows: readonly { station: string; slug?: string; source: string; site?: string }[],
+  all: readonly { station: string; slug?: string; source: string; site?: string; khz: number; lang: string; mode?: Mode }[],
   sites: Readonly<Record<string, Site>> | undefined,
   catalog: (slug: string) => { slug: string; name: string; tx?: Transmitter } | undefined,
+  picked?: string,
 ): OfferStation | null {
+  const mine = picked === undefined ? [] : all.filter((r) => r.station === picked);
+  const rows = mine.length ? mine : all;
   const only = rows[0];
   if (!only || new Set(rows.map((r) => r.slug ?? `eibi:${r.station}`)).size !== 1) return null;
   if (only.slug) {
@@ -126,11 +141,12 @@ export function stationOnDial(
   const key = only.site;
   const site = key !== undefined && keys.size === 1 && sites && Object.hasOwn(sites, key) ? sites[key] : undefined;
   if (!site) return null;
+  const utility = (only.mode ?? clickMode(only.khz, only.lang, only.station)) === "usb";
   return {
     slug: `eibi:${only.station}@${key}`,
     name: only.station,
     tx: { lat: site.lat, lon: site.lon, label: key!, confidence: site.group ? "approx" : "known" },
-    rules: { skipZone: false },
+    rules: utility ? { skipZone: false, maxKm: UTILITY_MAX_KM } : { skipZone: false },
   };
 }
 
