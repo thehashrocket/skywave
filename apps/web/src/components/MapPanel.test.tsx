@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Receiver } from "@/lib/kiwi-list";
 import { keepsArrowKeys, keepsLetterKeys } from "@/lib/tuning-keys";
-import { CODE_TIMEOUT_MS, MapPanel, withTimeout, type MapList } from "./MapPanel";
+import type { OnAirRow } from "@/lib/on-air";
+import { dialSummary, onAirSites, stationFeatures, type SiteTable } from "@/lib/station-map-model";
+import { CODE_TIMEOUT_MS, MapPanel, withTimeout, type MapList, type WorldMap } from "./MapPanel";
 import type { ReceiverMapProps } from "./ReceiverMap";
 
 // The adapter needs WebGL; stand in for it and keep what it was given.
@@ -77,20 +79,21 @@ function setup(over: Partial<Parameters<typeof MapPanel>[0]> = {}) {
 const lastProps = () => adapter.props.at(-1)!;
 
 describe("MapPanel", () => {
-  // Value: protects=before the radio starts, the panel holds its space and says when the map comes, without loading MapLibre; fails_when=the adapter mounts before admission or the shell is missing; why_new=O4, R7, design state table; seam=adapter mocked; no_claim=network requests (the adapter's import is the request)
+  // Value: protects=before the radio starts, the panel holds its space and says truthfully when the map comes (D41: in a few seconds while idle, once the radio plays during a tune), without loading MapLibre; fails_when=the adapter mounts before admission, the shell is missing, or a tune in progress still promises "a few seconds"; why_new=O4, R7, D41; seam=adapter mocked; no_claim=network requests (the adapter's import is the request)
   it("shows a reserved shell until admitted, then loads the adapter", async () => {
     const { rerender, props } = setup({ admitted: false });
-    expect(screen.getByText("Map loads in a few seconds")).toBeTruthy();
+    expect(screen.getByText("The map opens in a few seconds.")).toBeTruthy();
+    rerender(<MapPanel {...props} busy />);
+    expect(screen.getByText("The map opens once the radio is playing.")).toBeTruthy();
     expect(screen.queryByTestId("adapter")).toBeNull();
     rerender(<MapPanel {...props} admitted />);
     expect(await screen.findByTestId("adapter")).toBeTruthy();
-    expect(screen.queryByText("Map loads in a few seconds")).toBeNull();
+    expect(screen.queryByText(/The map opens/)).toBeNull();
   });
 
-  // Value: protects=the heading follows the dial and the legend says when the greyline and list are from, warning when the list is old; fails_when=the heading is static, times are local not UTC, or a 40-minute-old list reads like a fresh one; why_new=design decision 10, state table (list age); seam=none; no_claim=styling of the warning
-  it("labels the dial frequency, greyline time and list age", () => {
+  // Value: protects=the legend says when the greyline and list are from, warning when the list is old; fails_when=times are local not UTC, or a 40-minute-old list reads like a fresh one; why_new=design decision 10, state table (list age); seam=none; no_claim=styling of the warning; the heading with the dial frequency is the page's World map section now (DD2, page test)
+  it("labels the greyline time and list age", () => {
     const { rerender, props } = setup();
-    expect(screen.getByRole("heading", { name: "Receiver map · 9,535 kHz" })).toBeTruthy();
     expect(screen.getByText("Greyline 03:12 UTC", { exact: false })).toBeTruthy();
     expect(screen.getByText("List 4 min old").hasAttribute("data-old")).toBe(false);
     rerender(<MapPanel {...props} list={{ ...okList, ageMs: 40 * 60_000 }} />);
@@ -109,7 +112,7 @@ describe("MapPanel", () => {
 
   it("says when there's nothing to draw", async () => {
     setup({ list: { ...okList, receivers: [rx("x.example", { lat: undefined, lon: undefined })] } });
-    expect(screen.getByText("No receivers to show")).toBeTruthy();
+    expect(screen.getByText("No receivers with a location to show.")).toBeTruthy();
   });
 
   // Value: protects=a map that can't draw says why, offers Retry (a fresh map) and a way to the table, and no reload (its code is there); fails_when=failure is silent, Retry reuses the broken adapter, Browse isn't offered, or the adapter's own failure offers Reload page; why_new=design state table, E4; Reload case by ship coverage audit (feat/web-follow-ups); seam=adapter mocked, onFail called by hand; no_claim=what makes MapLibre fail (adapter tests)
@@ -278,8 +281,8 @@ describe("MapPanel", () => {
     const inMap = await screen.findByTestId("adapter");
     expect(keepsArrowKeys(inMap)).toBe(true);
     expect(keepsLetterKeys(inMap)).toBe(false);
-    // Outside the frame (the panel heading), the page keeps its arrows.
-    expect(keepsArrowKeys(screen.getByRole("heading", { name: /Receiver map/ }))).toBe(false);
+    // Outside the frame (the legend), the page keeps its arrows.
+    expect(keepsArrowKeys(document.querySelector(".map-legend")!)).toBe(false);
   });
 
   // Value: protects=#217 the legend explains the NAVTEX stations only while they're drawn: filled by letter on the tuned NAVTEX frequency, a ring for the last message's sender only when one is drawn (rings, plural, when several could be), and plain rings off the three frequencies, and the layer reaches the adapter; fails_when=the legend is missing, names a frequency that isn't tuned, promises a ring the map doesn't draw, says one sender while several are ringed, or MapPanel drops the prop; why_new=NAVTEX map layer (#217, review D1/D3); seam=adapter mocked, real station table; no_claim=the map's drawing (style and model tests)
@@ -307,5 +310,157 @@ describe("MapPanel", () => {
     expect(legend()).toContain("red ring: likely sender");
     rerender(<MapPanel {...props} navtex={{ khz: null, heard: "S", heardKhz: null }} />);
     expect(legend()).not.toContain("red ring");
+  });
+});
+
+const NOON = Date.parse("2026-12-03T12:30:00Z");
+const air = (khz: number, station: string, site: string): OnAirRow => ({
+  khz,
+  start: 0,
+  end: 1440,
+  days: "",
+  station,
+  lang: "E",
+  target: "",
+  source: "eibi",
+  site,
+});
+const TABLE: SiteTable = {
+  "D-n": { lat: 52.65, lon: 12.9, name: "Nauen", country: "Germany" },
+  "F-i": { lat: 45.5, lon: 3.3, name: "Issoudun", country: "France" },
+  "SNG-k": { lat: 1.4, lon: 103.7, name: "Kranji", country: "Singapore" },
+};
+const SCHED = [air(6_075, "Kranji Radio", "SNG-k"), air(9_535, "Deutsche Welle", "D-n")];
+
+function world(over: Partial<WorldMap> = {}, loaded: OnAirRow[] | null = SCHED, khz = 9_535): WorldMap {
+  const schedule = loaded ?? undefined;
+  const stationSites = onAirSites(schedule, TABLE, NOON);
+  return {
+    stationSites,
+    stationLayer: stationFeatures(stationSites),
+    dial: dialSummary(schedule, TABLE, khz, NOON),
+    location: { state: { status: "idle" }, on: false, toggle: vi.fn() },
+    you: null,
+    projection: "flat",
+    setProjection: vi.fn(),
+    stationsShown: true,
+    setStationsShown: vi.fn(),
+    inView: true,
+    ...over,
+  };
+}
+
+describe("MapPanel world map", () => {
+  // Value: protects=DD3/DD20/DD25 the toolbar's Flat/Globe group (named "Map view") and the legend's Stations box drive the remembered choices; fails_when=the group has no accessible name, a choice isn't passed on, or the box is missing; why_new=DD3, DD20, DD25; seam=world prop; no_claim=storage (layers hook tests)
+  it("switches Flat/Globe and Stations", () => {
+    const w = world();
+    setup({ world: w });
+    expect(screen.getByRole("group", { name: "Map view" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Globe" }));
+    expect(w.setProjection).toHaveBeenCalledWith("globe");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Stations" }));
+    expect(w.setStationsShown).toHaveBeenCalledWith(false);
+  });
+
+  // Value: protects=DD9/DD22 Show my location asks, its note line appears on the first press with the state's words and the privacy line once shown, and the press arms the adapter's one camera move (D9); fails_when=the note shows before any press, a state's words are wrong, or the camera isn't armed; why_new=DD9, DD22, D9; seam=world prop, adapter mocked; no_claim=geolocation
+  it("asks for the location and says what happened", async () => {
+    const w = world();
+    const { rerender, props } = setup({ world: w });
+    await screen.findByTestId("adapter");
+    expect(document.querySelector(".map-location-note")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show my location" }));
+    expect(w.location.toggle).toHaveBeenCalled();
+    expect(lastProps().locateRequest).toBe(1);
+    const asking = world({ location: { state: { status: "asking" }, on: true, toggle: vi.fn() } });
+    rerender(<MapPanel {...props} world={asking} />);
+    expect(document.querySelector(".map-location-note")!.textContent).toBe("Waiting for your browser…");
+    expect(screen.getByRole("button", { name: "Hide my location" }).getAttribute("aria-pressed")).toBe("true");
+    const denied = world({ location: { state: { status: "denied" }, on: false, toggle: vi.fn() } });
+    rerender(<MapPanel {...props} world={denied} />);
+    expect(document.querySelector(".map-location-note")!.textContent).toBe(
+      "Your browser blocked location. The map works without it.",
+    );
+    const fix = { lat: 1, lon: 2, accuracy: 50 };
+    const shown = world({ location: { state: { status: "shown", fix }, on: true, toggle: vi.fn() } });
+    rerender(<MapPanel {...props} world={shown} />);
+    expect(document.querySelector(".map-location-note")!.textContent).toContain("skywave doesn't send or save it");
+  });
+
+  // Value: protects=DD4/D14 the caption names the dial's site as a button that pans the map (never zooms), and D40 holds it while one of its buttons has focus, updating once focus leaves; fails_when=the caption is plain text, the pan isn't passed to the map, or a minute tick rewrites the button under keyboard focus; why_new=DD4, D14, D40; seam=world prop, adapter mocked; no_claim=the caption's wording (captionParts tests)
+  it("pans from the caption, and holds it while focused", async () => {
+    const { rerender, props } = setup({ world: world() });
+    await screen.findByTestId("adapter");
+    const caption = () => document.querySelector(".map-caption")!.textContent;
+    expect(caption()).toBe("9,535 kHz: scheduled from Nauen, Germany");
+    const nauen = screen.getByRole("button", { name: "Nauen, Germany" });
+    fireEvent.click(nauen);
+    expect(lastProps().panRequest).toMatchObject({ lon: 12.9, lat: 52.65 });
+    fireEvent.focus(nauen);
+    rerender(<MapPanel {...props} freqKhz={6_075} world={world({}, SCHED, 6_075)} />);
+    expect(caption()).toBe("9,535 kHz: scheduled from Nauen, Germany");
+    fireEvent.blur(screen.getByRole("button", { name: "Nauen, Germany" }), { relatedTarget: document.body });
+    expect(caption()).toBe("6,075 kHz: scheduled from Kranji, Singapore");
+  });
+
+  // Value: protects=DD7/D34 a failed schedule shows a notice with Retry over a live map, and Retry can't be pressed again while one is in flight; fails_when=the failure is silent, covers the map, or repeated presses each re-run the query; why_new=DD7, D34; seam=schedule prop; no_claim=the query (page test)
+  it("offers Retry for the schedule, once at a time", async () => {
+    const retry = vi.fn();
+    const { rerender, props } = setup({ world: world(), schedule: { failed: true, retrying: false, retry } });
+    await screen.findByTestId("adapter");
+    expect(screen.getByText(/Station schedule unavailable\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    rerender(<MapPanel {...props} schedule={{ failed: true, retrying: true, retry }} />);
+    expect((screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // Value: protects=DD5/D30/D37/DD11/DD19 the on-air list is folded with a count ("loading" before the schedule), builds rows only while open, puts the dial's sites first, Tune hands the row on and announces it politely, and Browse receivers sits beside it; fails_when=the folded list renders hundreds of rows, the dial's site isn't first, Tune is silent for screen readers, or the keyboard route to receivers is missing; why_new=DD5, D30, D37, DD11, DD19; seam=world prop; no_claim=focus hold (mergeEndedRows tests)
+  it("lists what's on the air by site, dial first, and tunes from it", () => {
+    const onTune = vi.fn();
+    const { rerender, props } = setup({ world: world({}, null), onTune });
+    expect(screen.getByText("Scheduled now, by transmitter site (loading)")).toBeTruthy();
+    rerender(<MapPanel {...props} world={world()} />);
+    const summary = screen.getByText("Scheduled now, by transmitter site (2 sites)");
+    expect(document.querySelectorAll(".map-onair .map-row")).toHaveLength(0);
+    const details = summary.closest("details")!;
+    details.open = true;
+    act(() => fireEvent(details, new Event("toggle")));
+    const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(headings).toEqual(["Nauen, Germany", "Kranji, Singapore"]);
+    fireEvent.click(screen.getByRole("button", { name: "Tune to Deutsche Welle, 9,535 kHz" }));
+    expect(onTune).toHaveBeenCalledWith(
+      expect.objectContaining({ station: "Deutsche Welle" }),
+      expect.objectContaining({ key: "eibi:D-n" }),
+    );
+    expect(screen.getByText("Tuned to 9,535 kHz, Deutsche Welle")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Browse receivers" }));
+    expect(props.onBrowse).toHaveBeenCalled();
+  });
+
+  // Value: protects=DD16/D38/DD26 the legend keys stations, the dial's lit sites and the listener only while they're drawn, beside today's keys; fails_when=keys promise marks that aren't on the map, or Stations off still keys ordinary stations; why_new=DD16, D38, DD26; seam=world prop; no_claim=chip colours (globals tests)
+  it("keys stations, lit sites and the listener only while drawn", () => {
+    const legend = () => document.querySelector(".map-legend")!.textContent ?? "";
+    const { rerender, props } = setup({ world: world() });
+    expect(legend()).toContain("station on air");
+    expect(legend()).toContain("scheduled on 9,535");
+    expect(legend()).toContain("last");
+    expect(legend()).not.toContain("you");
+    rerender(<MapPanel {...props} world={world({ stationsShown: false })} />);
+    expect(legend()).not.toContain("station on air");
+    expect(legend()).toContain("scheduled on 9,535");
+    rerender(<MapPanel {...props} freqKhz={7_000} world={world({}, SCHED, 7_000)} />);
+    expect(legend()).not.toContain("scheduled on");
+  });
+
+  // Value: protects=X2 map code that arrives while a tune is starting waits until it settles before the map is created, so WebGL and tiles don't compete with the connection; fails_when=the adapter mounts mid-tune; why_new=X2 (D12); seam=adapter mocked; no_claim=network timing
+  it("holds the map's code while a tune is starting", async () => {
+    const { rerender, props } = setup({ busy: true });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByTestId("adapter")).toBeNull();
+    expect(screen.getByText("Loading the map…")).toBeTruthy();
+    rerender(<MapPanel {...props} busy={false} />);
+    expect(await screen.findByTestId("adapter")).toBeTruthy();
   });
 });
