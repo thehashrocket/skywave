@@ -137,7 +137,7 @@ describe("DecodePanel", () => {
     expect(log.textContent).toBe("HER OUT\nStation K · Weather forecast · No. 01ZCZC KE01\nGALE W*RNING […] END\nNNNN\n");
   });
 
-  // Value: protects=#217 each header names the station its letter is on the frequency that message came in on, nearest the receiver that heard it, or the candidates with no position, and one that came in off NAVTEX reads as before; fails_when=a repeated letter names a station across the world, a message is named for another message's frequency (review D4) or another receiver's position (review D7), the note shows for one off the three frequencies, or the raw line changes; why_new=station lookup (#217); seam=per-message origin (headerOrigins prop), real station table; no_claim=that the station is actually transmitting
+  // Value: protects=#217 each header names the station its letter is on the frequency that message came in on, nearest the receiver that heard it, or the candidates with no position, and one that came in off NAVTEX reads as before; fails_when=a repeated letter names a station across the world, a message is named for another message's frequency (review D4) or another receiver's position (review D7), the note shows for one off the three frequencies, the raw line changes, or a message the type filter hides stops consuming its origin so later messages take the wrong one (ship coverage audit); why_new=station lookup (#217); seam=per-message origin (headerOrigins prop), real station table; no_claim=that the station is actually transmitting
   it("names the station a NAVTEX letter is", () => {
     const text = "ZCZC KE01\nFAIR\nNNNN\nZCZC KE02\nRAIN\nNNNN\nZCZC KE03\nSNOW\nNNNN\n";
     const props = { ...panelProps, state: { mode: "navtex", state: "locked", reverse: false } as const, text, canDecode: true, playing: true };
@@ -165,6 +165,14 @@ describe("DecodePanel", () => {
     expect(headers()[0]).toBe("Station K · Weather forecast · No. 01");
     expect(headers()[1]).toBe("Station K · Weather forecast · No. 02");
     expect(screen.getByLabelText("Decoded text").querySelector(".navtex-raw")!.textContent).toBe("ZCZC KE01");
+    // A message the type filter hides still owns its origin: the one after it keeps its own.
+    const mixed = "ZCZC KA01\nWRECK\nNNNN\nZCZC KE02\nFAIR\nNNNN\nZCZC KA03\nBUOY\nNNNN\n";
+    rerender(<DecodePanel {...props} text={mixed} tunedKhz={7000} headerOrigins={origins} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Weather forecasts" }));
+    expect(headers()).toEqual([
+      "Station K (Niton, UK) · Navigational warning · No. 01",
+      "Station K (Kushiro, Japan) · Navigational warning · No. 03",
+    ]);
   });
 
   // Value: protects=the type filter hides only messages of an unticked type, says how many, keeps text it can't place, and is remembered; fails_when=an unread type (*) or text picked up mid-message is hidden, the count is wrong, or the choice is lost on the next visit; why_new=owner #216: filter by message type; seam=localStorage; no_claim=which B2 letters the IMO assigns (navtex.test.ts)
