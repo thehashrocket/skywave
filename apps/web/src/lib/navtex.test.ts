@@ -3,13 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PASSBANDS } from "./radio-types";
 import {
   NAVTEX_CHANNELS,
+  appendTagged,
+  channelAtDial,
   groupOf,
   headerLine,
+  lastShownMessage,
   loadHiddenGroups,
   parseHeader,
   splitMessages,
   trimToMessage,
   typeName,
+  type TaggedText,
 } from "./navtex";
 
 afterEach(() => {
@@ -18,7 +22,7 @@ afterEach(() => {
 });
 
 describe("navtex", () => {
-  // Value: protects=a NAVTEX header becomes station, type in words and serial; fails_when=B2 codes map to the wrong type or a bad header crashes the panel; why_new=no header parsing before; seam=none; no_claim=station names (needs #217)
+  // Value: protects=a NAVTEX header becomes station, type in words and serial; fails_when=B2 codes map to the wrong type or a bad header crashes the panel; why_new=no header parsing before; seam=none; no_claim=which station a letter names (navtex-stations tests, #217)
   it("spells out a header", () => {
     expect(parseHeader("ZCZC KE01")).toEqual({ station: "K", type: "E", serial: "01" });
     expect(headerLine(parseHeader("ZCZC KE01")!)).toBe("Station K · Weather forecast · No. 01");
@@ -39,6 +43,57 @@ describe("navtex", () => {
     expect(parseHeader("ZCZC")).toBeNull();
     expect(parseHeader("Z*ZC KE01")).toBeNull();
     expect(parseHeader("text ZCZC KE01")).toBeNull();
+  });
+
+  // Value: protects=#217 the header names the station when one is known and reads as before when not, the dial maps to its NAVTEX frequency even nudged for better copy, and the map gets the letter of the last message the type filter shows; fails_when=4209.5's dial (4207.8, a float sum) misses its channel, a dial nudged 10 Hz loses the names (review D2), a dial half a kHz or more off counts as NAVTEX, the note changes the line without a station, an earlier header is taken for the last, or a message the filter hides is taken (final review D13) or its place miscounted; why_new=station lookup (#217); seam=none; no_claim=which station a letter is (navtex-stations tests)
+  it("finds the channel, names the station, and reads the last letter", () => {
+    expect([516.3, 488.3, 4207.8].map((k) => channelAtDial(k)?.khz)).toEqual([518, 490, 4209.5]);
+    expect([516.31, 516.2, 516.79, 487.9, 4208.1].map((k) => channelAtDial(k)?.khz)).toEqual([518, 518, 518, 490, 4209.5]);
+    expect(channelAtDial(516.8)).toBeUndefined();
+    expect(channelAtDial(518)).toBeUndefined();
+    const h = parseHeader("ZCZC KE01")!;
+    expect(headerLine(h, "Niton, UK")).toBe("Station K (Niton, UK) · Weather forecast · No. 01");
+    expect(headerLine(h, null)).toBe(headerLine(h));
+    const all = new Set<never>();
+    expect(lastShownMessage("ZCZC KA01\nX\nNNNN\nZCZC OE02\nY", all)).toEqual({ station: "O", index: 1 });
+    expect(lastShownMessage("ZCZC KA01\nNNNN\nZCZC *E02", all)).toEqual({ station: null, index: 1 });
+    expect(lastShownMessage("no header", all)).toBeNull();
+    // The last message the type filter shows, counted among all of them (final review D13).
+    const noForecasts = new Set(["wx-forecast"] as const);
+    expect(lastShownMessage("ZCZC KA01\nX\nNNNN\nZCZC OE02\nY", noForecasts)).toEqual({ station: "K", index: 0 });
+    expect(lastShownMessage("ZCZC KE01\nX\nNNNN\nZCZC OE02\nY", noForecasts)).toBeNull();
+    // A type it can't read is always shown, as in the panel.
+    expect(lastShownMessage("ZCZC KA01\nNNNN\nZCZC O*02\nY", noForecasts)).toEqual({ station: "O", index: 1 });
+  });
+
+  // Value: protects=#217 review D6: each message header keeps the tag of the chunk that completed it, through the trim dropping messages from the front, a trim that re-sends a header ahead of a gap mark, and repeated bulletins with identical headers; text from two places never joins into one header (final review D13); fails_when=a trim shifts tags onto the wrong messages (Codex: two identical KE01 headers, the first dropped, the survivor takes the dropped one's tag), new headers take an old tag, a header split across one place's chunks is lost, two places' text forms a header, or a finished line gets a gap mark; why_new=per-message origin (review D6, replaces after-the-fact header matching); seam=none; no_claim=where the service was (use-radio tests)
+  it("tags each header with the chunk that brought it", () => {
+    const none: TaggedText<string> = { text: "", tags: [] };
+    const msg = "ZCZC KE01\nA\nNNNN\n"; // 17 characters
+    const a = appendTagged(none, msg, "518", 1000);
+    expect(a).toEqual({ text: msg, tags: ["518"], last: "518" });
+    // The same bulletin again, from 490: identical header, its own tag.
+    const b = appendTagged(a, msg, "490", 1000);
+    expect(b.tags).toEqual(["518", "490"]);
+    // The trim drops the first copy: the survivor is the 490 one.
+    expect(appendTagged(b, "", null, msg.length)).toEqual({ text: msg, tags: ["490"], last: "490" });
+    // A trim and a third copy in one chunk: the first dropped, the rest in order.
+    expect(appendTagged(b, msg, "4209.5", 2 * msg.length).tags).toEqual(["490", "4209.5"]);
+    // A header split across two chunks from one place is whole, with their tag.
+    const half = appendTagged(none, "ZCZC K", "518", 1000);
+    expect(half.tags).toEqual([]);
+    expect(appendTagged(half, "E01\nX", "518", 1000).tags).toEqual(["518"]);
+    // From two places, the old line ends at a gap mark and no header forms (final review D13).
+    expect(appendTagged(half, "E01\nX", "490", 1000)).toEqual({ text: "ZCZC K[…]\nE01\nX", tags: [], last: "490" });
+    // A finished line needs no mark: a header can't span lines.
+    expect(appendTagged(appendTagged(none, "NNNN\n", "518", 1000), "ZCZC KE01", "490", 1000).text).toBe("NNNN\nZCZC KE01");
+    // A message longer than the cap keeps its header (and tag) ahead of a gap mark.
+    const long = appendTagged(none, `ZCZC KE01\n${"A".repeat(30)}`, "518", 20);
+    expect(long.text.startsWith("ZCZC KE01[…]")).toBe(true);
+    expect(long.tags).toEqual(["518"]);
+    // Unknown origins stay null, and tags that ever fell short read as unknown.
+    expect(appendTagged(none, msg, null, 1000).tags).toEqual([null]);
+    expect(appendTagged({ text: msg, tags: [] }, msg, "490", 1000).tags).toEqual([null, "490"]);
   });
 
   // Value: protects=decoded text splits into messages at ZCZC and NNNN without losing a character; fails_when=text between messages is dropped, a message with a lost NNNN swallows the next one, or a message cut off at the end disappears; why_new=no message parsing before (#216); seam=none; no_claim=what the decoder emits (radio tests)

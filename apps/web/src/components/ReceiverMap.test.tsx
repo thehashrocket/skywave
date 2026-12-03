@@ -483,6 +483,20 @@ describe("ReceiverMap", () => {
     expect(path().features).toEqual([]);
   });
 
+  // Value: protects=#217 the NAVTEX decoder on draws the NAVTEX stations, those on the tuned frequency lettered and the last message's sender ringed, and turning it off clears them; fails_when=the adapter never pushes NAVTEX data, or leaves the stations up after the decoder goes off; why_new=NAVTEX map layer (#217); seam=mocked map, real station table; no_claim=what MapLibre renders (model tests cover the data)
+  it("draws the NAVTEX stations while the NAVTEX decoder is on", () => {
+    const { rerender } = setup();
+    load();
+    const navtex = () => map().getSource("navtex")!.setData.mock.calls.at(-1)![0];
+    expect(navtex().features).toEqual([]);
+    rerender({ navtex: { khz: 518, heard: "K", heardKhz: 518, place: { lat: 51.5, lon: -0.1 } } });
+    const props = navtex().features.map((f: { properties: { label: string; heard: boolean } }) => f.properties);
+    expect(props.length).toBeGreaterThan(100);
+    expect(props.filter((p: { heard: boolean }) => p.heard)).toEqual([{ onTuned: true, heard: true, label: "E K" }]);
+    rerender({ navtex: null });
+    expect(navtex().features).toEqual([]);
+  });
+
   // Value: protects=a lost graphics context, a base map whose description won't load (blocked host), or receivers that can't draw each end in Map unavailable with a reason, never a stale or silent map; fails_when=any of those errors is ignored or waits for a budget it can't reach; why_new=final adversarial pass (PR 2b ship); seam=fake timers, mocked events; no_claim=MapLibre's restore internals
   it("fails at once on a lost context, a base map that won't load, or a receivers error", () => {
     const lost = setup();

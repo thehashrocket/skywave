@@ -260,6 +260,42 @@ F06 (#148, owner 2026-11-25): Priyom lists its slots as RTTY ("F06a 17532kHz RTT
 **Priority:** P3
 **Depends on:** #216 deployed
 
+### NAVTEX stations: re-export the GISIS list yearly (#217 follow-up)
+
+**What:** Once a year, export IMO GISIS's GMDSS Master Plan "7: NAVTEX service" page again (a free public account), regenerate `NAVTEX_STATIONS` in `apps/web/src/lib/navtex-stations.ts`, and bump `NAVTEX_SOURCE.read`. First read 2026-12-02.
+
+**Why:** The weekly freshness report (`apps/web/src/lib/signal-freshness.ts`) checks only the signal stations catalog's `checked` dates, not this table, so nothing flags it when it goes stale. Stations change letter, move to 4209.5 kHz or are suspended (Guam and Honolulu moved, Ferndale and Pass Lake were suspended in 2026).
+
+**Context:** The table is generated from the PDF the GISIS page prints: one row per site, positions from "Position of Antenna". The file's header lists what was left out (486 and 424 kHz stations, Surt with no position, Kuwait's mistyped Hamala) and the two spellings corrected; check those again on each export. Adding `read` to the freshness report is the alternative if a yearly reminder isn't enough. Also drop the country the GISIS name already carries: "Kook Island (Nuuk), Greenland" and "Simiutaq, Greenland" read "…, Greenland, Greenland (Denmark)" on /signals/navtex and in the decode header (#217 final review, owner D19: note it, fix later).
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** #217 deployed
+
+### NAVTEX buttons: same channel after a dial nudge (#217 follow-up)
+
+**What:** Have the decode panel's 518/490/4209.5 kHz buttons judge "the channel you're on" with `channelAtDial` (less than 0.5 kHz off) instead of exact dial equality: the `another` check in `listenToNavtex` (`apps/web/src/app/page.tsx`) and `aria-pressed` in `NavtexTools` (`apps/web/src/components/DecodePanel.tsx`).
+
+**Why:** #217's final review (Codex; owner, D17: note it, fix later): nudge 516.3 to 516.31 for better copy, then press "518 kHz", and the panel empties as if you changed channel; after a nudge no button reads as pressed, which screen readers announce. Both checks date from #216, but since #217 the rest of the page counts a nudge as the same channel.
+
+**Context:** Keep #216's rule that a real channel change empties the panel once the receiver is listening there. Update the page and DecodePanel tests that pin the exact dial.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** #217 deployed
+
+### NAVTEX: a refused tune adds stray gap marks (#217 follow-up)
+
+**What:** Keep the decoded text's origin (`onAirRef` in `apps/web/src/lib/use-radio.ts`) through a refused tune, so the playing receiver's text doesn't read as coming from somewhere else.
+
+**Why:** #217's final review (owner, D18: note it, fix later): a refusal's status clears the origin while the old receiver keeps playing, so a half-finished line gets a `[…]` gap mark and line break, and another when the playing status returns. No text is lost; a header split across it gets no station name.
+
+**Context:** The gap mark comes from `appendTagged` (`apps/web/src/lib/navtex.ts`) when a chunk's origin differs from the last one's (D13). Test it in use-radio.test.ts with a rejected status between two chunks of one line.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** #217 deployed
+
 ### Signal stations with several transmitter sites (#148 follow-up)
 
 **What:** Give stations that transmit from several sites either a lower transmitter confidence or support for more than one site in the catalog (`Transmitter` in `apps/web/src/lib/signal-stations.ts`), so receiver ranking for Listen uses a site the slot could really come from.

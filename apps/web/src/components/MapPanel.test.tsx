@@ -281,4 +281,31 @@ describe("MapPanel", () => {
     // Outside the frame (the panel heading), the page keeps its arrows.
     expect(keepsArrowKeys(screen.getByRole("heading", { name: /Receiver map/ }))).toBe(false);
   });
+
+  // Value: protects=#217 the legend explains the NAVTEX stations only while they're drawn: filled by letter on the tuned NAVTEX frequency, a ring for the last message's sender only when one is drawn (rings, plural, when several could be), and plain rings off the three frequencies, and the layer reaches the adapter; fails_when=the legend is missing, names a frequency that isn't tuned, promises a ring the map doesn't draw, says one sender while several are ringed, or MapPanel drops the prop; why_new=NAVTEX map layer (#217, review D1/D3); seam=adapter mocked, real station table; no_claim=the map's drawing (style and model tests)
+  it("keys the NAVTEX stations while they're drawn", async () => {
+    const legend = () => document.querySelector(".map-legend")!.textContent ?? "";
+    const { rerender, props } = setup();
+    expect(legend()).not.toContain("NAVTEX");
+    // S on 4209.5 is Irakleio or Tianjin: near Crete, one.
+    const layer = { khz: 4209.5, heard: "S", heardKhz: 4209.5, place: { lat: 35, lon: 25 } };
+    rerender(<MapPanel {...props} navtex={layer} />);
+    expect(legend()).toContain("NAVTEX on 4,209.5 kHz, by letter");
+    expect(legend()).toContain("red ring: likely sender of the last message");
+    await screen.findByTestId("adapter");
+    expect(lastProps().navtex).toBe(layer);
+    // No position: both are ringed.
+    rerender(<MapPanel {...props} navtex={{ ...layer, place: undefined }} />);
+    expect(legend()).toContain("red rings: possible senders of the last message");
+    // No station sends A on 4209.5: nothing ringed, no ring in the legend.
+    rerender(<MapPanel {...props} navtex={{ ...layer, heard: "A" }} />);
+    expect(legend()).not.toContain("red ring");
+    // Off the three frequencies, a message that came in on 4209.5 keeps its ring.
+    rerender(<MapPanel {...props} navtex={{ ...layer, khz: null }} />);
+    expect(legend()).toContain("NAVTEX station");
+    expect(legend()).not.toContain("kHz, by letter");
+    expect(legend()).toContain("red ring: likely sender");
+    rerender(<MapPanel {...props} navtex={{ khz: null, heard: "S", heardKhz: null }} />);
+    expect(legend()).not.toContain("red ring");
+  });
 });

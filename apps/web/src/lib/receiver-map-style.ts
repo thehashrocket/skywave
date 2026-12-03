@@ -22,6 +22,8 @@ export type MapTokens = {
   label: string;
   /** IBP beacons and the path from the selected one. */
   beacon: string;
+  /** NAVTEX stations (#217). */
+  navtex: string;
 };
 
 /** The CSS custom property each token is read from. */
@@ -37,6 +39,7 @@ export const TOKEN_VARS: Record<keyof MapTokens, string> = {
   needle: "--needle",
   label: "--lamp",
   beacon: "--map-beacon",
+  navtex: "--map-navtex",
 };
 
 /** globals.css's values, for when the stylesheet can't be read (tests, a style that failed). */
@@ -52,6 +55,7 @@ export const FALLBACK_TOKENS: MapTokens = {
   needle: "#c8322b",
   label: "#f2c55c",
   beacon: "#c19a4b",
+  navtex: "#7fb8c9",
 };
 
 /** Reads the tokens through `read` (getComputedStyle in the browser); blank values fall back. */
@@ -77,6 +81,7 @@ export const SOURCES = {
   marks: "marks",
   beacons: "beacons",
   beaconPath: "beacon-path",
+  navtex: "navtex",
 } as const;
 export const DOT_LAYER = "receiver-dots";
 
@@ -101,6 +106,7 @@ export function buildStyle(t: MapTokens): StyleSpecification {
       [SOURCES.marks]: { type: "geojson", data: emptyCollection },
       [SOURCES.beacons]: { type: "geojson", data: emptyCollection },
       [SOURCES.beaconPath]: { type: "geojson", data: emptyCollection },
+      [SOURCES.navtex]: { type: "geojson", data: emptyCollection },
     },
     layers: [
       { id: "land", type: "background", paint: { "background-color": t.land } },
@@ -192,6 +198,36 @@ export function buildStyle(t: MapTokens): StyleSpecification {
           "text-halo-color": t.sea,
           "text-halo-width": 1,
         },
+      },
+      // NAVTEX stations (#217), over the receivers and under the beacons: filled and lettered
+      // on the frequency tuned, a faint ring otherwise; the one the last message names larger, ringed in red.
+      {
+        id: "navtex-dots",
+        type: "circle",
+        source: SOURCES.navtex,
+        paint: {
+          "circle-radius": ["case", ["get", "heard"], 7, ["get", "onTuned"], 4.5, 3],
+          "circle-color": t.navtex,
+          "circle-opacity": ["case", ["get", "onTuned"], 1, 0],
+          "circle-stroke-color": ["case", ["get", "heard"], t.needle, t.navtex],
+          "circle-stroke-width": ["case", ["get", "heard"], 2, 1.5],
+          "circle-stroke-opacity": ["case", ["any", ["get", "onTuned"], ["get", "heard"]], 1, 0.45],
+        },
+      },
+      {
+        id: "navtex-labels",
+        type: "symbol",
+        source: SOURCES.navtex,
+        filter: ["!=", ["get", "label"], ""],
+        layout: {
+          "text-field": ["get", "label"],
+          "text-font": LABEL_FONT,
+          "text-size": 11,
+          "text-anchor": "left",
+          "text-offset": [0.8, 0],
+          "text-allow-overlap": false,
+        },
+        paint: { "text-color": t.navtex, "text-halo-color": t.sea, "text-halo-width": 1 },
       },
       // Beacons, over the receivers: filled while on the air, a faint ring otherwise; the selected one larger, ringed in red.
       // One NCDXF lists as off the air (#69) is dimmer still, and never filled.

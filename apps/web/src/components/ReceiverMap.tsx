@@ -21,9 +21,11 @@ import {
   HIT_RADIUS,
   hitGroup,
   markFeatures,
+  navtexFeatures,
   receiverFeatures,
   shortName,
   type BeaconLayer,
+  type NavtexLayer,
   type DotState,
   type Follow,
   type MapPlaying,
@@ -69,6 +71,8 @@ export type ReceiverMapProps = {
   onFail: (reason: string) => void;
   /** The IBP beacons to draw, while beacon mode is on; a new object each slot. */
   beacons?: BeaconLayer | null;
+  /** The NAVTEX stations to draw, while the NAVTEX decoder is on (#217). */
+  navtex?: NavtexLayer | null;
 };
 
 const NO_FEATURES = { type: "FeatureCollection" as const, features: [] };
@@ -93,6 +97,7 @@ export default memo(function ReceiverMap({
   onListen,
   onFail,
   beacons = null,
+  navtex = null,
 }: ReceiverMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -335,6 +340,13 @@ export default memo(function ReceiverMap({
     if (!map) return;
     (map.getSource(SOURCES.beaconPath) as GeoJSONSource).setData(beaconPathFeatures(beacons, playing, drawn));
   }, [map, beacons, playing, drawn]);
+
+  // The NAVTEX stations (#217), redrawn whole when the frequency, the last
+  // message's letter or the receiver's place changes.
+  useEffect(() => {
+    if (!map) return;
+    (map.getSource(SOURCES.navtex) as GeoJSONSource).setData(navtex ? navtexFeatures(navtex) : NO_FEATURES);
+  }, [map, navtex]);
 
   // Follow the receiver playing until the user moves the map; Center brings it
   // back. Its position counts too, so a list that arrives late still moves the
