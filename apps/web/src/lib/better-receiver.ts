@@ -16,6 +16,9 @@ export const JUMP_KHZ = 1_000;
 /** How much stronger (listed HF SNR) another receiver must be: about two S-units. */
 export const BETTER_SNR_DB = 12;
 
+/** The station picked in Find a station, the frequency it tuned and the mode it tuned there. */
+export type SearchPick = { station: string; khz: number; mode: Mode };
+
 /** Why the playing receiver is badly placed for a transmitter (signal-rank's two path tests). */
 export type PathFault =
   | { kind: "far"; km: number } // Past MAX_SIGNAL_KM, or a utility station's UTILITY_MAX_KM (and the position's slack).
@@ -120,15 +123,16 @@ type Site = { lat: number; lon: number; group?: true };
  * `picked` is the station the listener chose in Find a station for this
  * frequency: on a shared one (New York Radio and San Francisco Radio on
  * 6640 kHz) its rows are the ones judged, as a picked signal station wins
- * over WWVH. Not on the air there, it changes nothing.
+ * over WWVH, and the mode Find a station tuned for the clicked row says
+ * whether it's a utility station. Not on the air there, it changes nothing.
  */
 export function stationOnDial(
   all: readonly { station: string; slug?: string; source: string; site?: string; khz: number; lang: string; mode?: Mode }[],
   sites: Readonly<Record<string, Site>> | undefined,
   catalog: (slug: string) => { slug: string; name: string; tx?: Transmitter } | undefined,
-  picked?: string,
+  picked?: SearchPick,
 ): OfferStation | null {
-  const mine = picked === undefined ? [] : all.filter((r) => r.station === picked);
+  const mine = picked === undefined ? [] : all.filter((r) => r.station === picked.station);
   const rows = mine.length ? mine : all;
   const only = rows[0];
   if (!only || new Set(rows.map((r) => r.slug ?? `eibi:${r.station}`)).size !== 1) return null;
@@ -141,7 +145,8 @@ export function stationOnDial(
   const key = only.site;
   const site = key !== undefined && keys.size === 1 && sites && Object.hasOwn(sites, key) ? sites[key] : undefined;
   if (!site) return null;
-  const utility = (only.mode ?? clickMode(only.khz, only.lang, only.station)) === "usb";
+  const tuned = mine.length ? picked!.mode : (only.mode ?? clickMode(only.khz, only.lang, only.station));
+  const utility = tuned === "usb";
   return {
     slug: `eibi:${only.station}@${key}`,
     name: only.station,

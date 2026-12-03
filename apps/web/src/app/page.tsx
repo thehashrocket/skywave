@@ -66,7 +66,7 @@ import { noiseKey, rankByNoise } from "@/lib/noise-rank";
 import { channelAtDial, lastShownMessage, type NavtexChannel, type NavtexGroup } from "@/lib/navtex";
 import { useNoise } from "@/lib/use-noise";
 import { useHeld } from "@/lib/use-held";
-import { offerText, stationOnDial, type OfferStation } from "@/lib/better-receiver";
+import { offerText, stationOnDial, type OfferStation, type SearchPick } from "@/lib/better-receiver";
 import { useBetterReceiver } from "@/lib/use-better-receiver";
 import { useMapAdmission } from "@/lib/use-map-admission";
 import { useListenTracking } from "@/lib/use-listen-tracking";
@@ -800,18 +800,20 @@ export default function ListenPage() {
     listenedKhz?: number;
   } | null>(null);
   if (signalPick && !signalPick.khzs.some((k) => onKhz(freqKhz, k))) setSignalPick(null);
-  // The station picked in Find a station, while the dial stays on its frequency:
-  // on a shared frequency the better-receiver offer and Pick best judge that one
-  // (stationOnDial). Kept in a ref too, since Pick best starts in the same click.
-  const [searchPick, setSearchPick] = useState<{ station: string; khz: number } | null>(null);
-  const searchPickRef = useRef<{ station: string; khz: number } | null>(null);
+  // The station picked in Find a station and the mode it tuned, while the dial
+  // stays on its frequency: on a shared frequency the better-receiver offer and
+  // Pick best judge that one (stationOnDial). Kept in a ref too, since Pick best
+  // starts in the same click. A later pick of another kind (a signal station's
+  // Listen, a station page's Pick best) ends it, so the newest choice is judged.
+  const [searchPick, setSearchPick] = useState<SearchPick | null>(null);
+  const searchPickRef = useRef<SearchPick | null>(null);
   if (searchPick && !onKhz(freqKhz, searchPick.khz)) {
     searchPickRef.current = null;
     setSearchPick(null);
   }
-  const noteSearchPick = useCallback((station: string, khz: number) => {
-    searchPickRef.current = { station, khz };
-    setSearchPick(searchPickRef.current);
+  const noteSearchPick = useCallback((pick: SearchPick | null) => {
+    searchPickRef.current = pick;
+    setSearchPick(pick);
   }, []);
   // The station-page offer stays until sound plays (owner, #129 ship review): a run that fails before any audio leaves it for another try.
   if (linkPick && (playingAudio || !onKhz(freqKhz, linkPick.khz))) setLinkPick(null);
@@ -879,7 +881,7 @@ export default function ListenPage() {
   const pickBestAt = useCallback(
     (khz: number, m: Mode, from: "search" | "browse" | "station", station?: string) => {
       const k = clampKhz(khz);
-      if (station !== undefined) noteSearchPick(station, k);
+      noteSearchPick(station === undefined ? null : { station, khz: k, mode: m });
       latest.current = { freqKhz: k, mode: m };
       setFreqKhz(k);
       setMode(m);
@@ -1048,6 +1050,8 @@ export default function ListenPage() {
     (station: SignalStation, ch: SignalChannel): boolean => {
       const tx = station.tx;
       if (!tx) return false;
+      // Now this station is the pick: an earlier Find a station one mustn't come back once a run clears it.
+      noteSearchPick(null);
       const khzs = stationKhzs(station, ch.khz);
       if (signalPick?.slug === station.slug && status.state === "listening") {
         // The picked station on another of its frequencies (The Pip's day and night
@@ -1075,7 +1079,7 @@ export default function ListenPage() {
       setSignalPick({ slug: station.slug, khzs, listened: true, listenedKhz: ch.khz });
       return started;
     },
-    [listenAt, signalPick, status.state, sendRetune, receivers],
+    [listenAt, signalPick, status.state, sendRetune, receivers, noteSearchPick],
   );
   // What the map draws, once per slot while beacon mode is on.
   const beaconSlot = useServerTick(SLOT_MS, beaconMode);
@@ -1623,7 +1627,7 @@ export default function ListenPage() {
         if (st?.tx) return { slug: st.slug, name: st.name, tx: st.tx };
       }
       const picked = searchPickRef.current;
-      return stationOnDial(rows, scheduleSites, findStation, picked && onKhz(khz, picked.khz) ? picked.station : undefined);
+      return stationOnDial(rows, scheduleSites, findStation, picked && onKhz(khz, picked.khz) ? picked : undefined);
     },
     [signalPick, searchPick, schedule, scheduleSites],
   );
@@ -2318,7 +2322,7 @@ export default function ListenPage() {
         reaches={status.state === "listening" && playingListed ? (khz) => covers(playingListed, khz) : undefined}
         onTune={(khz, m, station) => {
           const k = clampKhz(khz);
-          noteSearchPick(station, k);
+          noteSearchPick({ station, khz: k, mode: m });
           // A broadcast picked to hear: offer a much stronger receiver for it, however near the dial was.
           notePick(k);
           changeFreq(k, m);

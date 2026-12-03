@@ -86,8 +86,8 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * uses, for the `better` offer and the same Pick best sources as 14: on a
  * frequency several stations share, the station picked in Find a station
  * (by a result's click or its Pick best) is judged alone while the dial
- * stays on its frequency, where 14 used SNR; and an EiBi row Find a station
- * tunes in USB (aircraft and ship traffic, VOLMET, fax, coast guard: about a
+ * stays on its frequency and nothing else is picked there, where 14 used SNR; and an EiBi row Find a station
+ * tunes in USB (for a picked one, the row clicked; aircraft and ship traffic, VOLMET, fax, coast guard: about a
  * ninth of b26's rows) is a utility station heard to 4,000 km
  * (UTILITY_MAX_KM) instead of 8,000. Group 6 to 15 as 14 says, splitting at
  * 14 and at 15 anything that reads `ranked`'s order; which station a v15 run

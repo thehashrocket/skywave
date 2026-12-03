@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BETTER_SNR_DB, JUMP_KHZ, offerText, stationOnDial, suggestBetter, type PathContext } from "./better-receiver";
+import { BETTER_SNR_DB, JUMP_KHZ, offerText, stationOnDial, suggestBetter, type PathContext, type SearchPick } from "./better-receiver";
 import type { Receiver } from "./kiwi-list";
 import { UTILITY_MAX_KM } from "./signal-rank";
 import type { Transmitter } from "./signal-stations";
@@ -179,6 +179,7 @@ describe("stationOnDial", () => {
   const tx = { lat: 40.68, lon: -105.04, label: "Fort Collins", confidence: "known" as const };
   const catalog = (slug: string) => (slug === "wwv" ? { slug, name: "WWV", tx } : slug === "notx" ? { slug, name: "No TX" } : undefined);
   // 9,500 kHz is in a broadcast band, so Find a station tunes it in AM: a broadcaster.
+  const pick = (station: string, mode: "am" | "usb" = "am"): SearchPick => ({ station, khz: 6_640, mode });
   const eibi = (station: string, site?: string, khz = 9_500) => ({ station, source: "eibi", khz, lang: "E", ...(site && { site }) });
 
   // Value: protects=a lone EiBi broadcaster is judged from its placed site (a group as approx), even if its slug's catalog entry has no tx; a catalog station from its own; fails_when=the site key or group flag is ignored, the catalog's transmitter loses to the row's, or an EiBi row with a tx-less slug gets no site; why_new=owner opened EiBi sites to the page for path offers; seam=none; no_claim=whether EiBi's site is the one transmitting
@@ -210,8 +211,17 @@ describe("stationOnDial", () => {
   it("judges the station picked in Find a station on a shared frequency", () => {
     const shared = [eibi("DW", "D-n"), eibi("AWR", "UAE-d")];
     expect(stationOnDial(shared, sites, catalog)).toBeNull();
-    expect(stationOnDial(shared, sites, catalog, "AWR")?.slug).toBe("eibi:AWR@UAE-d");
-    expect(stationOnDial([eibi("DW", "D-n")], sites, catalog, "VOA")?.slug).toBe("eibi:DW@D-n");
+    expect(stationOnDial(shared, sites, catalog, pick("AWR"))?.slug).toBe("eibi:AWR@UAE-d");
+    expect(stationOnDial([eibi("DW", "D-n")], sites, catalog, pick("VOA"))?.slug).toBe("eibi:DW@D-n");
+  });
+
+  // Value: protects=a picked station's reach follows the mode Find a station tuned for the clicked row, not its first schedule row's; fails_when=the utility test reads rows[0] (a CW or AM first row hides a USB pick, or a USB first row shortens an AM pick); why_new=/ship adversarial review (2026-12-03), owner chose the fix; seam=none; no_claim=which row the listener clicked
+  it("judges a picked station's reach by the mode Find a station tuned", () => {
+    const rows = [eibi("New York Radio", "D-n", 6_640), eibi("San Francisco R. LDOC", "UAE-d", 6_640)];
+    expect(stationOnDial(rows, sites, catalog, pick("New York Radio", "usb"))?.rules).toEqual({ skipZone: false, maxKm: UTILITY_MAX_KM });
+    expect(stationOnDial(rows, sites, catalog, pick("New York Radio", "am"))?.rules).toEqual({ skipZone: false });
+    // Not on the air there: the one station's own row decides, as without a pick.
+    expect(stationOnDial([eibi("DW", "D-n")], sites, catalog, pick("VOA", "usb"))?.rules).toEqual({ skipZone: false });
   });
 
   // Value: protects=an EiBi row Find a station tunes in USB (aircraft and ship bands), or one whose row gives USB, gets the utility reach; a broadcast-band row keeps the broadcaster's; fails_when=the mode test is skipped, reads the wrong frequency, or ignores a row's own mode; why_new=owner chose (2026-12-03) USB-tuned rows as utility stations with a 4,000 km reach; seam=clickMode (station-search) real; no_claim=that every USB row is low power
