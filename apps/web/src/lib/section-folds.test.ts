@@ -14,11 +14,17 @@ describe("section folds", () => {
     expect(localStorage.getItem("skywave.folded")).toBeNull();
   });
 
+  // Value: protects=the World map's fold is remembered like the other sections; fails_when="map" is missing from SECTION_IDS, so loadFolded filters it out and the map reopens every visit; why_new=World map section (DD2, eng re-review E1); seam=localStorage; no_claim=none
+  it("remembers the World map's fold", () => {
+    saveFolded(new Set(["map"]));
+    expect(loadFolded()).toEqual(new Set(["map"]));
+  });
+
   // Value: protects=a damaged or older saved value folds nothing it doesn't know, and never throws, so the page still loads fully open; fails_when=bad JSON or an unknown id crashes the mount effect or folds an arbitrary section; why_new=collapsible sections; seam=localStorage; no_claim=none
   it("ignores unreadable values and unknown ids", () => {
     localStorage.setItem("skywave.folded", "{not json");
     expect(loadFolded()).toEqual(new Set());
-    localStorage.setItem("skywave.folded", JSON.stringify(["presets", "map", 7]));
+    localStorage.setItem("skywave.folded", JSON.stringify(["presets", "radio", 7]));
     expect(loadFolded()).toEqual(new Set(["presets"]));
     localStorage.setItem("skywave.folded", JSON.stringify({ presets: true }));
     expect(loadFolded()).toEqual(new Set());

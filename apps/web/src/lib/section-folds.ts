@@ -1,12 +1,13 @@
 /**
  * Which of the main page's sections the listener has folded (collapsible
- * sections, owner 2026-11-25): Saved frequencies, Find a station, Signal
- * stations and Strong signals now. Every section starts open, a first visit
+ * sections, owner 2026-11-25): Saved frequencies, the World map (D32), Find a
+ * station, Signal stations and Strong signals now. Every section starts open, a first visit
  * included; a fold is remembered in this browser. Absent or unreadable storage
  * means everything open.
  */
 
-export const SECTION_IDS = ["presets", "station-search", "signal-stations", "signals"] as const;
+// In page order. "map" (World map, DD2/E1) must be listed, or loadFolded drops its remembered fold.
+export const SECTION_IDS = ["presets", "map", "station-search", "signal-stations", "signals"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 
 const KEY = "skywave.folded";

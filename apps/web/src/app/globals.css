@@ -277,6 +277,14 @@ html,
   margin-top: calc(-1 * var(--console-gap));
 }
 
+/* A folded section whose contents must keep their size (the World map, D32): collapsed
+   like .drawer[inert] instead of display: none, so a loaded map isn't squashed to 0x0. */
+.section-body-collapsed {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 /* Under the header until the visit's first audio (#177): what skywave is and what Listen plays.
    Running text, so Atkinson, and muted like the status message, so the dial stays the loud thing. */
 .console-intro {
