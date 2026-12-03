@@ -1,0 +1,131 @@
+/**
+ * What's new on skywave (#225): short, plain notes on the changes a listener
+ * can see or hear, newest first. /whats-new lists them, and the newest one's
+ * version is the release the update bar compares against.
+ *
+ * A release that changes something a listener sees adds its entry here in the
+ * same /ship step that writes its CHANGELOG heading, with the same version and
+ * date, renumbered with it on a re-bump (CLAUDE.md). whats-new.test.ts checks
+ * each entry against CHANGELOG.md.
+ */
+export type WhatsNewEntry = {
+  /** The release's four-part version, as in its CHANGELOG heading. */
+  version: string;
+  /** The release's date, YYYY-MM-DD, as in its CHANGELOG heading. */
+  date: string;
+  /** The GitHub issue it closes, for the Details link; none, no link. */
+  issue?: number;
+  title: string;
+  body: string;
+};
+
+export const WHATS_NEW: readonly WhatsNewEntry[] = [
+  {
+    version: "0.70.0.0",
+    date: "2026-12-03",
+    issue: 225,
+    title: "Know when skywave has something new",
+    body: "An open tab now shows a bar when a newer version of skywave is live, with Reload, What’s new and Later. This page lists recent changes, and the footer’s What’s new link says New until you’ve read the latest.",
+  },
+  {
+    version: "0.69.0.1",
+    date: "2026-12-03",
+    title: "Read NAVTEX and RTTY text in full",
+    body: "Decoded text no longer gets cut off at the corners of the decode panel, so the first and last letters of every line show.",
+  },
+  {
+    version: "0.69.0.0",
+    date: "2026-12-02",
+    issue: 227,
+    title: "Pick light or dark mode",
+    body: "skywave now has a light mode. The Auto / Light / Dark switch at the bottom of every page picks one, and Auto follows your device. The waterfall, spectrum, map and S-meter stay dark in both.",
+  },
+  {
+    version: "0.68.0.0",
+    date: "2026-12-02",
+    issue: 217,
+    title: "See which station sent a NAVTEX message",
+    body: "Each NAVTEX message in the decode panel now names the coast station that sent it, and the map marks the NAVTEX stations.",
+  },
+  {
+    version: "0.67.0.0",
+    date: "2026-12-02",
+    issue: 216,
+    title: "Read NAVTEX maritime broadcasts",
+    body: "The decode panel can now show NAVTEX, the text bulletins of maritime safety warnings and weather sent to ships. Pick NAVTEX, then tune 518, 490 or 4209.5 kHz with one button.",
+  },
+  {
+    version: "0.64.24.0",
+    date: "2026-11-28",
+    issue: 127,
+    title: "See what changed in the shortwave schedule",
+    body: "A new page lists the last 30 days of changes to the shortwave schedule, newest first: new stations, stations no longer listed, and broadcasts that moved to another frequency or time.",
+  },
+  {
+    version: "0.64.23.0",
+    date: "2026-11-28",
+    issue: 129,
+    title: "A page for every broadcaster",
+    body: "Each station in the shortwave schedule has its own page, with its frequencies this season, their times in UTC and in your own time zone, its languages and where it’s aimed.",
+  },
+  {
+    version: "0.64.22.0",
+    date: "2026-11-28",
+    issue: 97,
+    title: "Take your saved frequencies to another device",
+    body: "Saved frequencies can now be exported to a file, imported in another browser or on another device, or shared as a link.",
+  },
+  {
+    version: "0.64.0.0",
+    date: "2026-11-26",
+    issue: 150,
+    title: "Say whether you heard WWV or WWVH",
+    body: "On 2.5, 5, 10 and 15 MHz, where both time stations share the dial, “Did you hear it?” asks which one you heard: WWV has a man’s voice, WWVH a woman’s.",
+  },
+  {
+    version: "0.58.0.0",
+    date: "2026-11-25",
+    issue: 103,
+    title: "A page for every signal station",
+    body: "Each signal station, such as UVB-76, has its own page: what it is and its other names, where it’s sent from, its schedule in plain words, and where to read more.",
+  },
+  {
+    version: "0.54.0.0",
+    date: "2026-11-25",
+    issue: 99,
+    title: "Signal stations",
+    body: "A new section lists the shortwave oddities people go looking for: time signals like WWV, markers like UVB-76 “The Buzzer”, and numbers stations.",
+  },
+  {
+    version: "0.49.0.0",
+    date: "2026-11-25",
+    issue: 92,
+    title: "Decode RTTY",
+    body: "Pick RTTY in the decode panel and the text of radioteletype stations shows under the waterfall. It decodes on the receiver you’re already using, so it takes no extra slot on the volunteer’s receiver.",
+  },
+  {
+    version: "0.48.0.0",
+    date: "2026-11-23",
+    issue: 106,
+    title: "A UTC clock in the header",
+    body: "The header shows the UTC date and time, ticking each second, so you can read any schedule without checking another clock. It follows the server’s time, so it’s right even when your device’s clock is off.",
+  },
+  {
+    version: "0.45.0.0",
+    date: "2026-11-22",
+    issue: 90,
+    title: "Keep tuning without scrolling back up",
+    body: "Scroll past the tuning controls and a bar pins to the top of the window with the frequency, the modes, the receiver and Listen.",
+  },
+];
+
+/** The newest entry's version: the release this build's listeners last got something new in. */
+export const LATEST_LISTENER_RELEASE: string = WHATS_NEW[0]!.version;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-12-02" as "2 Dec 2026", read as a calendar date (no time zone can move it a day). */
+export function entryDate(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return `${d} ${MONTHS[m! - 1]} ${y}`;
+}

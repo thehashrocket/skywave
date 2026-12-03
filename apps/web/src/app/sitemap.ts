@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * The pages search engines should find (#103): the main page, the owners
- * page, the signal stations index and each station's page, the NAVTEX stations (#217), then the
+ * page, what's new (#225), the signal stations index and each station's page, the NAVTEX stations
+ * (#217), then the
  * broadcasters index, its change log (#127) and each broadcaster's page this season (#129; catalog
  * stations are already listed at /signals), all on the site's own address
  * (siteUrl), never one that redirects.
@@ -21,6 +22,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     { url: at("/"), changeFrequency: "weekly", priority: 1 },
     { url: at("/owners"), changeFrequency: "monthly", priority: 0.3 },
+    { url: at("/whats-new"), changeFrequency: "weekly", priority: 0.4 },
     { url: at("/signals"), changeFrequency: "weekly", priority: 0.8 },
     ...SIGNAL_STATIONS.map((s) => ({
       url: at(`/signals/${s.slug}`),

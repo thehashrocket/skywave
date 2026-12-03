@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import type { NextConfig } from "next";
 
 /**
@@ -36,11 +39,48 @@ export function assertCronSecretSet(env: Record<string, string | undefined>): vo
   }
 }
 
+/** What a listener's browser runs, relative to apps/web: a change anywhere here is a new web build. */
+export const WEB_BUILD_INPUTS = ["src", "public", "package.json", "next.config.ts", "tsconfig.json"];
+const NOT_SHIPPED = /\.test\.tsx?$/;
+
+/**
+ * The update bar's build id (#225): a hash of the web app's own source, not
+ * the commit, so a merge that only touches the radio service, the docs or
+ * the root lockfile deploys the same id and open tabs aren't asked to reload
+ * for nothing. Tests are left out; a dependency bump that leaves package.json
+ * alone, or a changed environment variable, keeps the id too (no prompt).
+ * Empty off Vercel, and when the build runs from a folder without the app's
+ * src (a moved Root Directory would otherwise hash the same few files on every
+ * deploy and never prompt): no build id, no update bar.
+ */
+export function webBuildId(env: Record<string, string | undefined>, root: string = process.cwd()): string {
+  if (!env.VERCEL || !existsSync(join(root, "src"))) return "";
+  const files: string[] = [];
+  for (const input of WEB_BUILD_INPUTS) {
+    const at = join(root, input);
+    if (!existsSync(at)) continue;
+    if (statSync(at).isFile()) files.push(at);
+    else
+      for (const name of readdirSync(at, { recursive: true, encoding: "utf8" })) {
+        const file = join(at, name);
+        if (!NOT_SHIPPED.test(name) && statSync(file).isFile()) files.push(file);
+      }
+  }
+  const hash = createHash("sha256");
+  for (const file of files.map((f) => relative(root, f).split("\\").join("/")).sort()) {
+    hash.update(file).update("\0").update(readFileSync(join(root, file))).update("\0");
+  }
+  return hash.digest("hex").slice(0, 16);
+}
+
 assertRadioTokenGuarded(process.env);
 assertCronSecretSet(process.env);
 
 const config: NextConfig = {
   reactStrictMode: true,
+  // The web build's id, inlined so the page and the server agree on it
+  // (lib/release-watch.ts, #225; webBuildId above).
+  env: { NEXT_PUBLIC_SKYWAVE_BUILD: webBuildId(process.env) },
   // Next only serves dev resources to localhost by default; without this,
   // opening the app at 127.0.0.1 loads a page whose buttons do nothing.
   allowedDevOrigins: ["127.0.0.1"],

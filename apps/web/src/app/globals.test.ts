@@ -8,6 +8,7 @@ const css = readFileSync(new URL("apps/web/src/app/globals.css", REPO), "utf8");
 const sources = [
   new URL("./page.tsx", import.meta.url),
   new URL("./owners/page.tsx", import.meta.url),
+  new URL("./whats-new/page.tsx", import.meta.url),
   ...readdirSync(new URL("../components/", import.meta.url))
     .filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx"))
     .map((f) => new URL(`../components/${f}`, import.meta.url)),
@@ -154,7 +155,7 @@ describe("globals.css", () => {
       expect(undone, `${selector} set back to --rule by another rule`).toBe(false);
     }
     // Any deep-fill well with a 1px --rule border is a missed field, except these non-field surfaces (owner scope, #174).
-    const notFields = new Set([".receiver-switch", ".chip", ".analytics-consent"]);
+    const notFields = new Set([".receiver-switch", ".chip", ".analytics-consent", ".update-notice"]);
     const missed = rules
       .filter((r) => /background:\s*var\(--enamel-deep\)/.test(r.body) && /border:\s*1px solid var\(--rule\)/.test(r.body))
       .flatMap((r) => r.sels)
@@ -357,6 +358,22 @@ describe("globals.css", () => {
     expect(phoneHeader).toMatch(/flex-wrap:\s*wrap\s*;/);
   });
 
+  // Value: protects=the page gets room at the bottom only for the bars that are up: none with no bar, 8rem for one, 14rem for both, and never because of the stack or its always-present status line, so no visitor gets a blank gap and the footer's Cookie settings never hides under a bar (ER-D5); fails_when=a padding rule keys on .bottom-notices or its children, the one-bar or two-bar rule goes, or the cookie bar keeps its own position: fixed inside the stack; why_new=#225 eng re-review ER-D5; seam=none; no_claim=jsdom has no layout, so real bar heights are checked locally (ER-D6)
+  it("pads the page for the bars shown, never for the stack", () => {
+    const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const root of ["html", "body"]) {
+      const prop = root === "html" ? "scroll-padding-bottom" : "padding-bottom";
+      for (const one of [".update-notice", ".analytics-consent"]) {
+        expect(declares(text, `${root}:has(${one})`, new RegExp(`${prop}:\\s*8rem`)), `${root} ${one} alone`).toBe(true);
+      }
+      expect(declares(text, `${root}:has(.update-notice):has(.analytics-consent)`, new RegExp(`${prop}:\\s*14rem`)), `${root} both bars`).toBe(true);
+    }
+    const padded = [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , body]) => /padding-bottom/.test(body!)).map(([, sel]) => sel!);
+    expect(padded.filter((sel) => /bottom-notices|visually-hidden|> \.analytics-consent/.test(sel))).toEqual([]);
+    expect(ruleBody(".bottom-notices")).toMatch(/position:\s*fixed/);
+    expect(ruleBody(".analytics-consent,\n.update-notice")).not.toMatch(/position/);
+  });
+
   // Value: protects=on /owners and /signals the header's lone "skywave" link keeps its text width in the grid, so blank header space doesn't link home; fails_when=.owners-wordmark loses justify-self: start and the link stretches across the ≤720px grid's wide column; why_new=the Step 9 review found the stretch at 521-720px, which no test covered; seam=none; no_claim=jsdom has no layout, so this reads the CSS and does not prove the rendered click area
   it("keeps the secondary pages' wordmark link to its text width in the header grid", () => {
     expect(ruleBody(".owners-wordmark")).toMatch(/justify-self:\s*start\s*;/);
@@ -402,6 +419,15 @@ describe("globals.css", () => {
       expect(color, `${selector} color`).toBeDefined();
       expect(contrast(token(color!, palette), token("--enamel", palette)), `${selector} ${color} on --enamel`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  // Value: protects=decoded text in the panel's corners stays readable: a tall NAVTEX log isn't clipped into a stadium whose round ends hide the first and last characters of its top and bottom lines; fails_when=.decode-text goes back to --radius-knob (999px) or any radius past a few px; why_new=the pill radius shipped with #216 and cut off NAVTEX text on production; seam=none; no_claim=source text, not rendering; resolves the token from :root only
+  it("keeps the decoded text box's corners square enough not to clip its text", () => {
+    const radius = /border-radius:\s*([^;]+);/.exec(ruleBody(".decode-text"))?.[1]?.trim();
+    expect(radius, ".decode-text border-radius").toBeDefined();
+    const name = /var\((--[\w-]+)\)/.exec(radius!)?.[1];
+    const value = name ? new RegExp(`${name}\\s*:\\s*([^;]+);`).exec(ruleBody(":root"))?.[1]?.trim() ?? "" : radius!;
+    expect(parseFloat(value), `.decode-text radius ${radius} = ${value}`).toBeLessThanOrEqual(8);
   });
 
   // Value: protects=Auto on a light device and an explicit Light choice show the same palette; fails_when=a token is added to or changed in one light block only; why_new=#227 needs the palette in two selectors (a media query can't share a rule with an attribute selector); seam=none; no_claim=which block a browser applies (source text only)

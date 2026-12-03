@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { assertCronSecretSet, assertRadioTokenGuarded } from "./next.config";
+import { assertCronSecretSet, assertRadioTokenGuarded, webBuildId } from "./next.config";
 
 describe("assertRadioTokenGuarded", () => {
   it("fails a Vercel build with the token and no password", () => {
@@ -37,5 +40,41 @@ describe("assertCronSecretSet", () => {
     expect(() => assertCronSecretSet({ VERCEL_ENV: "production", CRON_SECRET: "s" })).not.toThrow();
     expect(() => assertCronSecretSet({ VERCEL_ENV: "preview" })).not.toThrow();
     expect(() => assertCronSecretSet({})).not.toThrow();
+  });
+});
+
+describe("webBuildId (#225)", () => {
+  const app = () => {
+    const root = mkdtempSync(join(tmpdir(), "webbuild-"));
+    mkdirSync(join(root, "src/lib"), { recursive: true });
+    writeFileSync(join(root, "package.json"), "{}");
+    writeFileSync(join(root, "src/lib/a.ts"), "export const a = 1;");
+    return root;
+  };
+
+  // Value: protects=a merge that only touches the radio service, docs or tests keeps the web build id, so open tabs aren't asked to reload for a change they can't see, while any shipped web file changes it; fails_when=the id goes back to the commit SHA, test files count, or a source edit keeps the same id; why_new=#225 owner ruling after 5 of 8 production deploys were non-web; seam=a temp app folder; no_claim=Vercel's build working directory (process.cwd() is apps/web there)
+  it("changes with the web app's shipped files, never with tests or files outside it", () => {
+    const root = app();
+    const first = webBuildId({ VERCEL: "1", VERCEL_GIT_COMMIT_SHA: "aaa" }, root);
+    expect(first).toMatch(/^[0-9a-f]{16}$/);
+    expect(webBuildId({ VERCEL: "1", VERCEL_GIT_COMMIT_SHA: "bbb" }, root)).toBe(first);
+    writeFileSync(join(root, "src/lib/a.test.ts"), "test");
+    writeFileSync(join(root, "README.md"), "docs");
+    expect(webBuildId({ VERCEL: "1" }, root)).toBe(first);
+    writeFileSync(join(root, "src/lib/a.ts"), "export const a = 2;");
+    expect(webBuildId({ VERCEL: "1" }, root)).not.toBe(first);
+  });
+
+  // Value: protects=local and test builds have no build id, so dev never stamps headers or shows the bar; fails_when=the id is computed off Vercel; why_new=#225; seam=env object; no_claim=none beyond protects
+  it("is empty off Vercel", () => {
+    expect(webBuildId({}, app())).toBe("");
+  });
+
+  // Value: protects=a build run from a folder without the app's src (a moved Root Directory) gets no build id, rather than one hashed from a few root files that never changes; fails_when=a missing src still yields a 16-hex id; why_new=#225 /gstack-ship adversarial finding 2, owner chose fix now; seam=a temp folder with package.json but no src; no_claim=Vercel's Root Directory setting itself
+  it("is empty when the build folder has no src", () => {
+    const root = mkdtempSync(join(tmpdir(), "webbuild-"));
+    writeFileSync(join(root, "package.json"), "{}");
+    writeFileSync(join(root, "tsconfig.json"), "{}");
+    expect(webBuildId({ VERCEL: "1" }, root)).toBe("");
   });
 });

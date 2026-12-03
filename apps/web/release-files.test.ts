@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { compareVersions } from "@/lib/release-watch";
 
 // The repository root: VERSION and CHANGELOG.md live there, two levels above apps/web.
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -12,13 +13,8 @@ const headings = [...changelog.matchAll(/^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})/
   date: date!,
 }));
 
-const parts = (v: string) => v.split(".").map(Number);
-/** Negative when a is the older version. */
-const compare = (a: string, b: string) => {
-  const [x, y] = [parts(a), parts(b)];
-  for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i]! - y[i]!;
-  return 0;
-};
+/** Negative when a is the older version (the update bar's own compare, #225). */
+const compare = (a: string, b: string) => compareVersions(a, b) ?? NaN;
 
 describe("release files", () => {
   // Value: protects=VERSION is the four-part number /ship bumps, and the newest CHANGELOG entry is that release, so a bump never ships without its entry or the reverse; fails_when=VERSION is hand-edited to another format, or bumped without moving the CHANGELOG heading; why_new=VERSION and CHANGELOG.md are new (0.44.0.0); seam=reads the files; no_claim=the entry's wording describes the release

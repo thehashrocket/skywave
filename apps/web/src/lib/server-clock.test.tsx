@@ -28,6 +28,7 @@ import {
   serverOffset,
   settleServerClock,
 } from "./server-clock";
+import { BUILD_HEADER, RELEASE_HEADER, getReleaseState, resetReleaseWatch } from "./release-watch";
 import { Providers, useTRPC } from "./trpc";
 
 const headers = (h: Record<string, string>) => new Headers(h);
@@ -517,6 +518,26 @@ describe("serverNow", () => {
     );
     await clockedFetch("/api/trpc/clock");
     expect(serverNow()).toBe(stamp);
+  });
+
+  // Value: protects=a reply that also carries the build and release headers is still measured, and hands its build to release-watch, so the update bar rides the same replies as the clock (D12); fails_when=the release read stops the measurement or never reaches release-watch; why_new=#225 (D12 regression contract); seam=fake timers, a stubbed fetch, env stub for this tab's build; no_claim=the bar's wording (release-watch tests)
+  it("measures a reply with the release headers and passes its build on", async () => {
+    vi.useFakeTimers({ now: TRUE_MS });
+    vi.stubEnv("NEXT_PUBLIC_SKYWAVE_BUILD", "own");
+    resetReleaseWatch();
+    const stamp = TRUE_MS + 7_000;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, {
+        status: 204,
+        headers: { [SERVER_MS_HEADER]: String(stamp), [BUILD_HEADER]: "newer", [RELEASE_HEADER]: "999.0.0.0" },
+      })),
+    );
+    await clockedFetch("/api/trpc/clock");
+    expect(serverNow()).toBe(stamp);
+    expect(getReleaseState().notice).toEqual({ build: "newer", features: true });
+    resetReleaseWatch();
+    vi.unstubAllEnvs();
   });
 
   // Value: protects=a listener that throws neither fails the response that measured the clock (a tRPC call) nor keeps the other listeners from hearing; fails_when=listeners run bare inside noteResponse; why_new=clock-edges TODO; seam=console.error spied; no_claim=none beyond protects

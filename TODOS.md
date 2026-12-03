@@ -691,6 +691,32 @@ Which rule ranked a version 14 run isn't stored (owner, 2026-12-03: infer it rat
 **Priority:** P1
 **Depends on:** The path-offer deploy
 
+### Update bar: live check on the next listener release (#225 follow-up)
+
+**What:** Before merging the first listener release after #225, open the live site in a tab (on the build that has the update bar) with nothing playing. Merge, wait for the deploy, then go back to that tab. Within a few seconds of the tab becoming visible, or 10 minutes at most, the bar should appear and read "skywave has new features. Reload to get them." If it never appears, check Vercel Skew Protection (it pins an old tab's requests to its own deployment) and whether `x-skywave-build` reaches the browser on a HEAD to `/api/trpc/clock`. Also note `x-skywave-build` before and after the next radio- or docs-only merge: it should not change, and no bar should show (the build id hashes the web app's source, `webBuildId` in `apps/web/next.config.ts`).
+
+**Why:** Owner D8 (2026-12-02). No unit test reaches Vercel: Skew Protection, caching or a header stripped at the edge would hide every new build, and nobody would notice, because a missing bar looks like no deploy.
+
+**Context:** `apps/web/src/lib/release-watch.ts` (doc comment states the Skew Protection assumption), `apps/web/src/app/api/trpc/[trpc]/route.ts` (stamps the headers), `apps/web/src/components/UpdateNotice.tsx` (own HEAD check on mount, on becoming visible, every 10 minutes while visible).
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** #225 deployed, then the next listener-facing release
+
+### Update bar: small edges left after the #225 reviews (#225 follow-up)
+
+**What:** Close the low-severity edges the #225 /gstack-ship reviews noted, each with a test:
+1. The build id leaves out `pnpm-lock.yaml`, so a lockfile-only dependency bump inside a caret range (for example `@trpc/client`, `superjson`) changes the shipped client without a prompt (`webBuildId` in `apps/web/next.config.ts`, documented there). Decide whether wire-format drift is worth hashing the root lockfile.
+2. A build run from a folder without `src` (a moved Vercel Root Directory) now gets no build id, which silently turns the bar off. Consider a build warning, or failing the Vercel build, so the misconfiguration shows.
+3. After storage refused a write, `readSeen` keeps returning this tab's in-memory copy, even when another tab later stores a different value (`unsaved` in `apps/web/src/lib/release-watch.ts`). Clear it on the storage event, or prefer the stored value when it is newer.
+4. If `<main>.focus()` quietly fails after Later (for example `<main>` hidden), the tabindex Later added stays until `<main>` next loses focus (`later` in `apps/web/src/components/UpdateNotice.tsx`).
+
+**Why:** Reviewers rated each Low with Blocks: no. Owner D3 (2026-12-02) kept item 1 as a note. Items 2–4 came from the round that checked the fixes, and the owner's standing rule caps later rounds at blockers. None touch audio or Kiwi channels: each only decides whether the bar or the "New" marker shows.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** #225 deployed
+
 ## Completed
 
 ### Check the seen-stations list fills after the #129 deploy

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Broadcast } from "@/lib/eibi";
 import type { Receiver } from "@/lib/kiwi-list";
+import { getReleaseState, resetReleaseWatch } from "@/lib/release-watch";
 import { noteResponse, resetServerClock } from "@/lib/server-clock";
 import { activeChannelAt, findStation } from "@/lib/signal-stations";
 import { fakeIntersectionObserver } from "@/test/fake-intersection-observer";
@@ -5219,5 +5220,34 @@ describe("ListenPage", () => {
     const readout = col.querySelector("form.readout")!;
     expect(readout.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(readout.contains(copy)).toBe(false);
+  });
+});
+
+describe("the update bar's audio hold (#225)", () => {
+  afterEach(() => resetReleaseWatch());
+
+  // Value: protects=the update bar waits while anything is starting or playing (a reload would end it) and shows when the player is idle or has errored (D16, DR-D6); fails_when=a busy state lets the bar through, or idle or an error keeps it held; why_new=#225 (D16, one row per state); seam=use-radio mocked; no_claim=the bar's own rendering (UpdateNotice.test.tsx)
+  it.each([
+    ["idle", { state: "idle" }, false, false, false],
+    ["connecting", { state: "connecting" }, false, false, true],
+    ["tuning from idle", { state: "idle" }, true, false, true],
+    ["listening", { state: "listening" }, false, false, true],
+    ["sound paused", { state: "listening" }, false, true, true],
+    ["an error", { state: "error", message: "refused" }, false, false, false],
+  ] as const)("on %s", (_, status, tuning, suspended, want) => {
+    radio.status = status as RadioStatus;
+    radio.tuning = tuning;
+    radio.audioSuspended = suspended;
+    render(<ListenPage />);
+    expect(getReleaseState().held).toBe(want);
+  });
+
+  // Value: protects=leaving the player mid-Listen (client navigation) lifts the hold, so the bar can show on the next page (D16; eng re-review outside #4); fails_when=busy stays set after the player unmounts and the bar never shows until a full reload; why_new=#225 eng re-review; seam=use-radio mocked; no_claim=Next's client navigation
+  it("lifts the hold when the player unmounts", () => {
+    radio.status = { state: "listening" };
+    const { unmount } = render(<ListenPage />);
+    expect(getReleaseState().held).toBe(true);
+    unmount();
+    expect(getReleaseState().held).toBe(false);
   });
 });

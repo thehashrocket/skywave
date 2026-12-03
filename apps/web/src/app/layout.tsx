@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { SiteAnalytics } from "@/components/SiteAnalytics";
 import { AnalyticsConsent } from "@/components/AnalyticsConsent";
+import { UpdateNotice } from "@/components/UpdateNotice";
 import { siteUrl } from "@/lib/site-url";
 import { THEME_SCRIPT } from "@/lib/theme";
 import { Providers } from "@/lib/trpc";
@@ -36,7 +37,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <Providers>{children}</Providers>
         <SiteAnalytics />
-        <AnalyticsConsent />
+        {/* One fixed stack at the bottom, so the update bar and the cookie bar never overlap (#225). */}
+        <div className="bottom-notices">
+          <UpdateNotice />
+          <AnalyticsConsent />
+        </div>
       </body>
     </html>
   );

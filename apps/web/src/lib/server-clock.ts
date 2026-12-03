@@ -35,6 +35,8 @@
  * time can tell whether that time was later found wrong.
  */
 
+import { noteServerRelease } from "./release-watch";
+
 /** The response header that carries the server's time in ms since the epoch (set by the tRPC route). */
 export const SERVER_MS_HEADER = "x-server-ms";
 
@@ -334,7 +336,8 @@ export function onServerOffset(listener: () => void): () => void {
 
 /**
  * `fetch`, noting the server's clock from each usable response (noteResponse
- * decides which count). Given to the tRPC links, so every request measures.
+ * decides which count) and its build (release-watch, #225). Given to the tRPC
+ * links, so every request measures.
  */
 export const clockedFetch: typeof fetch = async (input, init) => {
   // The round trip on the monotonic clock: setting the computer's clock while
@@ -343,6 +346,7 @@ export const clockedFetch: typeof fetch = async (input, init) => {
   const res = await fetch(input, init);
   const receivedAt = Date.now();
   noteResponse(res.headers, receivedAt - (performance.now() - sentPerf), receivedAt);
+  noteServerRelease(res.headers);
   return res;
 };
 
