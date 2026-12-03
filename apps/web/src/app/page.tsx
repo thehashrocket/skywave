@@ -69,7 +69,8 @@ import { useBetterReceiver } from "@/lib/use-better-receiver";
 import { useMapAdmission } from "@/lib/use-map-admission";
 import { useListenTracking } from "@/lib/use-listen-tracking";
 import { signalAsk, signalGroupAsk, type BeaconPick, type GroupAnswer, type Outcome } from "@/lib/reception";
-import { useRadio } from "@/lib/use-radio";
+import { useRadio, type DecodedOrigin } from "@/lib/use-radio";
+import type { LatLon } from "@/lib/great-circle";
 import { useReceptionPrompt } from "@/lib/use-reception-prompt";
 import { useSubmitGroupReport, useSubmitReport } from "@/lib/use-submit-report";
 import { useNextSeasonHints, useSchedule } from "@/lib/use-schedule";
@@ -1413,16 +1414,24 @@ export default function ListenPage() {
   );
   // Where each NAVTEX message header came in (#217 review), from where the service
   // was when it sent it: the NAVTEX frequency (null off all three) and that
-  // receiver's position when the list has it. The decode panel names each
-  // message's station by these, so a retune or a receiver switch renames none.
+  // receiver's position, kept from the first time the list gives it (#217 final
+  // review): a list refresh that moves or drops that receiver renames nothing.
+  // The decode panel names each message's station by these, so a retune or a
+  // receiver switch renames none either.
+  const originPlaces = useRef(new WeakMap<DecodedOrigin, LatLon>());
   const headerOrigins = useMemo(
     () =>
       radio.decodedOrigins.map((o) => {
-        const r = o ? findReceiver(receivers, o.host, o.port) : undefined;
-        return {
-          khz: o ? (channelAtDial(o.freqKhz)?.khz ?? null) : null,
-          place: r?.lat !== undefined && r.lon !== undefined ? { lat: r.lat, lon: r.lon } : undefined,
-        };
+        if (!o) return { khz: null, place: undefined };
+        let place = originPlaces.current.get(o);
+        if (!place) {
+          const r = findReceiver(receivers, o.host, o.port);
+          if (r?.lat !== undefined && r.lon !== undefined) {
+            place = { lat: r.lat, lon: r.lon };
+            originPlaces.current.set(o, place);
+          }
+        }
+        return { khz: channelAtDial(o.freqKhz)?.khz ?? null, place };
       }),
     [radio.decodedOrigins, receivers],
   );

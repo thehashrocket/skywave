@@ -272,6 +272,30 @@ F06 (#148, owner 2026-11-25): Priyom lists its slots as RTTY ("F06a 17532kHz RTT
 **Priority:** P3
 **Depends on:** #217 deployed
 
+### NAVTEX map: ring only a message the panel shows (#217 follow-up)
+
+**What:** Have the map's red "likely sender of the last message" ring follow the last message the decode panel shows, not the last one in the log, so a message type hidden by the panel's filter isn't ringed.
+
+**Why:** #217's final review (owner, D10: note it, fix later): with weather forecasts hidden, a forecast that arrives last still has its sender ringed on the map while the panel doesn't show it, and the legend says "last message".
+
+**Context:** The filter's hidden groups live in `DecodePanel` (`loadHiddenGroups`/`saveHiddenGroups` in `apps/web/src/lib/navtex.ts`). The page builds the layer from `lastStationLetter(radio.decoded)` and `headerOrigins.at(-1)` in `apps/web/src/app/page.tsx`. Lift the hidden groups to the page, or have the panel report its last shown header.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** #217 deployed
+
+### NAVTEX: a header joined across a hand retune gets a station name (#217 follow-up)
+
+**What:** Stop text from two frequencies joining into one NAVTEX header: when a chunk's origin differs from the last chunk's, put a gap mark (or another break) between them in `appendTagged` (`apps/web/src/lib/navtex.ts`).
+
+**Why:** #217's final review (owner, D11: note it, fix later): if the old frequency's text ends mid-header ("ZCZC K") and the new one's first text completes it ("E01"), the joined header reads as a real message and the panel names a station for it. The joining predates #217 (#216); the station name is new. The channel buttons clear the panel, so only a hand-moved dial hits it.
+
+**Context:** Weigh it against a gap mark showing in the text on every hand retune. `DecodedOrigin` (`apps/web/src/lib/use-radio.ts`) already tells chunks from two frequencies apart.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** #217 deployed
+
 ### Signal stations with several transmitter sites (#148 follow-up)
 
 **What:** Give stations that transmit from several sites either a lower transmitter confidence or support for more than one site in the catalog (`Transmitter` in `apps/web/src/lib/signal-stations.ts`), so receiver ranking for Listen uses a site the slot could really come from.

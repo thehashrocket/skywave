@@ -4860,7 +4860,7 @@ describe("ListenPage", () => {
     expect(radio.setDecode).toHaveBeenLastCalledWith(null);
   });
 
-  // Value: protects=#217 the map gets a NAVTEX layer only while the NAVTEX decoder is on, carrying the NAVTEX frequency the dial is on (null off all three), the last decoded header's letter, and the frequency and receiver position that message came in with (review D6/D7), and the decode panel names each message's station from its own origin, even while the decoder shows an error; fails_when=the page passes the dial (516.3) rather than the channel (518), takes the first header's letter, names or rings a message for the dial or receiver now rather than where it came in, drops names while the decoder errs, or keeps the layer with RTTY on; why_new=ship coverage audit: page.tsx's navtexLayer wiring had no test (MapPanel mocked without navtex); seam=MapPanel and useRadio mocked (decodedOrigins as use-radio gives it); no_claim=the map's drawing (model and adapter tests), where use-radio says text came from (use-radio tests)
+  // Value: protects=#217 the map gets a NAVTEX layer only while the NAVTEX decoder is on, carrying the NAVTEX frequency the dial is on (null off all three), the last decoded header's letter, and the frequency and receiver position that message came in with (review D6/D7), and the decode panel names each message's station from its own origin, even while the decoder shows an error; fails_when=the page passes the dial (516.3) rather than the channel (518), takes the first header's letter, names or rings a message for the dial or receiver now rather than where it came in, renames one when a list refresh drops its receiver (final review D9), drops names while the decoder errs, or keeps the layer with RTTY on; why_new=ship coverage audit: page.tsx's navtexLayer wiring had no test (MapPanel mocked without navtex); seam=MapPanel and useRadio mocked (decodedOrigins as use-radio gives it); no_claim=the map's drawing (model and adapter tests), where use-radio says text came from (use-radio tests)
   it("hands the map and decode panel the NAVTEX layer while NAVTEX decodes", () => {
     const elsewhere = { host: "far.example", port: 8073 };
     receiverList.data = { receivers: [{ ...listed, lat: 51.5, lon: -0.1 }] };
@@ -4894,8 +4894,13 @@ describe("ListenPage", () => {
     view.rerender(<ListenPage />);
     expect(layer()).toBe("off");
     expect(headers().at(-1)).toBe("Station K (Niton, UK) · Weather forecast · No. 03");
-    // One from a receiver the list doesn't place: candidates, and no place to ring by.
+    // A list refresh that drops the receiver renames nothing already in, and the ring stays.
     radio.decodeState = { mode: "navtex", state: "locked", reverse: false };
+    receiverList.data = { receivers: [] };
+    view.rerender(<ListenPage />);
+    expect(headers().at(-1)).toBe("Station K (Niton, UK) · Weather forecast · No. 03");
+    expect(JSON.parse(layer()!)).toEqual({ khz: 518, heard: "K", heardKhz: 518, place: { lat: 51.5, lon: -0.1 } });
+    // One from a receiver the list doesn't place: candidates, and no place to ring by.
     radio.decoded += "NNNN\nZCZC KE04\nSNOW\n";
     radio.decodedOrigins = [...radio.decodedOrigins, { ...elsewhere, freqKhz: 516.3 }];
     view.rerender(<ListenPage />);
