@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Receiver } from "@/lib/kiwi-list";
+import { stationFeatures, type StationRow, type StationSite } from "@/lib/station-map-model";
 import ReceiverMap, { type ReceiverMapProps } from "./ReceiverMap";
 
 const fake = vi.hoisted(() => {
@@ -23,6 +24,24 @@ const fake = vi.hoisted(() => {
     });
     addControl = vi.fn();
     touchZoomRotate = { disableRotation: vi.fn() };
+    images = new Set<string>();
+    hasImage = (id: string) => this.images.has(id);
+    addImage = vi.fn((id: string) => {
+      this.images.add(id);
+    });
+    setProjection = vi.fn();
+    layout = new Map<string, unknown>();
+    setLayoutProperty = vi.fn((layer: string, name: string, value: unknown) => {
+      this.layout.set(`${layer}.${name}`, value);
+    });
+    center = { lng: 0, lat: 0 };
+    getCenter() {
+      return this.center;
+    }
+    // A view of x/y (lon/lat) 0..200, matching project() below.
+    getBounds() {
+      return { contains: ([lon, lat]: [number, number]) => lon >= 0 && lon <= 200 && lat >= 0 && lat <= 200 };
+    }
     constructor(readonly options: Record<string, unknown>) {
       if (FakeMap.failNext) {
         FakeMap.failNext = false;
@@ -639,5 +658,147 @@ describe("ReceiverMap", () => {
       act(() => map().emit("sourcedata", { sourceId: "openmaptiles" }));
       expect(wide.classList.contains("maplibregl-compact-show")).toBe(true);
     });
+  });
+});
+
+function stationRow(key: string, over: Partial<StationRow> = {}): StationRow {
+  return {
+    key,
+    khz: 9_535,
+    station: `${key} station`,
+    lang: "D",
+    language: "German",
+    minutesLeft: 14,
+    drm: false,
+    href: `/stations/${key}`,
+    ...over,
+  };
+}
+function site(key: string, lon: number, lat: number, rows: StationRow[], over: Partial<StationSite> = {}): StationSite {
+  return { key, source: "eibi", lat, lon, confidence: "known", name: key, label: `${key}, Somewhere`, rows, ...over };
+}
+// "eibi:near" sits beside receiver a.example (100, 100); "eibi:away" on its own.
+const NEAR = site("eibi:near", 102, 100, [stationRow("dw"), stationRow("drm", { drm: true, station: "DRM one" })]);
+const AWAY = site("eibi:away", 50, 50, [stationRow("rf", { khz: 6_000 })]);
+const SITES_NOW = [AWAY, NEAR];
+const LAYER = stationFeatures(SITES_NOW);
+const click = (x: number, y: number) =>
+  act(() => map().emit("click", { point: { x, y }, lngLat: { lng: 0, lat: 0 }, originalEvent: {} }));
+
+describe("ReceiverMap world map layers", () => {
+  // Value: protects=D10 the radio, mast and diamond icons are added as SDF images at the 2x pixel ratio once the style is in, before anything is drawn with them; fails_when=icons are added before style.load (MapLibre drops them), without sdf (icon-color can't tint), or twice; why_new=D10, DD12; seam=mocked map; no_claim=how they look
+  it("adds the SDF icons once the style is in", () => {
+    setup();
+    expect(map().addImage).not.toHaveBeenCalled();
+    load();
+    expect(map().addImage).toHaveBeenCalledWith("icon-radio", expect.anything(), { sdf: true, pixelRatio: 2 });
+    expect(map().addImage).toHaveBeenCalledTimes(6);
+  });
+
+  // Value: protects=P1/X6 the station layer is pushed once per new layer, while dial moves only flip the onDial feature-state of the sites that changed and update the lit sites' frequency label; fails_when=a dial drag or S-meter re-render re-runs setData, or stale lit sites stay lit; why_new=P1, X6, DD14; seam=mocked map; no_claim=MapLibre keeping state across setData
+  it("draws stations once and lights only the sites that change on a dial move", () => {
+    const { rerender } = setup({ stationLayer: LAYER, stationSites: SITES_NOW, dialKeys: new Set(["eibi:near"]) });
+    load();
+    const stations = map().getSource("stations")!;
+    expect(stations.setData).toHaveBeenCalledTimes(1);
+    expect(stations.setData).toHaveBeenCalledWith(LAYER);
+    expect(map().setFeatureState).toHaveBeenCalledWith({ source: "stations", id: "eibi:near" }, { onDial: true });
+    expect(map().layout.get("station-dial-label.text-field")).toBe("9,535");
+
+    map().setFeatureState.mockClear();
+    rerender({ freqKhz: 6_000, dialKeys: new Set(["eibi:away"]) });
+    expect(stations.setData).toHaveBeenCalledTimes(1);
+    const calls = map().setFeatureState.mock.calls as unknown as [{ source: string }, unknown][];
+    const station = calls.filter(([id]) => id.source === "stations");
+    expect(station).toEqual([
+      [{ source: "stations", id: "eibi:near" }, { onDial: false }],
+      [{ source: "stations", id: "eibi:away" }, { onDial: true }],
+    ]);
+    expect(map().layout.get("station-dial-label.text-field")).toBe("6,000");
+  });
+
+  // Value: protects=D8/D11/X5/D22 a click on a spot with a receiver and a station opens one card with both: Listen for the receiver, and the site's rows with a new-tab page link and Tune, DRM rows without Tune; Tune hands the row and site to the page and closes the card; fails_when=stations can't be clicked, the card shows only one kind, a DRM row can be tuned, or the link leaves the player; why_new=D8, D11, X5, D22; seam=mocked map; no_claim=the page's tune path (page test)
+  it("lists receivers and stations together, and Tune hands the row to the page", () => {
+    const onTune = vi.fn();
+    setup({ stationLayer: LAYER, stationSites: SITES_NOW, onTune });
+    load();
+    click(101, 100);
+    const card = screen.getByRole("dialog", { name: "Receivers and stations here" });
+    expect(card.textContent).toContain("Receivers");
+    expect(card.textContent).toContain("On the air from here");
+    expect(card.textContent).toContain("eibi:near, Somewhere");
+    expect(card.textContent).toContain("9,535 kHz · German · 14 min left");
+    expect(card.textContent).toContain("Digital (DRM): can't be heard here");
+    const link = screen.getByRole("link", { name: /dw station/ });
+    expect(link).toMatchObject({ target: "_blank", rel: "noopener noreferrer" });
+    expect(screen.getAllByRole("button", { name: /^Tune to/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Tune to dw station, 9,535 kHz" }));
+    expect(onTune).toHaveBeenCalledWith(NEAR.rows[0], NEAR);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // Value: protects=DD10 an open card keeps a row whose slot has ended, marked "Ended" with Tune disabled, instead of the row vanishing under the listener; fails_when=a minute refresh rebuilds the card from the new sites; why_new=DD10; seam=mocked map; no_claim=the list's focus hold (mergeEndedRows tests)
+  it("marks a row Ended when its slot ends while the card is open", () => {
+    const { rerender } = setup({ stationLayer: LAYER, stationSites: SITES_NOW });
+    load();
+    click(50, 50);
+    expect((screen.getByRole("button", { name: "Tune to rf station, 6,000 kHz" }) as HTMLButtonElement).disabled).toBe(false);
+    rerender({ stationSites: [NEAR], stationLayer: stationFeatures([NEAR]) });
+    const tune = screen.getByRole("button", { name: "Tune to rf station, 6,000 kHz" });
+    expect((tune as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("dialog").textContent).toContain("6,000 kHz · German · Ended");
+  });
+
+  // Value: protects=DD26/E5/X1 the Stations box hides ordinary stations (layout visibility) and they can't be clicked, while a site on the dial stays clickable; on the globe, marks behind the horizon can't be hit; fails_when=hidden stations still open cards, a lit site becomes unreachable, or a click hits the far side of the globe; why_new=DD25, DD26, E5, X1; seam=mocked map; no_claim=MapLibre's own occlusion
+  it("keeps hidden stations and far-side marks out of clicks", () => {
+    const { rerender } = setup({ stationLayer: LAYER, stationSites: SITES_NOW, stationsShown: false });
+    load();
+    expect(map().layout.get("stations.visibility")).toBe("none");
+    click(50, 50);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    rerender({ dialKeys: new Set(["eibi:away"]) });
+    click(50, 50);
+    expect(screen.getByRole("dialog", { name: "eibi:away, Somewhere" })).toBeTruthy();
+
+    rerender({ stationsShown: true, projection: "globe" });
+    expect(map().setProjection).toHaveBeenLastCalledWith({ type: "globe" });
+    // The globe faces 0°, -170°: (50°E, 50°N) is past the horizon.
+    map().center = { lng: -170, lat: 0 };
+    click(50, 50);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // Value: protects=D9/D14 the first fix after Show my location brings an out-of-view point into view by panning, never zooming in past 4, and counts as the listener's move; a later fix or an in-view one doesn't move the camera; DD17/D28 the point and ring are drawn, the ring only at 8px or more; fails_when=every fix recentres the map, the move zooms in to street level, or a tiny ring is drawn; why_new=D9, D14, D28, E4; seam=mocked map; no_claim=geolocation (use-listener-location tests)
+  it("draws the listener and brings the first fix into view without zooming in", () => {
+    const fix = { lat: 300, lon: 300, accuracy: 20 };
+    const you = (f: typeof fix) => ({
+      point: { type: "FeatureCollection" as const, features: [] },
+      ring: { type: "Feature" as const, geometry: { type: "Polygon" as const, coordinates: [] }, properties: {} },
+      fix: f,
+    });
+    const { props, rerender } = setup();
+    load();
+    rerender({ locateRequest: 1 });
+    rerender({ you: you(fix) });
+    expect(map().getSource("you")!.setData).toHaveBeenCalled();
+    expect(map().layout.get("you-ring.visibility")).toBe("none");
+    expect(props.onUserMove).toHaveBeenCalledTimes(1);
+    expect(map().easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ center: [300, 300], zoom: 2 }));
+
+    map().easeTo.mockClear();
+    rerender({ you: you({ ...fix, lat: 310 }) });
+    expect(map().easeTo).not.toHaveBeenCalled();
+    rerender({ you: you({ lat: 300, lon: 300, accuracy: 2_000_000 }) });
+    expect(map().layout.get("you-ring.visibility")).toBe("visible");
+  });
+
+  // Value: protects=DD4/D14 a caption name pans to its mark without zooming and stops following; fails_when=the pan zooms in or the camera snaps back to the playing receiver; why_new=DD4, D14; seam=mocked map; no_claim=none
+  it("pans to a caption name without zooming", () => {
+    const { props, rerender } = setup();
+    load();
+    map().easeTo.mockClear();
+    rerender({ panRequest: { lon: 12.9, lat: 52.65, n: 1 } });
+    expect(map().easeTo).toHaveBeenCalledWith({ center: [12.9, 52.65], duration: 600 });
+    expect(props.onUserMove).toHaveBeenCalled();
   });
 });

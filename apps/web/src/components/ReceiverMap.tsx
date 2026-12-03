@@ -19,8 +19,10 @@ import {
   changedStates,
   dotStates,
   HIT_RADIUS,
-  hitGroup,
+  hitMarks,
+  locationCamera,
   markFeatures,
+  markFilter,
   navtexFeatures,
   receiverFeatures,
   shortName,
@@ -30,11 +32,18 @@ import {
   type Follow,
   type MapPlaying,
   type Place,
+  type ScreenMark,
 } from "@/lib/receiver-map-model";
-import { buildStyle, resolveTokens, SOURCES } from "@/lib/receiver-map-style";
+import { allIcons, ICON_PIXEL_RATIO } from "@/lib/map-icons";
+import { buildStyle, LAYERS, resolveTokens, SOURCES } from "@/lib/receiver-map-style";
 import { formatHostPort } from "@/lib/receiver";
-import { darkRegion, NIGHT_ELEVATION, TWILIGHT_ELEVATION, type SunPosition } from "@/lib/solar";
+import { darkRegion, darkRegionGlobe, NIGHT_ELEVATION, TWILIGHT_ELEVATION, type SunPosition } from "@/lib/solar";
 import { prefersReducedMotion } from "@/lib/reduced-motion";
+import { distanceKm, EARTH_RADIUS_KM } from "@/lib/great-circle";
+import { siteRows, type StationRow, type StationSite, type stationFeatures } from "@/lib/station-map-model";
+import { metersPerPixelAt, ringShown } from "@/lib/use-listener-location";
+import type { Projection, useWorldMapLayers } from "@/lib/use-world-map-layers";
+import { MapStationRows } from "./MapStationRows";
 
 // maplibre-gl 6 expects its worker beside its own module, which the bundler
 // doesn't copy; the app serves it (app/vendor/maplibre). The version in the
@@ -73,12 +82,51 @@ export type ReceiverMapProps = {
   beacons?: BeaconLayer | null;
   /** The NAVTEX stations to draw, while the NAVTEX decoder is on (#217). */
   navtex?: NavtexLayer | null;
+  /** Transmitter sites on the air (station-map-model), stable within a minute (P1). */
+  stationLayer?: ReturnType<typeof stationFeatures> | null;
+  stationSites?: readonly StationSite[];
+  /** Sites scheduled on the dial's frequency: lit by feature-state (DD14, X6). */
+  dialKeys?: ReadonlySet<string>;
+  /** The legend's Stations box (DD25): off hides ordinary stations, never the lit ones (DD26). */
+  stationsShown?: boolean;
+  /** The listener's point and accuracy ring, while shown (D4, DD17). */
+  you?: WorldYou | null;
+  projection?: Projection;
+  /** Changes each time Show my location is pressed: the first fix after it may move the camera (D9, D14). */
+  locateRequest?: number;
+  /** A caption name pressed: pan there, never zoom (DD4, D14). */
+  panRequest?: { lon: number; lat: number; n: number } | null;
+  /** Tune on a station row (D8). */
+  onTune?: (row: StationRow, site: StationSite) => void;
 };
 
-const NO_FEATURES = { type: "FeatureCollection" as const, features: [] };
+/** The listener's layer data, as useWorldMapLayers builds it. */
+export type WorldYou = NonNullable<ReturnType<typeof useWorldMapLayers>["you"]>;
 
-/** An open card: the receivers it lists, nearest first. It sits by the first one still listed. */
-type Card = { keys: string[]; more: boolean };
+const NO_FEATURES = { type: "FeatureCollection" as const, features: [] };
+const NO_SITES: readonly StationSite[] = [];
+const NO_KEYS: ReadonlySet<string> = new Set();
+/** Points further than this from the globe's centre are on its far side (X1). */
+const HORIZON_KM = (Math.PI / 2) * EARTH_RADIUS_KM;
+/** The first globe view, with nothing playing (DD23). */
+const GLOBE_HOME: [number, number] = [0, 20];
+
+/**
+ * An open card: the receivers and station sites it lists, nearest first (D11).
+ * It keeps the sites as they were when opened, so a slot ending marks its row
+ * "Ended" instead of pulling it from under the listener (DD10).
+ */
+type Card = {
+  receiver: { keys: string[]; more: boolean };
+  station: { keys: string[]; more: boolean };
+  sites: readonly StationSite[];
+};
+
+/** The zoom at which the globe fills about 90% of a frame this tall (DD23). */
+export function globeFillZoom(heightPx: number): number {
+  // A globe at zoom z is 512·2^z/π pixels across.
+  return Math.log2((0.9 * heightPx * Math.PI) / 512);
+}
 
 /**
  * The MapLibre adapter. Loaded only once the page admits the map, and kept
@@ -98,17 +146,32 @@ export default memo(function ReceiverMap({
   onFail,
   beacons = null,
   navtex = null,
+  stationLayer = null,
+  stationSites = NO_SITES,
+  dialKeys = NO_KEYS,
+  stationsShown = true,
+  you = null,
+  projection = "flat",
+  locateRequest = 0,
+  panRequest = null,
+  onTune,
 }: ReceiverMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [card, setCard] = useState<Card | null>(null);
-  const [tooltip, setTooltip] = useState<{ key: string; x: number; y: number } | null>(null);
+  const [tooltip, setTooltip] = useState<{ key: string; text: string; x: number; y: number } | null>(null);
   // Bumped on camera moves while a card is open, so the card follows its dot.
   const [, setMoved] = useState(0);
   const applied = useRef<Map<string, DotState> | null>(null);
   const callbacks = useRef({ onUserMove, onFail });
   callbacks.current = { onUserMove, onFail };
+  const siteByKey = useMemo(() => new Map(stationSites.map((s) => [s.key, s])), [stationSites]);
+  // What the click and hover handlers (set up once) read.
+  const marksRef = useRef({ sites: stationSites, siteByKey, dialKeys, stationsShown, projection });
+  marksRef.current = { sites: stationSites, siteByKey, dialKeys, stationsShown, projection };
+  // Re-checks whether the accuracy ring is big enough to draw (E4).
+  const ringCheck = useRef(() => {});
   // Set just before the map is removed: cleanups that run after must leave it alone.
   const removed = useRef(false);
   const openCard = useRef(false);
@@ -192,6 +255,10 @@ export default memo(function ReceiverMap({
     // sources) is in; base tiles fill in behind them, however slowly.
     created.on("style.load", () => {
       styled = true;
+      // The radio, mast and diamond icons (D10): single-colour SDF images, tinted by the style.
+      for (const [id, image] of allIcons()) {
+        if (!created.hasImage(id)) created.addImage(id, image, { sdf: true, pixelRatio: ICON_PIXEL_RATIO });
+      }
       setMap(created);
     });
     // On a phone-sized map the compact attribution opens over the map's lower
@@ -240,24 +307,49 @@ export default memo(function ReceiverMap({
     });
     // The tooltip is placed for the camera it was drawn under.
     created.on("movestart", () => setTooltip(null));
+    created.on("moveend", () => ringCheck.current());
 
-    const project = () =>
-      drawnRef.current.map((r) => {
+    // Every receiver and station where it's drawn now, with where it is on Earth for the far-side test.
+    const project = () => {
+      const marks: ScreenMark[] = [];
+      const places = new Map<string, { lat: number; lon: number }>();
+      for (const r of drawnRef.current) {
         const p = created.project([r.lon!, r.lat!]);
-        return { key: receiverKey(r), x: p.x, y: p.y };
+        const key = receiverKey(r);
+        marks.push({ key, kind: "receiver", x: p.x, y: p.y });
+        places.set(key, { lat: r.lat!, lon: r.lon! });
+      }
+      for (const s of marksRef.current.sites) {
+        const p = created.project([s.lon, s.lat]);
+        marks.push({ key: s.key, kind: "station", x: p.x, y: p.y });
+        places.set(s.key, s);
+      }
+      return { marks, places };
+    };
+    // Hidden stations (DD26) and anything behind the globe (X1) can't be hit (E5).
+    const keep = (places: Map<string, { lat: number; lon: number }>) => {
+      const { projection: proj, stationsShown: shown, dialKeys: onDial } = marksRef.current;
+      const centre = proj === "globe" ? created.getCenter() : null;
+      return markFilter({
+        farSide: (m) => !!centre && distanceKm({ lat: centre.lat, lon: centre.lng }, places.get(m.key)!) > HORIZON_KM,
+        stationsShown: shown,
+        onDial,
       });
+    };
     created.on("click", (e) => {
       // Some browsers deliver a tap's click without a pointerType; then go by the device.
       const pointerType = (e.originalEvent as PointerEvent).pointerType;
       const touch = pointerType
         ? pointerType === "touch"
         : typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
-      const { keys, more } = hitGroup(project(), e.point, touch ? HIT_RADIUS.touch : HIT_RADIUS.mouse);
+      const { marks, places } = project();
+      const hits = hitMarks(marks, e.point, touch ? HIT_RADIUS.touch : HIT_RADIUS.mouse, keep(places));
+      const sites = hits.station.keys.map((k) => marksRef.current.siteByKey.get(k)!).filter(Boolean);
       setTooltip(null);
-      setCard(keys.length ? { keys, more } : null);
+      setCard(hits.receiver.keys.length || sites.length ? { ...hits, sites } : null);
     });
     // Hover: one hit test per frame, at the pointer's latest position; the
-    // tooltip sits on the dot, so it only changes between dots.
+    // tooltip sits on the mark, so it only changes between marks.
     let hoverFrame = 0;
     let hoverPoint = { x: 0, y: 0 };
     created.on("mousemove", (e: MapMouseEvent) => {
@@ -265,11 +357,17 @@ export default memo(function ReceiverMap({
       if (hoverFrame) return;
       hoverFrame = requestAnimationFrame(() => {
         hoverFrame = 0;
-        const dots = project();
-        const { keys } = hitGroup(dots, hoverPoint, HIT_RADIUS.mouse);
-        canvas.style.cursor = keys.length ? "pointer" : "";
-        const dot = keys.length ? dots.find((d) => d.key === keys[0]) : undefined;
-        setTooltip((t) => (dot ? (t?.key === dot.key ? t : dot) : null));
+        const { marks, places } = project();
+        const hits = hitMarks(marks, hoverPoint, HIT_RADIUS.mouse, keep(places), 1);
+        const key = hits.receiver.keys[0] ?? hits.station.keys[0];
+        canvas.style.cursor = key ? "pointer" : "";
+        const mark = key ? marks.find((m) => m.key === key) : undefined;
+        const text = !mark
+          ? ""
+          : mark.kind === "station"
+            ? (marksRef.current.siteByKey.get(mark.key)?.label ?? "")
+            : (drawnRef.current.find((r) => receiverKey(r) === mark.key)?.name ?? mark.key);
+        setTooltip((t) => (mark ? (t?.key === mark.key ? t : { key: mark.key, text, x: mark.x, y: mark.y }) : null));
       });
     });
     created.on("mouseout", () => {
@@ -309,9 +407,10 @@ export default memo(function ReceiverMap({
     return () => cancelAnimationFrame(frame);
   }, [map, drawn, sun, freqKhz, playing, last]);
 
-  // The greyline, each minute.
+  // The greyline, each minute; on the globe its shading reaches the poles (D5).
   useEffect(() => {
     if (!map || !sun) return;
+    const region = projection === "globe" ? darkRegionGlobe : darkRegion;
     for (const [source, elevation] of [
       [SOURCES.twilight, NIGHT_ELEVATION],
       [SOURCES.night, TWILIGHT_ELEVATION],
@@ -319,10 +418,108 @@ export default memo(function ReceiverMap({
       (map.getSource(source) as GeoJSONSource).setData({
         type: "Feature",
         properties: {},
-        geometry: { type: "MultiPolygon", coordinates: darkRegion(sun, elevation) },
+        geometry: { type: "MultiPolygon", coordinates: region(sun, elevation) },
       });
     }
-  }, [map, sun]);
+  }, [map, sun, projection]);
+
+  // Flat or Globe (D5). Switching to the globe keeps the centre, at a zoom where
+  // the sphere about fills the frame; the first globe view turns to the receiver
+  // playing, else 20°N 0° (DD23). No animation: the switch is instant.
+  const globeSeen = useRef(false);
+  useEffect(() => {
+    if (!map) return;
+    map.setProjection({ type: projection === "globe" ? "globe" : "mercator" });
+    if (projection === "globe") {
+      const height = containerRef.current?.clientHeight || 300;
+      const zoom = Math.max(map.getZoom(), globeFillZoom(height));
+      const first = !globeSeen.current;
+      globeSeen.current = true;
+      const home = first ? (cameraTarget("follow", playing, drawnRef.current) ?? GLOBE_HOME) : undefined;
+      map.jumpTo(home ? { center: home, zoom } : { zoom });
+    }
+    ringCheck.current();
+    // playing is read only for the first globe view.
+  }, [map, projection]);
+
+  // The station layer: rebuilt only when its sites change (once a minute at most, P1).
+  const appliedDial = useRef<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    if (!map) return;
+    (map.getSource(SOURCES.stations) as GeoJSONSource).setData(stationLayer ?? NO_FEATURES);
+    appliedDial.current = null;
+  }, [map, stationLayer]);
+  // Sites scheduled on the dial: only the states that changed (X6), so a dial drag never rebuilds the layer.
+  useEffect(() => {
+    if (!map) return;
+    const prev = appliedDial.current ?? new Set<string>();
+    const all = appliedDial.current === null;
+    for (const key of prev) if (!dialKeys.has(key)) map.setFeatureState({ source: SOURCES.stations, id: key }, { onDial: false });
+    for (const key of dialKeys) {
+      if (all || !prev.has(key)) map.setFeatureState({ source: SOURCES.stations, id: key }, { onDial: true });
+    }
+    appliedDial.current = dialKeys;
+  }, [map, stationLayer, dialKeys]);
+  // The lit sites' label: the dial's frequency (DD14).
+  useEffect(() => {
+    if (!map) return;
+    map.setLayoutProperty(LAYERS.dialLabel, "text-field", freqKhz.toLocaleString("en-US", { maximumFractionDigits: 2 }));
+  }, [map, freqKhz]);
+  // The legend's Stations box (DD25, DD26): the lit sites draw in their own layers and stay.
+  useEffect(() => {
+    if (!map) return;
+    map.setLayoutProperty(LAYERS.stations, "visibility", stationsShown ? "visible" : "none");
+  }, [map, stationsShown]);
+
+  // The listener (DD17): the point, and the accuracy ring only while it's 8px or more across (D28, E4).
+  const youRef = useRef(you);
+  youRef.current = you;
+  useEffect(() => {
+    if (!map) return;
+    ringCheck.current = () => {
+      const fix = youRef.current?.fix;
+      const shown = !!fix && ringShown(fix.accuracy, metersPerPixelAt(fix.lat, map.getZoom()));
+      map.setLayoutProperty(LAYERS.youRing, "visibility", shown ? "visible" : "none");
+    };
+    (map.getSource(SOURCES.you) as GeoJSONSource).setData(you?.point ?? NO_FEATURES);
+    (map.getSource(SOURCES.youRing) as GeoJSONSource).setData(
+      you ? { type: "FeatureCollection", features: [you.ring] } : NO_FEATURES,
+    );
+    ringCheck.current();
+  }, [map, you]);
+
+  // The first fix after Show my location: if the point is out of view, bring it in,
+  // panning without zooming in (D9, D14); that's the listener's move, so following stops.
+  const locateArmed = useRef(false);
+  const lastLocate = useRef(locateRequest);
+  if (locateRequest !== lastLocate.current) {
+    lastLocate.current = locateRequest;
+    locateArmed.current = true;
+  }
+  const fix = you?.fix ?? null;
+  useEffect(() => {
+    if (!map || !fix || !locateArmed.current) return;
+    locateArmed.current = false;
+    const move = locationCamera(true, fix, {
+      zoom: map.getZoom(),
+      inView: (p) => map.getBounds().contains([p.lon, p.lat]),
+    });
+    if (!move) return;
+    callbacks.current.onUserMove();
+    if (prefersReducedMotion()) map.jumpTo({ center: move.center, zoom: move.zoom });
+    else map.easeTo({ center: move.center, zoom: move.zoom, duration: 600 });
+  }, [map, fix]);
+
+  // A caption name pressed: pan to it, never zoom (DD4, D14); following stops.
+  const panN = panRequest?.n;
+  useEffect(() => {
+    if (!map || !panRequest) return;
+    callbacks.current.onUserMove();
+    const center: [number, number] = [panRequest.lon, panRequest.lat];
+    if (prefersReducedMotion()) map.jumpTo({ center });
+    else map.easeTo({ center, duration: 600 });
+    // panRequest is read through panN.
+  }, [map, panN]);
 
   // Labels on the listening and last receivers.
   useEffect(() => {
@@ -395,37 +592,60 @@ export default memo(function ReceiverMap({
     };
   }, [card]);
 
-  const cardReceivers = card ? card.keys.map((k) => byKey.get(k)).filter((r): r is Receiver => !!r) : [];
-  // A list refresh can take away every receiver an open card shows; then it closes.
-  const emptyCard = card !== null && cardReceivers.length === 0;
+  const cardReceivers = card ? card.receiver.keys.map((k) => byKey.get(k)).filter((r): r is Receiver => !!r) : [];
+  const cardSites = card?.sites ?? NO_SITES;
+  // A list refresh can take away every receiver an open card shows; with no sites either, it closes.
+  const emptyCard = card !== null && cardReceivers.length === 0 && cardSites.length === 0;
   useEffect(() => {
     if (emptyCard) closeCard();
     // closeCard only reads refs and sets state.
   }, [emptyCard]);
-  // Anchored on a receiver still listed, not the tap point, so it stays with its dot.
+  // Anchored on a receiver still listed (else the first site), not the tap point, so it stays with its mark.
   const anchor = cardReceivers[0];
-  const anchorLngLat: [number, number] | null = anchor ? [anchor.lon!, anchor.lat!] : null;
+  const anchorLngLat: [number, number] | null = anchor
+    ? [anchor.lon!, anchor.lat!]
+    : cardSites[0]
+      ? [cardSites[0].lon, cardSites[0].lat]
+      : null;
   const at = anchorLngLat && map ? map.project(anchorLngLat) : null;
+  const more = !!card && (card.receiver.more || card.station.more);
+  const cardLabel =
+    cardReceivers.length && cardSites.length
+      ? "Receivers and stations here"
+      : cardReceivers.length > 1
+        ? "Receivers here"
+        : cardReceivers.length === 1
+          ? cardReceivers[0]!.name
+          : cardSites.length > 1
+            ? "Stations here"
+            : (cardSites[0]?.label ?? "");
+  /** A card site's rows as opened, with any whose slot has since ended marked so (DD10). */
+  const rowsNow = (site: StationSite): StationRow[] => {
+    const live = new Set(siteByKey.get(site.key)?.rows.map((r) => r.key));
+    return siteRows(site, freqKhz).map((r) => (live.has(r.key) ? r : { ...r, ended: true as const }));
+  };
 
   return (
     <>
       <div ref={containerRef} className="map-canvas" />
       {tooltip && (
         <div className="map-tooltip" style={{ left: tooltip.x, top: tooltip.y }} aria-hidden="true">
-          {byKey.get(tooltip.key)?.name ?? tooltip.key}
+          {tooltip.text}
         </div>
       )}
-      {card && cardReceivers.length > 0 && (
+      {card && (cardReceivers.length > 0 || cardSites.length > 0) && (
         <div
           ref={cardRef}
           className="map-card"
           role="dialog"
-          aria-label={cardReceivers.length > 1 ? "Receivers here" : cardReceivers[0]!.name}
+          aria-label={cardLabel}
           style={at ? ({ "--card-x": `${at.x}px` } as CSSProperties) : undefined}
         >
           <button type="button" className="map-card-close" aria-label="Close" onClick={closeCard}>
             ✕
           </button>
+          {cardReceivers.length > 0 && cardSites.length > 0 && <h3 className="map-card-section">Receivers</h3>}
+          {cardReceivers.length > 0 && (
           <ul className="map-card-list">
             {cardReceivers.map((r) => (
               <li key={receiverKey(r)} className="map-card-item">
@@ -459,7 +679,26 @@ export default memo(function ReceiverMap({
               </li>
             ))}
           </ul>
-          {card.more && (
+          )}
+          {cardSites.length > 0 && (
+            <>
+              <h3 className="map-card-section">On the air from here</h3>
+              {cardSites.map((s) => (
+                <MapStationRows
+                  key={s.key}
+                  site={s}
+                  rows={rowsNow(s)}
+                  khz={freqKhz}
+                  heading="h4"
+                  onTune={(row) => {
+                    closeCard();
+                    onTune?.(row, s);
+                  }}
+                />
+              ))}
+            </>
+          )}
+          {more && (
             <button
               type="button"
               className="link-button"
