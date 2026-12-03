@@ -3059,16 +3059,32 @@ html:has(.tuning-bar:not([hidden])) {
   color: var(--muted);
 }
 
-/* Asks before Google Tag Manager loads; shown only where NEXT_PUBLIC_GTM_ID is set. */
-.analytics-consent {
+/* One fixed stack along the bottom (#225): the update bar above the cookie bar,
+   so the two never overlap. The stack itself takes no clicks between its bars. */
+.bottom-notices {
   position: fixed;
   inset: auto 12px 12px;
   /* Above the map, its drawers and the tuning bar (z-index 10 and under). */
   z-index: 50;
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.bottom-notices > * {
+  pointer-events: auto;
+}
+
+/* The update bar (#225) and the cookie bar (shown only where NEXT_PUBLIC_GTM_ID is set) share one look. */
+.analytics-consent,
+.update-notice {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 16px;
+  box-sizing: border-box;
+  width: 100%;
   max-width: 720px;
   margin: 0 auto;
   padding: 10px 14px;
@@ -3079,24 +3095,62 @@ html:has(.tuning-bar:not([hidden])) {
   border-radius: var(--radius-panel);
 }
 
-.analytics-consent p {
+.analytics-consent p,
+.update-notice p {
   margin: 0;
   flex: 1 1 280px;
 }
 
-.analytics-consent-answers {
+.analytics-consent-answers,
+.update-notice-actions {
   display: inline-flex;
+  align-items: center;
   gap: 16px;
 }
 
-/* Room under the page while the bar is up (up to three lines on a phone), so
-   the footer and last controls can scroll clear of it. */
+.update-notice .pick-best {
+  padding: 4px 14px;
+}
+
+/* "Reloading…": the press is taken; it stays focusable so focus isn't lost. */
+.update-notice .pick-best[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Phones: the message runs full width, the controls in one row under it, each a 44px target. */
+@media (max-width: 520px) {
+  .update-notice p {
+    flex-basis: 100%;
+  }
+
+  .update-notice-actions > * {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* Room under the page for the bars that are up, so the footer and last controls
+   can scroll clear of them: one bar (up to three lines on a phone) or both.
+   Keyed on the bars themselves, never the stack, which always holds the update
+   bar's empty status line. */
+html:has(.update-notice),
 html:has(.analytics-consent) {
   scroll-padding-bottom: 8rem;
 }
 
-body:has(> .analytics-consent) {
+body:has(.update-notice),
+body:has(.analytics-consent) {
   padding-bottom: 8rem;
+}
+
+html:has(.update-notice):has(.analytics-consent) {
+  scroll-padding-bottom: 14rem;
+}
+
+body:has(.update-notice):has(.analytics-consent) {
+  padding-bottom: 14rem;
 }
 
 /* The /owners page: running text for KiwiSDR owners, in the console's frame. */
@@ -3158,6 +3212,39 @@ body:has(> .analytics-consent) {
   padding: 1px 4px;
   border-radius: var(--radius-inset);
   background: var(--enamel-deep);
+}
+
+/* /whats-new (#225): the /owners frame, entries split by rules, no cards. */
+.whats-new-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.whats-new-entry {
+  padding: 16px 0 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.whats-new-entry h2 {
+  margin: 0 0 4px;
+}
+
+.whats-new-date {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* "New": after an entry's date on /whats-new, and after the footer's What's new link. */
+.whats-new-label,
+.whats-new-mark {
+  display: inline-block;
+  margin-left: 0.5em;
+  font-family: var(--font-instrument);
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: var(--lamp);
+  text-decoration: none;
 }
 
 /* Signal station pages (#103): the /owners page's frame, plus the live line and the lists. */

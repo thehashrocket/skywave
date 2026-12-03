@@ -640,6 +640,18 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Priority:** P3
 **Depends on:** None
 
+### Update bar: live check on the next listener release (#225 follow-up)
+
+**What:** Before merging the first listener release after #225, open the live site in a tab (on the build that has the update bar) with nothing playing. Merge, wait for the deploy, then go back to that tab. Within a few seconds of the tab becoming visible, or 10 minutes at most, the bar should appear and read "skywave has new features. Reload to get them." If it never appears, check Vercel Skew Protection (it pins an old tab's requests to its own deployment) and whether `x-skywave-build` reaches the browser on a HEAD to `/api/trpc/clock`. Also note `x-skywave-build` before and after the next radio- or docs-only merge: it should not change, and no bar should show (the build id hashes the web app's source, `webBuildId` in `apps/web/next.config.ts`).
+
+**Why:** Owner D8 (2026-12-02). No unit test reaches Vercel: Skew Protection, caching or a header stripped at the edge would hide every new build, and nobody would notice, because a missing bar looks like no deploy.
+
+**Context:** `apps/web/src/lib/release-watch.ts` (doc comment states the Skew Protection assumption), `apps/web/src/app/api/trpc/[trpc]/route.ts` (stamps the headers), `apps/web/src/components/UpdateNotice.tsx` (own HEAD check on mount, on becoming visible, every 10 minutes while visible).
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** #225 deployed, then the next listener-facing release
+
 ## Completed
 
 ### Check the seen-stations list fills after the #129 deploy

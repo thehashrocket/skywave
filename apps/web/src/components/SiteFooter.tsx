@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CookieSettingsButton } from "./AnalyticsConsent";
+import { WhatsNewLink } from "./WhatsNewLabels";
 
 const SITE_AUTHOR = "https://jasonshultz.com";
 const SOURCE = "https://github.com/thehashrocket/skywave";
@@ -29,6 +30,8 @@ export function SiteFooter({ onPlayer = false }: { onPlayer?: boolean }) {
       ) : (
         <Link href="/owners">For Kiwi owners</Link>
       )}
+      <span aria-hidden="true"> · </span>
+      <WhatsNewLink onPlayer={onPlayer} />
       <CookieSettingsButton />
     </footer>
   );

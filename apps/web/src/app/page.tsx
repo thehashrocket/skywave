@@ -28,6 +28,7 @@ import { eventEnd, eventStart, EVENTS, isTuned, onSlotFrequency, rankForRegion, 
 import { rankForBeacon } from "@/lib/beacon-rank";
 import { beaconOnBand, IBP_BANDS_KHZ, ibpBandIndex, SLOT_MS } from "@/lib/ibp";
 import { serverClockSettled, serverNow, settleServerClock } from "@/lib/server-clock";
+import { setAudioHold } from "@/lib/release-watch";
 import { sunPosition } from "@/lib/solar";
 import { useBeaconStatus, useRbnQuiet } from "@/lib/use-beacon-status";
 import { useServerTick } from "@/lib/use-server-tick";
@@ -526,6 +527,11 @@ export default function ListenPage() {
   const shownState = starting ? "connecting" : status.state;
   const busyRef = useRef(busy);
   busyRef.current = busy;
+
+  // The update bar waits while anything is starting or playing, since a reload
+  // would end it (#225); leaving the player lets it show on the next page.
+  useEffect(() => setAudioHold(busy), [busy]);
+  useEffect(() => () => setAudioHold(false), []);
 
   // Coalesce rapid dial drags into at most ~8 retunes a second.
   const pending = useRef<{ freqKhz: number; mode: Mode } | null>(null);

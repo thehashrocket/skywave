@@ -10,3 +10,11 @@ Run from the repo root:
 
 CI runs all three on every push (`.github/workflows/ci.yml`). Each test carries a
 `// Value: protects=...; fails_when=...; why_new=...; seam=...; no_claim=...` card (`#` in Python).
+
+## Releases
+
+A release that changes something a listener sees or hears adds an entry at the top of
+`apps/web/src/lib/whats-new.ts` (#225). Write it in the same /ship step that writes the
+CHANGELOG heading, with the same version and date, and renumber it with the heading on a
+re-bump (`whats-new.test.ts` fails otherwise). Keep it short and plain: what a listener can
+now do, not how. The PR body says "What's new: added" or "What's new: none (<why>)".
