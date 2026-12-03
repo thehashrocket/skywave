@@ -677,20 +677,6 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Priority:** P3
 **Depends on:** None
 
-### After the path-offer deploy: count pick version 14 in #61 (#61)
-
-**What:** Once the better-receiver offer's transmitter-path version deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 14 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 14 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 14, split at 14 for anything that reads the ranked order: from 14 a `better` run can come from a station's transmitter path (a signal station's, or an EiBi broadcaster's placed site), its `ranked` list the offered receiver then the rest by that path (rankForSignal), and Pick best from `listen`, `link`, `search`, `browse` and `station` on a frequency with such a station ranks by that path instead of listed SNR and noise. The `apps/web/prisma/schema.prisma` comments already say "2 to 14".
-
-Which rule ranked a version 14 run isn't stored (owner, 2026-12-03: infer it rather than add a column, which would migrate production on push). The replay works it out from the answer's time and frequency: path when exactly one station with a known transmitter was on the air there (a catalog station with a transmitter, a picked signal station on the air, or an EiBi broadcaster whose site the page placed: a single site, or a group within 300 km of its centre, read from the site table as it stood), else listed SNR and noise. A page that hadn't loaded the schedule or the sites yet ranked by SNR; that case isn't recorded, so treat a v14 run whose candidates don't follow the inferred order as unknown rather than forcing it.
-
-**Why:** Every Pick best answer from a current tab carries version 14 after the deploy, whatever button started it; a filter that stops at 13 drops them all, and without the cutoff they're labelled by the wrong rules.
-
-**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, outside this worktree, so it wasn't changed ahead of the deploy.
-
-**Effort:** S
-**Priority:** P1
-**Depends on:** The path-offer deploy
-
 ### Update bar: live check on the next listener release (#225 follow-up)
 
 **What:** Before merging the first listener release after #225, open the live site in a tab (on the build that has the update bar) with nothing playing. Merge, wait for the deploy, then go back to that tab. Within a few seconds of the tab becoming visible, or 10 minutes at most, the bar should appear and read "skywave has new features. Reload to get them." If it never appears, check Vercel Skew Protection (it pins an old tab's requests to its own deployment) and whether `x-skywave-build` reaches the browser on a HEAD to `/api/trpc/clock`. Also note `x-skywave-build` before and after the next radio- or docs-only merge: it should not change, and no bar should show (the build id hashes the web app's source, `webBuildId` in `apps/web/next.config.ts`).
@@ -731,6 +717,21 @@ Which rule ranked a version 14 run isn't stored (owner, 2026-12-03: infer it rat
 **Priority:** P2
 **Depends on:** The #129 deploy
 **Completed:** 2026-11-29. Production saved all 520 rows: one batch, `lastSeason` b26, `firstSeenAt` 2026-11-29 01:58:38.226 UTC, 4 s after the #129 production deploy went live (01:58:34) and during its first requests; no preview was built near then (last #129 preview 01:28). No `stations.seen: not recorded` warning in production logs since the deploy. A row's time is the only way to tell which deploy wrote it, since previews share the database and a row changes only when its season does. The next real test is the March 2027 season change (a27).
+
+### After the path-offer deploy: count pick version 14 in #61 (#61)
+
+**What:** Once the better-receiver offer's transmitter-path version deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 14 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 14 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 14, split at 14 for anything that reads the ranked order: from 14 a `better` run can come from a station's transmitter path (a signal station's, or an EiBi broadcaster's placed site), its `ranked` list the offered receiver then the rest by that path (rankForSignal), and Pick best from `listen`, `link`, `search`, `browse` and `station` on a frequency with such a station ranks by that path instead of listed SNR and noise. The `apps/web/prisma/schema.prisma` comments already say "2 to 14".
+
+Which rule ranked a version 14 run isn't stored (owner, 2026-12-03: infer it rather than add a column, which would migrate production on push). The replay works it out from the answer's time and frequency: path when exactly one station with a known transmitter was on the air there (a catalog station with a transmitter, a picked signal station on the air, or an EiBi broadcaster whose site the page placed: a single site, or a group within 300 km of its centre, read from the site table as it stood), else listed SNR and noise. A page that hadn't loaded the schedule or the sites yet ranked by SNR; that case isn't recorded, so treat a v14 run whose candidates don't follow the inferred order as unknown rather than forcing it.
+
+**Why:** Every Pick best answer from a current tab carries version 14 after the deploy, whatever button started it; a filter that stops at 13 drops them all, and without the cutoff they're labelled by the wrong rules.
+
+**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, outside this worktree, so it wasn't changed ahead of the deploy.
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** The path-offer deploy
+**Completed:** 2026-12-03. v14 live 2026-12-03 19:05:25 UTC per Vercel "Deployment has completed" for 8c61586 (PR #232); posted on #61; SQL IN list and block 1 cutoff updated.
 
 ### After the #216 deploy: count pick version 13 in #61 (#61)
 
