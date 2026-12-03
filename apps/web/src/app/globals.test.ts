@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { FALLBACK_TOKENS, TOKEN_VARS } from "@/lib/receiver-map-style";
 import { THEMES, THEME_SCRIPT, THEME_STORAGE_KEY } from "@/lib/theme";
 
 // Repo-relative, so the pre-gate links this test to the stylesheet.
@@ -452,6 +453,19 @@ describe("globals.css", () => {
     // Every container in the list is a class the components really use.
     const used = new Set(sources.flatMap((url) => classesIn(readFileSync(url, "utf8"))));
     for (const s of selectors.filter((s) => s !== ":root")) expect(used.has(s.slice(1)), `${s} in a component`).toBe(true);
+  });
+
+  // Value: protects=the map's colors before the stylesheet is read (FALLBACK_TOKENS) match the dark palette the map really draws with, token by token, var() aliases followed; fails_when=a --map-* value or an aliased token (--glass, --lamp, --brass…) is retuned in globals.css but not in receiver-map-style.ts, or a new map token is added on one side only; why_new=eng re-review D26/E2: FALLBACK_TOKENS was kept equal by hand; seam=TOKEN_VARS names the CSS variable each token reads; no_claim=the light palette (the map stays dark) or rendered colors
+  it("keeps the map's fallback colors equal to the dark palette", () => {
+    const resolve = (name: string): string => {
+      const value = rawToken(name, "dark");
+      const alias = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+      return alias ? resolve(alias) : value;
+    };
+    const norm = (v: string) => v.toLowerCase().replace(/\s+/g, "");
+    for (const [key, name] of Object.entries(TOKEN_VARS) as [keyof typeof TOKEN_VARS, string][]) {
+      expect(norm(resolve(name)), `${key} (${name})`).toBe(norm(FALLBACK_TOKENS[key]));
+    }
   });
 
   // Value: protects=the stylesheet's data-theme values and the head script's storage key come from lib/theme.ts; fails_when=either side renames a value or the key; why_new=#227 split the choice between CSS and a script; seam=THEME_SCRIPT is the only writer of data-theme before hydration; no_claim=the script running in a browser (lib/theme tests)
