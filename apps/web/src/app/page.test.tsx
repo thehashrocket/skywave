@@ -4885,7 +4885,7 @@ describe("ListenPage", () => {
     );
   });
 
-  // Value: protects=a NAVTEX preset tunes the right dial in USB and turns the decoder on: the playing receiver moves there, and with nothing playing Pick best runs for it; fails_when=the dial offset puts the tones outside the passband (518 tuned as 518, or LSB), the decoder isn't turned on, Reverse switches NAVTEX back to RTTY, a playing receiver is switched away by Pick best, or another channel's button keeps the last channel's text in the panel (#216 outside review), clears before the move (so the old channel's last text lands in it), asks again on a click back to the frequency the receiver is still on, or the same channel's button wipes it; why_new=new presets (#216); seam=useRadio mocked, real ranking; no_claim=the pick source recorded (its own test in "Did you hear it?"), or propagation
+  // Value: protects=a NAVTEX preset tunes the right dial in USB and turns the decoder on: the playing receiver moves there, and with nothing playing Pick best runs for it; fails_when=the dial offset puts the tones outside the passband (518 tuned as 518, or LSB), the decoder isn't turned on, Reverse switches NAVTEX back to RTTY, a playing receiver is switched away by Pick best, or another channel's button keeps the last channel's text in the panel (#216 outside review), clears a playing receiver's before the move (so the old channel's last text lands in it), waits on Pick best with nothing playing (a failed try keeps the old text), asks again on a click back to the frequency the receiver is still on, or the same channel's button wipes it; why_new=new presets (#216); seam=useRadio mocked, real ranking; no_claim=the pick source recorded (its own test in "Did you hear it?"), or propagation
   it("tunes a NAVTEX frequency on its USB dial and turns the decoder on", () => {
     vi.useFakeTimers();
     try {
@@ -4903,11 +4903,14 @@ describe("ListenPage", () => {
       // Nothing playing: Pick best for 516.3 USB.
       act(() => fireEvent.click(screen.getByRole("button", { name: "518 kHz" })));
       expect(radio.setDecode).not.toHaveBeenCalled(); // NAVTEX is already on
-      expect(radio.clearDecodedOn).toHaveBeenLastCalledWith(516.3); // a new channel: empty once there
+      // A new channel with nothing playing: empty at once, so a Pick best try that fails can't keep the old text.
+      expect(radio.clearDecoded).toHaveBeenCalledTimes(1);
+      expect(radio.clearDecodedOn).not.toHaveBeenCalled();
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 516.3, mode: "usb" }));
       // The same channel again keeps its text.
-      radio.clearDecodedOn.mockClear();
+      radio.clearDecoded.mockClear();
       act(() => fireEvent.click(screen.getByRole("button", { name: "518 kHz" })));
+      expect(radio.clearDecoded).not.toHaveBeenCalled();
       expect(radio.clearDecodedOn).not.toHaveBeenCalled();
       // Playing: the receiver Pick best tuned retunes, no Pick best.
       const { host, port } = (radio.tune.mock.calls as unknown as [{ host: string; port: number }][]).at(-1)![0];

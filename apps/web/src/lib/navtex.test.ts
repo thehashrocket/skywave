@@ -88,7 +88,7 @@ describe("navtex", () => {
     }
   });
 
-  // Value: protects=trimmed NAVTEX text starts at a message's header when one is left, so a hidden type's body never surfaces headerless and unfiltered; fails_when=the trim is a plain cut, cuts past a header at the very front, drops text with no header in it, or loses the header of one message longer than the cap (#216 final review) or keeps one whose message ended; why_new=#216 red team (4000-char buffer cut a header off); seam=none; no_claim=the buffer size (use-radio.test.ts)
+  // Value: protects=trimmed NAVTEX text starts at a message's header when one is left, so a hidden type's body never surfaces headerless and unfiltered; fails_when=the trim is a plain cut, cuts past a header at the very front, drops text with no header in it, or loses the header of one message longer than the cap (#216 final review) or keeps one whose message ended (even where the cut splits its NNNN); why_new=#216 red team (4000-char buffer cut a header off); seam=none; no_claim=the buffer size (use-radio.test.ts)
   it("trims to the first whole message", () => {
     const msg = (t: string, n: string) => `ZCZC K${t}${n}\n${"X".repeat(20)}\nNNNN\n`;
     const text = msg("E", "01") + msg("A", "02") + msg("B", "03");
@@ -104,6 +104,9 @@ describe("navtex", () => {
     expect(trimToMessage(once, 20)).toBe("ZCZC KE01[…]" + "Y".repeat(10) + "Z".repeat(10));
     // A message that ended before the cut, or no header at all: the plain cut stands.
     expect(trimToMessage("ZCZC KE01\nX\nNNNN\n" + "Y".repeat(50), 20)).toBe("Y".repeat(20));
+    // ...also when the cut splits its NNNN, which still ended it.
+    const ended = "ZCZC KE01\nXX\nNNNN\n" + "Y".repeat(20);
+    for (const cut of [14, 15, 16]) expect(trimToMessage(ended, ended.length - cut)).toBe(ended.slice(cut));
     expect(trimToMessage("Y".repeat(50), 20)).toBe("Y".repeat(20));
   });
 
