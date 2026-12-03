@@ -33,9 +33,10 @@ export const NAVTEX_CHANNELS: readonly NavtexChannel[] = [
 ];
 
 /**
- * The NAVTEX frequency a dial is on (#217), or undefined off all three. Within
- * 0.5 kHz of a channel's dialKhz, as the decoder still copies a dial nudged
- * for better copy (#217 review); the channels are 28 kHz and more apart.
+ * The NAVTEX frequency a dial is on (#217), or undefined off all three. Less
+ * than 0.5 kHz from a channel's dialKhz, as the decoder still copies a dial
+ * nudged for better copy (#217 review); 0.5 kHz or more off is off it (owner,
+ * #217 final review D14). The channels are 28 kHz and more apart.
  */
 export function channelAtDial(dialKhz: number): NavtexChannel | undefined {
   return NAVTEX_CHANNELS.find((ch) => Math.abs(ch.dialKhz - dialKhz) < 0.5);
