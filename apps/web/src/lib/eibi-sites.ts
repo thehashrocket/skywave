@@ -96,6 +96,63 @@ export function siteName(text: string): string | undefined {
   return name || undefined;
 }
 
+/** A name that says EiBi doesn't know or won't say where: "Unknown site(s)", "Secret pirate site", "Varying site". */
+const PLACEHOLDER = /^(unknown|secret|varying|various|ship position)\b/i;
+/** A callsign: letters and digits mixed, four or more ("VKS737", "CFG8525"). */
+const CALLSIGN = /\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{4,}\b/g;
+
+/**
+ * A site name as the page shows it (owner, 2026-12-03, after D31): the place
+ * alone, without EiBi's notes, so the map's caption reads "Brasilia, Brazil".
+ * The bundled table keeps EiBi's text; only what reaches the page is cleaned:
+ * - only the first ";" part ("San Francisco Radio; one of: dx; HWA-m" reads "San Francisco Radio");
+ * - links and "see …" go ("Nei Menggu network, see http://…");
+ * - after a colon, only what follows ("one of: Inskip (Lancashire)", "Aero sites: Cape Pallarenda",
+ *   "University of California Davis, 6 tx sites: Bodega Bay");
+ * - a coordinate EiBi wrote into the text, and callsigns ("VKS737 Alice Springs NT"), go;
+ * - only the part before the first comma ("Brasilia, Parque do Rodeador, DF"); brackets stay;
+ * - "network", "sites" and what follows go ("La Habana sites Quivicán/…" reads "La Habana");
+ * - quotes go ("\"Huelva\""), and the first letter is a capital ("valle de Urubamba");
+ * - a placeholder ("Unknown site") or a scrap under three letters is no name.
+ * Undefined then: the page shows the country alone.
+ */
+export function placeName(name: string | undefined): string | undefined {
+  if (!name) return undefined;
+  let n = name.split(";")[0]!;
+  n = n.replace(/,?\s*\b(see\b|https?:\/\/|www\.).*$/i, "");
+  if (n.includes(":")) n = n.slice(n.lastIndexOf(":") + 1);
+  // A coordinate, even a misprinted one ("Kubota 35N26'47\"N-140E…").
+  n = n.replace(/\s*\d{1,2}[NS]\s?\d{1,2}\b.*$/, "");
+  // A bracket holding only codes ("(CNR2-8)", "(WO2XPY)"), then any loose callsign.
+  n = n.replace(/\s*\((?=[^)]*\d)[A-Z0-9 /-]+\)/g, " ").replace(CALLSIGN, " ");
+  // What a bracket has left: its word parts ("(Shaanxi, CNR2 9820)" reads "(Shaanxi)").
+  n = n.replace(/\(([^()]*)\)/g, (_, inner: string) => {
+    const kept = inner
+      .split(/[,;]/)
+      .map((part) => part.trim())
+      .filter((part) => /\p{L}/u.test(part));
+    return kept.length ? `(${kept.join(", ")})` : " ";
+  });
+  n = beforeOuterComma(n);
+  n = n.replace(/\s+\b(network|(tx\s+)?sites?)\b.*$/i, "");
+  n = n.replace(/"/g, "").replace(/\s+/g, " ").replace(/^[\s,;:/-]+|[\s,;:/-]+$/g, "").trim();
+  // Fewer than three letters is a scrap ("at" from "VKS737 at sites va/ee/…"), not a place.
+  if ((n.match(/\p{L}/gu) ?? []).length < 3 || PLACEHOLDER.test(n)) return undefined;
+  return n[0]!.toLocaleUpperCase() + n.slice(1);
+}
+
+/** The text before the first comma outside brackets ("Makurazaki (Kagoshima, Kyushu), x" keeps its bracket). */
+function beforeOuterComma(text: string): string {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "(") depth++;
+    else if (c === ")") depth = Math.max(0, depth - 1);
+    else if (c === "," && depth === 0) return text.slice(0, i);
+  }
+  return text;
+}
+
 /** A site from one line's text (after any code): a nameless one has no `name` key, so its JSON stays as before. */
 function newSite(country: string, text: string): Site {
   const name = siteName(text);

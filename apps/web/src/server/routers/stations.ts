@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { forPage, parseEibi, scheduleUrl, seasonFor, type Broadcast, type ListedBroadcast } from "@/lib/eibi";
 import { unmappedNumbers } from "@/lib/on-air";
-import { parseSites, SITES_URL, sitesFromJson, type SiteTable } from "@/lib/eibi-sites";
+import { parseSites, placeName, SITES_URL, sitesFromJson, type SiteTable } from "@/lib/eibi-sites";
 import { displayName, targetName, type TargetTable } from "@/lib/eibi-targets";
 import { distanceKm } from "@/lib/great-circle";
 import { SLACK_KM } from "@/lib/signal-rank";
@@ -227,9 +227,26 @@ export const getSchedule = scheduleSource({
  */
 export type PageSite = { lat: number; lon: number; group?: true; name?: string; country?: string };
 
-/** An ITU country code's name from the README's country list, as rows show it ("D" → "Germany"); undefined when unlisted. */
+/**
+ * Shorter names for the map's caption and headings, where EiBi's are long or
+ * inverted (owner, 2026-12-03): keyed by ITU code; every other country keeps
+ * its README name as rows show it.
+ */
+export const SHORT_COUNTRY: Readonly<Record<string, string>> = {
+  G: "United Kingdom",
+  USA: "United States",
+  KOR: "South Korea",
+  KRE: "North Korea",
+  HKG: "Hong Kong",
+  MYA: "Myanmar",
+  COD: "DR Congo",
+  BES: "Caribbean Netherlands",
+};
+
+/** An ITU country code's name for the page ("D" → "Germany", "G" → "United Kingdom"); undefined when unlisted. */
 function countryName(countries: Readonly<Record<string, string>>, code: string): string | undefined {
-  return Object.hasOwn(countries, code) ? displayName(countries[code]!) : undefined;
+  if (!Object.hasOwn(countries, code)) return undefined;
+  return Object.hasOwn(SHORT_COUNTRY, code) ? SHORT_COUNTRY[code] : displayName(countries[code]!);
 }
 
 /**
@@ -266,7 +283,8 @@ export function forPageSchedule(
         return b;
       }
       const country = countryName(countries, site.country);
-      points[key] = { ...point, ...(site.name && { name: site.name }), ...(country && { country }) };
+      const name = placeName(site.name);
+      points[key] = { ...point, ...(name && { name }), ...(country && { country }) };
     }
     return { ...b, site: key };
   });
