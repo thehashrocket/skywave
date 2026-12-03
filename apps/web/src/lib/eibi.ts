@@ -40,17 +40,24 @@ export type Broadcast = {
   validToMs?: number;
   /** A season-schedule row standing in while Priyom's schedule can't be had (#148): shown marked, never asked about. */
   unconfirmed?: true;
+  /**
+   * Its transmitter site key (lib/eibi-sites.ts). On the page, only for a site
+   * the server's table places, with the point in the schedule's `sites`, for the
+   * better-receiver offer's path tests; absent there otherwise.
+   */
+  site?: string;
 };
 
 /**
  * A broadcast as the server keeps it: with the row's country (EiBi's ITU
- * column) and transmitter site key (lib/eibi-sites.ts; absent when the
- * Remarks column isn't a site code). Never sent to the page (#72 eng review,
- * D7/D13), which gets plain `Broadcast`s.
+ * column) and transmitter site key (absent when the Remarks column isn't a
+ * site code). The page gets `forPage`'s plain `Broadcast`s; the schedule route
+ * adds placed sites back (stations.ts forPageSchedule; #72 D7/D13 kept them
+ * server-only until the owner opened them for the better-receiver offer).
  */
-export type ListedBroadcast = Broadcast & { country: string; site?: string };
+export type ListedBroadcast = Broadcast & { country: string };
 
-/** A listed broadcast as the page gets it. */
+/** A listed broadcast as the page gets it, before the schedule route places its site. */
 export function forPage({ country: _c, site: _s, ...b }: ListedBroadcast): Broadcast {
   return b;
 }

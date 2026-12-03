@@ -57,6 +57,20 @@ describe("rankForSignal", () => {
     expect(signalFit(moscow, NARO_FOMINSK, 14_996, NOON_JAPAN).inRange).toBe(false);
   });
 
+  // Value: protects=a schedule broadcast (rules skipZone false) keeps a close-in receiver in range from 10 MHz up and ranks it by the light test alone there, while the far limit still applies; fails_when=the rules are ignored by signalFit or not passed on by rankForSignal, or skipZone false also drops the 8,000 km limit; why_new=owner chose (2026-12-03) to drop the skip zone for broadcasts; seam=none; no_claim=whether a 500 kW broadcaster is heard inside its skip zone
+  it("drops the skip zone for a broadcast, not the far limit", () => {
+    const moscow = rx("moscow", 55.75, 37.62, { snr: 30 });
+    const sydney = rx("sydney", -33.9, 151.2);
+    const broadcast = { skipZone: false };
+    const europeNoon = sunOver(20); // Both paths below sunlit.
+    expect(signalFit(moscow, NARO_FOMINSK, 14_996, europeNoon, broadcast)).toMatchObject({ inRange: true, lightOk: true });
+    expect(signalFit(sydney, NARO_FOMINSK, 14_996, europeNoon, broadcast).inRange).toBe(false);
+    // With the skip zone London (in range) beats Moscow whatever the SNR; for a
+    // broadcast both pass both tests, so Moscow's higher listed SNR puts it first.
+    expect(hosts(rankForSignal([moscow, london], NARO_FOMINSK, 14_996, europeNoon))).toEqual(["london", "moscow"]);
+    expect(hosts(rankForSignal([london, moscow], NARO_FOMINSK, 14_996, europeNoon, null, broadcast))).toEqual(["moscow", "london"]);
+  });
+
   // Value: protects=a country-level transmitter position doesn't over-reward distance: a receiver about 8,450 km away (Singapore) counts as in range with the country's slack, and in-range receivers aren't ordered by closeness, so the listed SNR decides; with a known position the same receiver is out of range and goes after the closer one (#99 acceptance); fails_when=a guessed position is trusted to the kilometre; why_new=#99 signal ranking; seam=none; no_claim=where the station really is
   it("weights distance less for a country-level position", () => {
     const berlin = rx("berlin", 52.5, 13.4, { snr: 10 });

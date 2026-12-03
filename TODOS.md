@@ -46,7 +46,7 @@
 
 **Why:** #144's "herding" cause: everyone on a popular frequency gets the same ranked list. Deferred by the owner (2026-11-27) until the data shows it still matters. `skywave_cap` (one Skywave listener per receiver) and trying held receivers last (v0.63) already cover most of it; what's left is the up-to-a-minute-old `/held` answer.
 
-**Context:** `apps/web/src/lib/use-pick-best.ts` (`start`, candidate order). Changing the order a run walks needs `PICK_CONTEXT_VERSION` 14 in `apps/web/src/lib/pick-context.ts` (13 is NAVTEX's `navtex` source, #216) and a note for #61's queries, which group versions 6 to 13 as one rule set.
+**Context:** `apps/web/src/lib/use-pick-best.ts` (`start`, candidate order). Changing the order a run walks needs `PICK_CONTEXT_VERSION` 15 in `apps/web/src/lib/pick-context.ts` (14 is the better-receiver offer's transmitter-path runs) and a note for #61's queries, which group versions 6 to 14 as one rule set.
 
 **Effort:** S
 **Priority:** P3
@@ -410,13 +410,14 @@ RBN live goes through #69's single connection in the radio service once its logi
 
 **What:** Order Pick best's receivers for an EiBi broadcast by where they sit relative to its transmitter site, the way `rankForBeacon` does for beacons (`apps/web/src/lib/beacon-rank.ts:67`): past the skip zone, within one or two hops, sunlit midpoint.
 
-**Why:** #72 gives each broadcast a transmitter site, but only the server uses it (to save `txSites` on answers). Broadcast listening still picks receivers by listed SNR alone.
+**Why:** #72 gives each broadcast a transmitter site, but only the server used it (to save `txSites` on answers), so broadcast listening picked receivers by listed SNR alone.
 
-**Context:** Named as a later use in issue #72. The #72 eng review (2026-11-19, D7 and D13) keeps sites and the server-only `ListedBroadcast` type off the page, so this needs site coordinates added to the page payload on purpose. Broadcast sites are often a group or unknown (about 25% of b26 listings have no coordinates; see D8 and D12), so receivers for those stations keep today's order. Start only if the #61 replay shows that distance and daylight predict "heard".
+**Context:** Named as a later use in issue #72. The #72 eng review (2026-11-19, D7 and D13) kept sites off the page. Broadcast sites are often a group or unknown (about 25% of b26 listings have no coordinates; see D8 and D12), so receivers for those stations keep today's order. The gate was the #61 replay verdict; the owner chose to go ahead without it (2026-12-03), with the better-receiver offer.
 
 **Effort:** M
 **Priority:** P3
-**Depends on:** #72 shipped; #61 replay verdict
+**Depends on:** #72 shipped
+**Completed:** pick version 14 (branch worktree-suggest_stronger_wiki, 2026-12-03). The page gets placed sites (`forPageSchedule` in `apps/web/src/server/routers/stations.ts`); `startPickBest` in `apps/web/src/app/page.tsx` ranks a frequency with one station whose transmitter is known by `rankForSignal` (signal-rank's rules, not `rankForBeacon`'s) for every Pick best for the dial (`listen`, `link`, `search`, `browse`, `station`; the owner confirmed that reach, plain Listen included, on 2026-12-03), through `stationOnDial` in `apps/web/src/lib/better-receiver.ts`. A broadcaster from the schedule drops the skip zone (`PathRules` `skipZone: false`): its high power is often heard inside it, so a nearby receiver isn't marked down on 10 MHz and up; the 8,000 km limit and the daylight test still count, and signal stations keep all three (owner, 2026-12-03). The drawer's Pick best keeps its table's order. Whether the rules predict "heard" is still the #61 replay's question.
 
 ### Receiver notes view: heard rate per receiver and band (#60)
 
@@ -675,6 +676,20 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Effort:** S
 **Priority:** P3
 **Depends on:** None
+
+### After the path-offer deploy: count pick version 14 in #61 (#61)
+
+**What:** Once the better-receiver offer's transmitter-path version deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 14 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 14 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 14, split at 14 for anything that reads the ranked order: from 14 a `better` run can come from a station's transmitter path (a signal station's, or an EiBi broadcaster's placed site), its `ranked` list the offered receiver then the rest by that path (rankForSignal), and Pick best from `listen`, `link`, `search`, `browse` and `station` on a frequency with such a station ranks by that path instead of listed SNR and noise. The `apps/web/prisma/schema.prisma` comments already say "2 to 14".
+
+Which rule ranked a version 14 run isn't stored (owner, 2026-12-03: infer it rather than add a column, which would migrate production on push). The replay works it out from the answer's time and frequency: path when exactly one station with a known transmitter was on the air there (a catalog station with a transmitter, a picked signal station on the air, or an EiBi broadcaster whose site the page placed: a single site, or a group within 300 km of its centre, read from the site table as it stood), else listed SNR and noise. A page that hadn't loaded the schedule or the sites yet ranked by SNR; that case isn't recorded, so treat a v14 run whose candidates don't follow the inferred order as unknown rather than forcing it.
+
+**Why:** Every Pick best answer from a current tab carries version 14 after the deploy, whatever button started it; a filter that stops at 13 drops them all, and without the cutoff they're labelled by the wrong rules.
+
+**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, outside this worktree, so it wasn't changed ahead of the deploy.
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** The path-offer deploy
 
 ## Completed
 

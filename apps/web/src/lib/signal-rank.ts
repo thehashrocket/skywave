@@ -39,6 +39,14 @@ export const SKIP_KM = 1_000;
  */
 export const SLACK_KM: Record<Transmitter["confidence"], number> = { known: 0, approx: 300, country: 1_500 };
 
+/**
+ * How the path tests apply. `skipZone: false` drops the inner edge of the
+ * distance range (SKIP_KM from DAY_FROM_KHZ up): for scheduled broadcasts,
+ * whose high power is often heard inside the skip zone (owner, 2026-12-03);
+ * signal stations and beacons keep it.
+ */
+export type PathRules = { skipZone?: boolean };
+
 /** How one receiver sits for a station. Distance is null without a position. */
 export type SignalFit = {
   distanceKm: number | null;
@@ -50,12 +58,12 @@ export type SignalFit = {
   lightOk: boolean;
 };
 
-export function signalFit(r: Receiver, tx: Transmitter, khz: number, sun: SunPosition): SignalFit {
+export function signalFit(r: Receiver, tx: Transmitter, khz: number, sun: SunPosition, rules: PathRules = {}): SignalFit {
   if (r.lat === undefined || r.lon === undefined) return { distanceKm: null, inRange: false, kmOutside: Infinity, lightOk: false };
   const at = { lat: r.lat, lon: r.lon };
   const km = distanceKm(tx, at);
   const slack = SLACK_KM[tx.confidence];
-  const skip = khz >= DAY_FROM_KHZ ? SKIP_KM : 0;
+  const skip = khz >= DAY_FROM_KHZ && rules.skipZone !== false ? SKIP_KM : 0;
   const kmOutside = kmOutsideRange(km, Math.max(0, skip - slack), MAX_SIGNAL_KM + slack);
   const mid = midpoint(tx, at);
   const sunlit = sunElevation(mid.lat, mid.lon, sun) >= NIGHT_ELEVATION;
@@ -87,9 +95,10 @@ export function rankForSignal(
   khz: number,
   sun: SunPosition,
   noise: NoiseLevels | null = null,
+  rules: PathRules = {},
 ): Receiver[] {
   const fits = new Map<Receiver, SignalFit>();
-  for (const r of receivers) if (covers(r, khz)) fits.set(r, signalFit(r, tx, khz, sun));
+  for (const r of receivers) if (covers(r, khz)) fits.set(r, signalFit(r, tx, khz, sun, rules));
   const met = (f: SignalFit) => Number(f.inRange) + Number(f.lightOk);
   const levels = noise && noise.band === noiseBand(khz)?.id ? noise : null;
   // An unmeasured receiver counts as at its own baseline (step 0).

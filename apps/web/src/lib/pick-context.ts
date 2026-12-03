@@ -59,10 +59,32 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * of 6, so group 6 to 12. 13: a run can start from a NAVTEX frequency in the
  * decode panel (source "navtex", #216) with nothing playing, ranked by
  * frequency as "search" is; the pick rules are again those of 6, so group 6 to 13.
- * The server still accepts 2 to 12 from tabs opened before those deploys.
+ * 14: the better-receiver offer (source "better") also comes with a station on
+ * the dial whose transmitter is known (a signal station's, or an EiBi
+ * broadcaster's placed site), when another receiver passes more of
+ * signal-rank's path tests than the one playing, with no 1 MHz move; such a
+ * run lists the offered receiver first, then the rest by the path from that
+ * transmitter (rankForSignal) instead of by listed SNR, and `ranked` (so
+ * rankPos and candidates) is that list. A broadcast picked in Find a station
+ * also gets the 12 dB SNR offer without the move. And Pick best for the dial
+ * (sources "listen", "link", "search", "browse", "station") on a frequency
+ * where one station with a known transmitter is on the air ranks by the path
+ * from it (rankForSignal) instead of listed SNR and noise, so an EiBi
+ * broadcast with a placed site is ranked as a signal station is, except that
+ * it has no skip zone (PathRules: a receiver under 1,000 km isn't marked
+ * down from 10 MHz up, in the ranking or the offer); one with no site, or a
+ * group of transmitters spread over 300 km (left unplaced), and "drawer",
+ * "beacon", "ghostnet", "navtex" and "signal" runs, are unchanged. The pick
+ * rules are otherwise those of 6: group 6 to 14, and split runs at 14 for
+ * anything that reads `ranked`'s order (rankPos, candidates). Which of the two
+ * rankings a version 14 run used isn't stored (owner, 2026-12-03): the replay
+ * infers it from the time, frequency, schedule and site table (TODOS.md,
+ * "count pick version 14 in #61"), and a page that hadn't loaded them ranked
+ * by SNR without saying so.
+ * The server still accepts 2 to 13 from tabs opened before those deploys.
  * Raise it whenever what the page records, or when it records it, changes.
  */
-export const PICK_CONTEXT_VERSION = 13;
+export const PICK_CONTEXT_VERSION = 14;
 
 /** How many of the ranked list's receivers a report keeps, best first. */
 export const MAX_CANDIDATES = 10;

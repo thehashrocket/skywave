@@ -3,6 +3,8 @@ import { forPage, parseEibi, scheduleUrl, seasonFor, type Broadcast, type Listed
 import { unmappedNumbers } from "@/lib/on-air";
 import { parseSites, SITES_URL, sitesFromJson, type SiteTable } from "@/lib/eibi-sites";
 import { targetName, type TargetTable } from "@/lib/eibi-targets";
+import { distanceKm } from "@/lib/great-circle";
+import { SLACK_KM } from "@/lib/signal-rank";
 import snapshot from "../eibi-snapshot.json";
 import { readCapped } from "../read-capped";
 import { publicProcedure, router } from "../trpc";
@@ -218,10 +220,59 @@ export const getSchedule = scheduleSource({
   },
 });
 
-/** What the page gets: the schedule without the server-only listing (#72 eng review, D7). */
-export function forPageSchedule({ listed: _, ...schedule }: ListedSchedule): Schedule {
-  return schedule;
+/** A transmitter site as the page gets it: one point, the centre of a group's transmitters (`group`). */
+export type PageSite = { lat: number; lon: number; group?: true };
+
+/**
+ * What the page gets: the schedule without the server-only listing (#72 eng
+ * review, D7), but with each broadcast's transmitter site when the site table
+ * places it and its transmitters lie close together (placeSite; its key on the
+ * row, the point once in `sites`), for the
+ * better-receiver offer's path tests. Country, and a site the table doesn't
+ * place, stay on the server. Worked out once per schedule and table: keyed
+ * on the broadcasts array, which each getSchedule() call shares, since the
+ * object it returns is new every time.
+ */
+export function forPageSchedule(schedule: ListedSchedule, sites?: SiteTable): Schedule & { sites: Record<string, PageSite> } {
+  const cached = placed.get(schedule.broadcasts);
+  if (cached && cached.table === sites) return cached.page;
+  const { listed, ...rest } = schedule;
+  const points: Record<string, PageSite> = {};
+  const unplaced = new Set<string>();
+  const broadcasts = rest.broadcasts.map((b, i) => {
+    const key = listed[i]?.site;
+    if (!sites || !key || unplaced.has(key)) return b;
+    if (!Object.hasOwn(points, key)) {
+      const point = placeSite(sites.get(key)?.coords ?? []);
+      if (!point) {
+        unplaced.add(key);
+        return b;
+      }
+      points[key] = point;
+    }
+    return { ...b, site: key };
+  });
+  const page = { ...rest, broadcasts, sites: points };
+  placed.set(schedule.broadcasts, { table: sites, page });
+  return page;
 }
+/**
+ * A site's one point for the page: its transmitter, or a group's centre
+ * (`group`, judged as an approximate position). A group whose farthest
+ * transmitter is more than the approximate slack (SLACK_KM.approx) from that
+ * centre isn't placed: the centre could be where no transmitter stands, so
+ * its broadcasts rank by listed SNR as unplaced ones do (owner, 2026-12-03).
+ */
+function placeSite(coords: readonly (readonly [number, number])[]): PageSite | null {
+  if (coords.length === 0) return null;
+  const mean = (i: 0 | 1) => coords.reduce((s, c) => s + c[i], 0) / coords.length;
+  const centre = { lat: mean(0), lon: mean(1) };
+  if (coords.some(([lat, lon]) => distanceKm(centre, { lat, lon }) > SLACK_KM.approx)) return null;
+  // About a kilometre: enough for distance and daylight, and short on the wire.
+  const round = (n: number) => Math.round(n * 100) / 100;
+  return { lat: round(centre.lat), lon: round(centre.lon), ...(coords.length > 1 && { group: true as const }) };
+}
+const placed = new WeakMap<Schedule["broadcasts"], { table: SiteTable | undefined; page: Schedule & { sites: Record<string, PageSite> } }>();
 
 type SiteOptions = Pick<Options, "fetchImpl" | "now" | "defer"> & {
   /** The fallback table, the one bundled in eibi-snapshot.json. */
@@ -229,7 +280,8 @@ type SiteOptions = Pick<Options, "fetchImpl" | "now" | "defer"> & {
 };
 
 /**
- * EiBi's transmitter-site table (lib/eibi-sites.ts), for reports.submit only:
+ * EiBi's transmitter-site table (lib/eibi-sites.ts), for reports.submit and
+ * the page schedule's placed sites (forPageSchedule):
  * it answers at once from what it has, the bundled table until a fetch
  * succeeds, and refreshes README.TXT in the background at most once a day,
  * so no answer and no page load waits on eibispace.de (#72 eng review, D9).
@@ -283,9 +335,19 @@ export function siteSource({
   };
 }
 
-/** The one site table for this server, read by `reports.submit`. */
+/** The one site table for this server, read by `reports.submit` and the page schedule. */
 export const getSites = siteSource();
 
+/** The site table for the page schedule; never fails it, which is served without sites instead. */
+function sitesOrNone(): SiteTable | undefined {
+  try {
+    return getSites();
+  } catch (error) {
+    console.warn("stations.schedule: serving without sites:", error);
+    return undefined;
+  }
+}
+
 export const stationsRouter = router({
-  schedule: publicProcedure.query(async () => forPageSchedule(await getSchedule())),
+  schedule: publicProcedure.query(async () => forPageSchedule(await getSchedule(), sitesOrNone())),
 });

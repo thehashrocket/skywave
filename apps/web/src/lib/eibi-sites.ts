@@ -2,9 +2,11 @@
  * EiBi's transmitter sites (issue #72): where each broadcast in the schedule
  * is sent from. The schedule CSV gives a site code in its Remarks column;
  * the README's "IV) Transmitter site codes" section maps codes to places and
- * coordinates. The table is server-only: the page never receives a site
- * (#72 eng review, D7/D13). `siteKey` is shared, since lib/eibi.ts keys each
- * row as it parses.
+ * coordinates. The table stays on the server; the page gets only each placed
+ * site's key and one point (stations.ts forPageSchedule), for the
+ * better-receiver offer's path tests (#72 D7/D13 kept sites off the page until
+ * the owner opened them for that). `siteKey` is shared, since lib/eibi.ts
+ * keys each row as it parses.
  *
  * README: http://www.eibispace.de/dx/README.TXT (one file, not per season).
  */
