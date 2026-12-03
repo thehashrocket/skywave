@@ -99,7 +99,12 @@ export function UpdateNotice() {
     }
     const main = document.querySelector("main");
     if (!main) return;
-    if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+    // A tabindex added only to land focus here comes off when focus leaves, so a
+    // later click on the page's empty space doesn't focus <main> itself.
+    if (!main.hasAttribute("tabindex")) {
+      main.setAttribute("tabindex", "-1");
+      main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true });
+    }
     main.focus({ preventScroll: true });
   };
 

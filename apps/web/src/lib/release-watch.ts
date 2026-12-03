@@ -135,6 +135,8 @@ export function getReleaseState(): ReleaseState {
 
 export const SEEN_KEY = "skywave.whatsNewSeen";
 const seenListeners = new Set<() => void>();
+/** A version markSeen read storage for but couldn't write (storage full): this tab still counts it as seen (D11). */
+let unsaved: string | null = null;
 
 /**
  * The newest what's-new entry this browser has seen on /whats-new: a version,
@@ -143,19 +145,30 @@ const seenListeners = new Set<() => void>();
  */
 export function readSeen(): string | null {
   try {
-    return window.localStorage.getItem(SEEN_KEY) ?? "";
+    return unsaved ?? window.localStorage.getItem(SEEN_KEY) ?? "";
   } catch {
     return null;
   }
 }
 
-/** Records `version` as seen, and tells this tab's subscribers (other tabs hear the storage event). */
+/**
+ * Records `version` as seen, and tells this tab's subscribers (other tabs hear the storage event).
+ * When storage reads but won't take the write, the version is kept for this tab so the marker
+ * still clears; it shows again after a reload, since nothing was stored.
+ */
 export function markSeen(version: string = LATEST_LISTENER_RELEASE) {
+  let stored: string | null;
   try {
-    if (window.localStorage.getItem(SEEN_KEY) === version) return;
-    window.localStorage.setItem(SEEN_KEY, version);
+    stored = window.localStorage.getItem(SEEN_KEY);
   } catch {
     return;
+  }
+  if ((unsaved ?? stored) === version) return;
+  try {
+    window.localStorage.setItem(SEEN_KEY, version);
+    unsaved = null;
+  } catch {
+    unsaved = version;
   }
   for (const listener of seenListeners) listener();
 }
@@ -187,4 +200,5 @@ export function resetReleaseWatch() {
   dismissed = null;
   held = false;
   state = NO_RELEASE;
+  unsaved = null;
 }

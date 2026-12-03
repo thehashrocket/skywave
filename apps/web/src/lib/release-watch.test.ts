@@ -133,6 +133,25 @@ describe("what this browser has seen", () => {
     expect(() => markSeen()).not.toThrow();
   });
 
+  // Value: protects=when storage reads but refuses the write (full), visiting /whats-new still clears the marker for this tab and tells subscribers once (D11, ship review G1); fails_when=markSeen gives up silently and the marker stays on for good, or repeats notify again; why_new=#225 /gstack-ship coverage gap G1, owner chose fix now; seam=Storage.prototype.setItem throws; no_claim=which browsers fill storage, or the marker after a reload (nothing was stored)
+  it("counts a version as seen in this tab when storage won't take the write", () => {
+    localStorage.setItem(SEEN_KEY, "0.1.0.0");
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    const heard = vi.fn();
+    const stop = subscribeSeen(heard);
+    expect(hasNewSince(readSeen())).toBe(true);
+    markSeen();
+    expect(readSeen()).toBe(LATEST_LISTENER_RELEASE);
+    expect(hasNewSince(readSeen())).toBe(false);
+    expect(heard).toHaveBeenCalledTimes(1);
+    markSeen();
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(SEEN_KEY)).toBe("0.1.0.0");
+    stop();
+  });
+
   // Value: protects=a write tells this tab's subscribers once (ER-D3, the marker on /whats-new clears straight away) and another tab's write arrives by the storage event (DR-D11); fails_when=same-tab writes notify nobody, notify twice, or a rewrite of the same value notifies; why_new=#225 eng re-review ER-D3; seam=a dispatched StorageEvent stands in for another tab; no_claim=real cross-tab delivery
   it("notifies this tab once per write and hears other tabs", () => {
     const heard = vi.fn();

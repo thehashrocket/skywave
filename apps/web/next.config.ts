@@ -49,10 +49,12 @@ const NOT_SHIPPED = /\.test\.tsx?$/;
  * the root lockfile deploys the same id and open tabs aren't asked to reload
  * for nothing. Tests are left out; a dependency bump that leaves package.json
  * alone, or a changed environment variable, keeps the id too (no prompt).
- * Empty off Vercel: no build id, no update bar.
+ * Empty off Vercel, and when the build runs from a folder without the app's
+ * src (a moved Root Directory would otherwise hash the same few files on every
+ * deploy and never prompt): no build id, no update bar.
  */
 export function webBuildId(env: Record<string, string | undefined>, root: string = process.cwd()): string {
-  if (!env.VERCEL) return "";
+  if (!env.VERCEL || !existsSync(join(root, "src"))) return "";
   const files: string[] = [];
   for (const input of WEB_BUILD_INPUTS) {
     const at = join(root, input);

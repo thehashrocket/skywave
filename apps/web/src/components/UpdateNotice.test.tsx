@@ -160,6 +160,36 @@ describe("UpdateNotice", () => {
     expect(document.activeElement).toBe(document.querySelector("main"));
   });
 
+  // Value: protects=the tabindex Later puts on <main> to land focus comes off once focus moves on, so later clicks on empty page space don't focus <main>; a tabindex the page set itself stays; fails_when=tabindex=-1 stays on <main> for the page's life, or an existing tabindex is removed; why_new=#225 /gstack-ship adversarial finding 4, owner chose fix now; seam=jsdom focus and blur; no_claim=how each browser draws focus on <main>
+  it("takes off the tabindex it added to <main> when focus leaves", () => {
+    render(
+      <>
+        <button type="button">elsewhere</button>
+        <main>page</main>
+        <UpdateNotice />
+      </>,
+    );
+    deploy("b2");
+    const later = screen.getByRole("button", { name: "Later" });
+    act(() => later.focus());
+    fireEvent.click(later);
+    const main = document.querySelector("main")!;
+    expect(document.activeElement).toBe(main);
+    expect(main.getAttribute("tabindex")).toBe("-1");
+    act(() => screen.getByRole("button", { name: "elsewhere" }).focus());
+    expect(main.hasAttribute("tabindex")).toBe(false);
+
+    main.setAttribute("tabindex", "0");
+    deploy("b3");
+    const later2 = screen.getByRole("button", { name: "Later" });
+    act(() => screen.getByRole("button", { name: "elsewhere" }).blur());
+    act(() => later2.focus());
+    fireEvent.click(later2);
+    expect(document.activeElement).toBe(main);
+    act(() => screen.getByRole("button", { name: "elsewhere" }).focus());
+    expect(main.getAttribute("tabindex")).toBe("0");
+  });
+
   // Value: protects=pages with no tRPC calls still learn of a deploy: the bar asks on load, when the tab comes back into view, and every 10 minutes only while visible (D14); fails_when=the ask is one-shot, runs in a hidden tab, or stops after the first interval; why_new=#225 (D14); seam=fake timers, server-clock mocked; no_claim=the deployed route
   it("asks for the server's build on load, on return to view and every 10 min while visible", () => {
     render(<UpdateNotice />);

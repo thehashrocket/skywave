@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.68.0.0",
+    date: "2026-12-02",
+    issue: 217,
+    title: "See which station sent a NAVTEX message",
+    body: "Each NAVTEX message in the decode panel now names the coast station that sent it, and the map marks the NAVTEX stations.",
+  },
+  {
     version: "0.67.0.0",
     date: "2026-12-02",
     issue: 216,

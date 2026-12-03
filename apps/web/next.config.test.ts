@@ -69,4 +69,12 @@ describe("webBuildId (#225)", () => {
   it("is empty off Vercel", () => {
     expect(webBuildId({}, app())).toBe("");
   });
+
+  // Value: protects=a build run from a folder without the app's src (a moved Root Directory) gets no build id, rather than one hashed from a few root files that never changes; fails_when=a missing src still yields a 16-hex id; why_new=#225 /gstack-ship adversarial finding 2, owner chose fix now; seam=a temp folder with package.json but no src; no_claim=Vercel's Root Directory setting itself
+  it("is empty when the build folder has no src", () => {
+    const root = mkdtempSync(join(tmpdir(), "webbuild-"));
+    writeFileSync(join(root, "package.json"), "{}");
+    writeFileSync(join(root, "tsconfig.json"), "{}");
+    expect(webBuildId({ VERCEL: "1" }, root)).toBe("");
+  });
 });
