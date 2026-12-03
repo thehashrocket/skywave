@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildStyle, FALLBACK_TOKENS, resolveTokens, TILES_URL, TOKEN_VARS } from "./receiver-map-style";
+import { buildStyle, DOT_LAYER, FALLBACK_TOKENS, LAYERS, resolveTokens, STATION_OPACITY, TILES_URL, TOKEN_VARS } from "./receiver-map-style";
 
 describe("resolveTokens", () => {
   // Value: protects=the map takes the page's palette, and still draws when a token is missing; fails_when=blank getComputedStyle values (jsdom, a stylesheet that failed) reach MapLibre as "" colors; why_new=E2 (pure buildStyle with fallbacks); seam=the read function; no_claim=the browser's CSS cascade
@@ -43,5 +43,50 @@ describe("buildStyle", () => {
     expect(order.indexOf("navtex-labels")).toBeLessThan(order.indexOf("beacon-dots"));
     expect(JSON.stringify(layer("navtex-dots"))).toContain(FALLBACK_TOKENS.navtex);
     expect(layer("navtex-labels")).toMatchObject({ filter: ["!=", ["get", "label"], ""] });
+  });
+
+  // Value: protects=DD24's stacking, bottom to top: accuracy ring, beacon path, ordinary stations, receivers, NAVTEX, beacons, scheduled-on-dial stations, the current receiver, labels, the listener's bullseye; fails_when=a reorder hides the playing receiver under a station, puts the dial's sites under the beacons, or buries the listener; why_new=DD24 (world map); seam=none; no_claim=MapLibre's collision placement
+  it("stacks the world map's layers as DD24 orders them", () => {
+    const order = style.layers.map((l) => l.id);
+    const want = [
+      "night",
+      LAYERS.youRing,
+      "beacon-path",
+      LAYERS.stations,
+      `${DOT_LAYER}-icons`,
+      DOT_LAYER,
+      "navtex-dots",
+      "beacon-dots",
+      "station-dial-ring",
+      "station-dial",
+      LAYERS.dialLabel,
+      "receiver-current-icons",
+      "receiver-current",
+      "receiver-labels",
+      "you-dot",
+      "you-bullseye",
+    ];
+    const at = want.map((id) => order.indexOf(id));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(order.at(-1)).toBe("you-bullseye");
+    expect(style.sources.stations).toMatchObject({ type: "geojson", promoteId: "key" });
+  });
+
+  // Value: protects=D39: every station mark has one opacity, never multiplied, and still reads at >= 3:1 against land, including the faintest (country-only, 60%) and world-zoom ordinary (70%) marks; fails_when=an opacity drops, or the station or land token changes, so a mark falls under 3:1; why_new=D39; seam=the dark palette's fallback tokens (kept equal to globals.css by globals.test.ts); no_claim=contrast over night shading or sea
+  it("keeps every station mark at 3:1 or more on land", () => {
+    const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const lum = (c: number[]) =>
+      c.map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+    const over = (fg: number[], bg: number[], a: number) => fg.map((v, i) => v * a + bg[i]! * (1 - a));
+    const land = rgb(FALLBACK_TOKENS.land);
+    for (const a of [STATION_OPACITY.countryOnly, STATION_OPACITY.worldZoom, 1]) {
+      const [hi, lo] = [lum(over(rgb(FALLBACK_TOKENS.station), land, a)), lum(land)].sort((x, y) => y - x);
+      expect((hi! + 0.05) / (lo! + 0.05), `opacity ${a}`).toBeGreaterThanOrEqual(3);
+    }
+    // The ordinary layer's opacities are exactly these (no product of two).
+    const text = JSON.stringify(layer(LAYERS.stations).paint);
+    expect(text).toContain(String(STATION_OPACITY.countryOnly));
+    expect(text).toContain(String(STATION_OPACITY.worldZoom));
   });
 });
