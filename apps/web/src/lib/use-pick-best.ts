@@ -244,6 +244,15 @@ export function usePickBest(
       }),
     [drop],
   );
+  /**
+   * A newer pick there took the question from the run (a Find a station pick of
+   * another station on its frequency): forget how it chose, and let the run go
+   * on finding audio without noting how it chooses from here (#61).
+   */
+  const detach = useCallback(() => {
+    if (chain.current) chain.current.run = undefined;
+    drop();
+  }, [drop]);
   /** Tunes a candidate of `c` and notes how it was chosen. */
   const tuneCandidate = useCallback(
     (c: Chain, r: Receiver) => {
@@ -580,5 +589,5 @@ export function usePickBest(
   /** How many choices have been dropped so far (see `drops`). */
   const dropCount = useCallback(() => drops.current, []);
 
-  return { start, cancel, stop, note, running, settled, isRefused, pickedFor, forgetOffFrequency, forget: drop, dropCount };
+  return { start, cancel, stop, note, running, settled, isRefused, pickedFor, forgetOffFrequency, forget: drop, detach, dropCount };
 }

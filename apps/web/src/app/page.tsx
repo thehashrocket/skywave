@@ -727,6 +727,7 @@ export default function ListenPage() {
     start: startPicking,
     forgetOffFrequency,
     forget: forgetPick,
+    detach: detachPick,
   } = pickBest;
   // A dial move off the frequency Pick best ranked for ends its claim on the
   // answer (issue #61), even if the dial comes back later.
@@ -825,12 +826,13 @@ export default function ListenPage() {
     // so the offer and the "Did you hear it?" question both follow the newest pick
     // (WWVH by name after WWV's Listen asks which was heard). A run ranked for the
     // signal station no longer fits that question, so how it chose is forgotten,
-    // as after a hand pick: the answer is saved without its context (#61).
+    // as after a hand pick, and a run still going notes nothing more: the answer
+    // is saved without its context (#61).
     if (signalPick?.khzs.some((k) => onKhz(pick.khz, k)) && !mine.some((r) => r.slug === signalPick.slug)) {
       setSignalPick(null);
-      forgetPick();
+      detachPick();
     }
-  }, [signalPick, forgetPick]);
+  }, [signalPick, detachPick]);
   // The station-page offer stays until sound plays (owner, #129 ship review): a run that fails before any audio leaves it for another try.
   if (linkPick && (playingAudio || !onKhz(freqKhz, linkPick.khz))) setLinkPick(null);
   // A shared link naming a station brings the page to the panel once, after the first render.
