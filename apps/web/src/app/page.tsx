@@ -811,9 +811,21 @@ export default function ListenPage() {
     searchPickRef.current = null;
     setSearchPick(null);
   }
+  // What's on the air at a frequency now, for the click below (set once the schedule is read).
+  const onAirAtRef = useRef<(khz: number) => OnAirRow[]>(() => []);
   const noteSearchPick = useCallback((pick: SearchPick | null) => {
     searchPickRef.current = pick;
     setSearchPick(pick);
+    if (!pick) return;
+    // Judged once, at the click: a station on the air there that isn't the signal
+    // station picked on that frequency ends that pick, so the offer and the "Did you
+    // hear it?" question both follow the newest pick (WWVH by name after WWV's Listen
+    // asks which was heard). The same station, or a row not on now, leaves it.
+    setSignalPick((sp) => {
+      if (!sp?.khzs.some((k) => onKhz(pick.khz, k))) return sp;
+      const mine = onAirAtRef.current(pick.khz).filter((r) => r.station === pick.station);
+      return mine.length > 0 && !mine.some((r) => r.slug === sp.slug) ? null : sp;
+    });
   }, []);
   // The station-page offer stays until sound plays (owner, #129 ship review): a run that fails before any audio leaves it for another try.
   if (linkPick && (playingAudio || !onKhz(freqKhz, linkPick.khz))) setLinkPick(null);
@@ -1526,18 +1538,7 @@ export default function ListenPage() {
     () => (eibiSchedule ? onAirSchedule(eibiSchedule, priyomCopy) : undefined),
     [eibiSchedule, priyomCopy],
   );
-  // A station picked in Find a station is newer than any signal-station pick on its
-  // frequency (a signal Listen ends it): picking another station there ends the
-  // signal pick, so the offer and the "Did you hear it?" question both follow it
-  // (WWVH by name after WWV's Listen asks which was heard, not "Did you hear WWV?").
-  if (
-    searchPick &&
-    signalPick?.khzs.some((k) => onKhz(searchPick.khz, k)) &&
-    schedule &&
-    !listedOn(schedule, searchPick.khz, serverNow()).some((r) => r.station === searchPick.station && r.slug === signalPick.slug)
-  ) {
-    setSignalPick(null);
-  }
+  onAirAtRef.current = (khz) => (schedule ? listedOn(schedule, khz, serverNow()) : []);
   const searchSchedule = useMemo(
     () => (scheduleQuery.data && schedule ? { ...scheduleQuery.data, broadcasts: schedule } : undefined),
     [scheduleQuery.data, schedule],

@@ -2659,8 +2659,14 @@ describe("ListenPage", () => {
     });
 
     /** WWV's Listen on 10 MHz has played, then a station is picked by name in Find a station there. */
-    function listenWwvThenFind(name: string) {
+    function listenWwvThenFind(name: string, later = false) {
       timeSignals10();
+      if (later) {
+        // A station on 10 MHz three hours from now, for a row Find a station lists as later.
+        const minute = new Date().getUTCHours() * 60 + new Date().getUTCMinutes();
+        const start = (minute + 180) % 1380;
+        schedule.data!.broadcasts.push({ khz: 10_000, start, end: start + 60, days: "", station: "Later Test Radio", lang: "E", target: "USA" });
+      }
       receiverList.data = { receivers: [listed, backup] };
       window.history.replaceState(null, "", "/?f=10000&m=am&sig=wwv");
       radio.status = { state: "idle" };
@@ -2683,6 +2689,12 @@ describe("ListenPage", () => {
     });
 
     // Value: protects=WWV picked by name after its own Listen keeps the Listen's single WWV question; fails_when=any Find a station pick ends the signal pick, even of the same station; why_new=/ship review of the pass 2 fix (2026-12-03); seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
+    // Value: protects=a Find a station row that isn't on now leaves WWV's Listen pick (nothing else was picked on the air); fails_when=noteSearchPick ends the signal pick for any station name, on the air or not; why_new=/ship final review (red team, 2026-12-03), owner chose the fix; seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
+    it("keeps asking about WWV when a later row on its frequency is clicked in Find a station", () => {
+      listenWwvThenFind("later test", true);
+      expect(line().textContent).toMatch(/^Did you hear WWV \(a man's voice\) on the receiver .* on 10,000 kHz\?/);
+    });
+
     it("keeps asking about WWV when WWV itself is picked in Find a station after its Listen", () => {
       listenWwvThenFind("wwv colorado");
       expect(line().textContent).toMatch(/^Did you hear WWV \(a man's voice\) on the receiver .* on 10,000 kHz\?/);
