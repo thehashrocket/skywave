@@ -1526,6 +1526,18 @@ export default function ListenPage() {
     () => (eibiSchedule ? onAirSchedule(eibiSchedule, priyomCopy) : undefined),
     [eibiSchedule, priyomCopy],
   );
+  // A station picked in Find a station is newer than any signal-station pick on its
+  // frequency (a signal Listen ends it): picking another station there ends the
+  // signal pick, so the offer and the "Did you hear it?" question both follow it
+  // (WWVH by name after WWV's Listen asks which was heard, not "Did you hear WWV?").
+  if (
+    searchPick &&
+    signalPick?.khzs.some((k) => onKhz(searchPick.khz, k)) &&
+    schedule &&
+    !listedOn(schedule, searchPick.khz, serverNow()).some((r) => r.station === searchPick.station && r.slug === signalPick.slug)
+  ) {
+    setSignalPick(null);
+  }
   const searchSchedule = useMemo(
     () => (scheduleQuery.data && schedule ? { ...scheduleQuery.data, broadcasts: schedule } : undefined),
     [scheduleQuery.data, schedule],
