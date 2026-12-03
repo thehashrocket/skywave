@@ -24,7 +24,18 @@ export function ThemeControl() {
       <legend className="visually-hidden">Theme</legend>
       {THEMES.map((t) => (
         <label key={t} className="mode">
-          <input type="radio" name="theme" value={t} checked={theme === t} onChange={() => chooseTheme(t)} />
+          <input
+            type="radio"
+            name="theme"
+            value={t}
+            checked={theme === t}
+            onChange={() => chooseTheme(t)}
+            // A focused radio keeps ← → (tuning-keys), so a mouse pick hands them back to
+            // page tuning, as the mode radios do (D1); keyboard picks (detail 0) stay put.
+            onClick={(e) => {
+              if (e.detail > 0) e.currentTarget.blur();
+            }}
+          />
           <span>{t === "auto" && scheme ? `Auto (${scheme})` : NAMES[t]}</span>
         </label>
       ))}

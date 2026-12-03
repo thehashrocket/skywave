@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { THEME_STORAGE_KEY } from "@/lib/theme";
+import { keepsArrowKeys } from "@/lib/tuning-keys";
 import { SiteFooter } from "./SiteFooter";
 import { ThemeControl } from "./ThemeControl";
 import { fakeDevice } from "@/test/fake-device";
@@ -49,6 +50,21 @@ describe("ThemeControl", () => {
     expect(root().hasAttribute("data-theme")).toBe(false);
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
     expect(screen.getByRole("radio", { name: "Auto (dark)" })).toBeTruthy();
+  });
+
+  // Value: protects=after a mouse pick of a mode, ← → go back to page tuning instead of flipping the theme, while a keyboard pick keeps focus on the switch; fails_when=the click blur is dropped or blurs keyboard picks too; why_new=ship red team: a focused radio owns the arrows (tuning-keys); seam=none; no_claim=real browser focus-on-click rules (jsdom click with detail)
+  it("hands the arrow keys back to tuning after a mouse pick", () => {
+    render(<ThemeControl />);
+    const dark = within(group()).getByRole("radio", { name: "Dark" });
+    dark.focus();
+    fireEvent.click(dark, { detail: 1 });
+    expect(checked()?.getAttribute("value")).toBe("dark");
+    expect(keepsArrowKeys(document.activeElement)).toBe(false);
+
+    const light = within(group()).getByRole("radio", { name: "Light" });
+    light.focus();
+    fireEvent.click(light, { detail: 0 });
+    expect(document.activeElement).toBe(light);
   });
 
   // Value: protects=a choice made in another tab moves this tab's switch and page too (eng D6); fails_when=the control doesn't subscribe to storage events; why_new=#227; seam=StorageEvent; no_claim=real cross-tab delivery
