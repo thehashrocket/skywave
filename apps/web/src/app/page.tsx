@@ -813,19 +813,18 @@ export default function ListenPage() {
   }
   // What's on the air at a frequency now, for the click below (set once the schedule is read).
   const onAirAtRef = useRef<(khz: number) => OnAirRow[]>(() => []);
-  const noteSearchPick = useCallback((pick: SearchPick | null) => {
+  const noteSearchPick = useCallback((picked: SearchPick | null) => {
+    // Judged once, at the click: only a station on the air there now is held, so a
+    // row that isn't on yet changes nothing, even once its slot starts.
+    const mine = picked ? onAirAtRef.current(picked.khz).filter((r) => r.station === picked.station) : [];
+    const pick = mine.length > 0 ? picked : null;
     searchPickRef.current = pick;
     setSearchPick(pick);
     if (!pick) return;
-    // Judged once, at the click: a station on the air there that isn't the signal
-    // station picked on that frequency ends that pick, so the offer and the "Did you
-    // hear it?" question both follow the newest pick (WWVH by name after WWV's Listen
-    // asks which was heard). The same station, or a row not on now, leaves it.
-    setSignalPick((sp) => {
-      if (!sp?.khzs.some((k) => onKhz(pick.khz, k))) return sp;
-      const mine = onAirAtRef.current(pick.khz).filter((r) => r.station === pick.station);
-      return mine.length > 0 && !mine.some((r) => r.slug === sp.slug) ? null : sp;
-    });
+    // It ends a signal-station pick on that frequency unless it's that same station,
+    // so the offer and the "Did you hear it?" question both follow the newest pick
+    // (WWVH by name after WWV's Listen asks which was heard).
+    setSignalPick((sp) => (sp?.khzs.some((k) => onKhz(pick.khz, k)) && !mine.some((r) => r.slug === sp.slug) ? null : sp));
   }, []);
   // The station-page offer stays until sound plays (owner, #129 ship review): a run that fails before any audio leaves it for another try.
   if (linkPick && (playingAudio || !onKhz(freqKhz, linkPick.khz))) setLinkPick(null);

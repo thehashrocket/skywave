@@ -2688,13 +2688,13 @@ describe("ListenPage", () => {
       expect(line().textContent).toMatch(/^Which did you hear on the receiver .* on 10,000 kHz: WWV or WWVH\?/);
     });
 
-    // Value: protects=WWV picked by name after its own Listen keeps the Listen's single WWV question; fails_when=any Find a station pick ends the signal pick, even of the same station; why_new=/ship review of the pass 2 fix (2026-12-03); seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
     // Value: protects=a Find a station row that isn't on now leaves WWV's Listen pick (nothing else was picked on the air); fails_when=noteSearchPick ends the signal pick for any station name, on the air or not; why_new=/ship final review (red team, 2026-12-03), owner chose the fix; seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
     it("keeps asking about WWV when a later row on its frequency is clicked in Find a station", () => {
       listenWwvThenFind("later test", true);
       expect(line().textContent).toMatch(/^Did you hear WWV \(a man's voice\) on the receiver .* on 10,000 kHz\?/);
     });
 
+    // Value: protects=WWV picked by name after its own Listen keeps the Listen's single WWV question; fails_when=any Find a station pick ends the signal pick, even of the same station; why_new=/ship review of the pass 2 fix (2026-12-03); seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
     it("keeps asking about WWV when WWV itself is picked in Find a station after its Listen", () => {
       listenWwvThenFind("wwv colorado");
       expect(line().textContent).toMatch(/^Did you hear WWV \(a man's voice\) on the receiver .* on 10,000 kHz\?/);
@@ -3349,6 +3349,32 @@ describe("ListenPage", () => {
       fireEvent.click(screen.getAllByRole("button", { name: /^10,000 kHz/ })[0]!);
       act(() => vi.advanceTimersByTime(1_500));
       expect(offer()).toContain("from WWVH's transmitter, too far to hear it well.");
+      resetServerClock();
+    });
+
+    // Value: protects=a Find a station row that isn't on the air at the click holds no pick, so when its slot starts later the offer still judges the WWV picked by link; fails_when=noteSearchPick holds an off-air pick and transmitterAt starts judging it once its slot begins, with no new click; why_new=/ship final review (Codex, red team, native, 2026-12-03), owner chose the fix; seam=useRadio, useSchedule and the list hook mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("keeps judging the signal pick when a later row picked in Find a station comes on the air", () => {
+      // 06:00 UTC at the equinox: K1VL in Sydney is past WWV's reach.
+      vi.setSystemTime(Date.UTC(2026, 2, 20, 6));
+      resetServerClock();
+      timeSignals10();
+      schedule.data!.broadcasts.push({ khz: 10_000, start: 370, end: 430, days: "", station: "Later Test Radio", lang: "E", target: "USA" });
+      const sydney = { ...listed, lat: -33.9, lon: 151.2 };
+      const dallas = { ...backup, lat: 32.8, lon: -96.8 };
+      const tokyo = { ...listed, id: "tokyo", name: "Tokyo", host: "tokyo.example", port: 8073, lat: 35.7, lon: 139.7 };
+      receiverList.data = { receivers: [sydney, dallas, tokyo] };
+      window.history.replaceState(null, "", "/?f=10000&m=am&sig=wwv");
+      savePin({ host: sydney.host, port: sydney.port, fromList: true, label: "K1VL" });
+      radio.status = { state: "listening", host: sydney.host, port: sydney.port, freqKhz: 10_000, mode: "am" };
+      render(<ListenPage />);
+      const offer = () => document.querySelector(".switch-prompt")?.textContent ?? "";
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(offer()).toContain("from WWV's transmitter");
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "later test" } });
+      fireEvent.click(screen.getAllByRole("button", { name: /^10,000 kHz/ })[0]!);
+      // Into its slot at 06:10 UTC, with no new click.
+      act(() => vi.advanceTimersByTime(12 * 60_000));
+      expect(offer()).toContain("from WWV's transmitter");
       resetServerClock();
     });
 
