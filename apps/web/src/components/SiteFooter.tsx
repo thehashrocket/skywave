@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CookieSettingsButton } from "./AnalyticsConsent";
 import { WhatsNewLink } from "./WhatsNewLabels";
+import { ThemeControl } from "./ThemeControl";
 
 const SITE_AUTHOR = "https://jasonshultz.com";
 const SOURCE = "https://github.com/thehashrocket/skywave";
@@ -33,6 +34,7 @@ export function SiteFooter({ onPlayer = false }: { onPlayer?: boolean }) {
       <span aria-hidden="true"> · </span>
       <WhatsNewLink onPlayer={onPlayer} />
       <CookieSettingsButton />
+      <ThemeControl />
     </footer>
   );
 }

@@ -28,6 +28,13 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     body: "An open tab now shows a bar when a newer version of skywave is live, with Reload, What’s new and Later. This page lists recent changes, and the footer’s What’s new link says New until you’ve read the latest.",
   },
   {
+    version: "0.69.0.0",
+    date: "2026-12-02",
+    issue: 227,
+    title: "Pick light or dark mode",
+    body: "skywave now has a light mode. The Auto / Light / Dark switch at the bottom of every page picks one, and Auto follows your device. The waterfall, spectrum, map and S-meter stay dark in both.",
+  },
+  {
     version: "0.68.0.0",
     date: "2026-12-02",
     issue: 217,
