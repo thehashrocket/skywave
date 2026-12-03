@@ -823,9 +823,14 @@ export default function ListenPage() {
     if (!pick) return;
     // It ends a signal-station pick on that frequency unless it's that same station,
     // so the offer and the "Did you hear it?" question both follow the newest pick
-    // (WWVH by name after WWV's Listen asks which was heard).
-    setSignalPick((sp) => (sp?.khzs.some((k) => onKhz(pick.khz, k)) && !mine.some((r) => r.slug === sp.slug) ? null : sp));
-  }, []);
+    // (WWVH by name after WWV's Listen asks which was heard). A run ranked for the
+    // signal station no longer fits that question, so how it chose is forgotten,
+    // as after a hand pick: the answer is saved without its context (#61).
+    if (signalPick?.khzs.some((k) => onKhz(pick.khz, k)) && !mine.some((r) => r.slug === signalPick.slug)) {
+      setSignalPick(null);
+      forgetPick();
+    }
+  }, [signalPick, forgetPick]);
   // The station-page offer stays until sound plays (owner, #129 ship review): a run that fails before any audio leaves it for another try.
   if (linkPick && (playingAudio || !onKhz(freqKhz, linkPick.khz))) setLinkPick(null);
   // A shared link naming a station brings the page to the panel once, after the first render.

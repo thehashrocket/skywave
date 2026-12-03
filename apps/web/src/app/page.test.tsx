@@ -2682,10 +2682,13 @@ describe("ListenPage", () => {
       act(() => vi.advanceTimersByTime(62_000));
     }
 
-    // Value: protects=WWVH picked in Find a station after WWV's Listen on 10 MHz ends the WWV pick, so the question asks which was heard rather than "Did you hear WWV?" while the offer judges WWVH; fails_when=a Find a station pick of another station leaves the signal pick standing, so question and offer disagree; why_new=/ship review of the pass 2 fix (2026-12-03), owner chose the fix; seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
+    // Value: protects=WWVH picked in Find a station after WWV's Listen on 10 MHz ends the WWV pick, so the question asks which was heard rather than "Did you hear WWV?" while the offer judges WWVH, and the answer carries no context from the run ranked for WWV (#61); fails_when=a Find a station pick of another station leaves the signal pick standing, so question and offer disagree, or the WWV run's context rides on the WWV-or-WWVH answer; why_new=/ship review of the pass 2 fix (2026-12-03), owner chose the fix; seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
     it("asks which was heard once WWVH is picked in Find a station after WWV's Listen", () => {
       listenWwvThenFind("wwvh");
       expect(line().textContent).toMatch(/^Which did you hear on the receiver .* on 10,000 kHz: WWV or WWVH\?/);
+      // The Listen's run was ranked for WWV alone, so the answer goes without its context (#61).
+      fireEvent.click(screen.getByRole("button", { name: "Heard WWVH (a woman's voice)" }));
+      expect((submitGroupReport.mock.lastCall as unknown[])[3]).toBeUndefined();
     });
 
     // Value: protects=a Find a station row that isn't on now leaves WWV's Listen pick (nothing else was picked on the air); fails_when=noteSearchPick ends the signal pick for any station name, on the air or not; why_new=/ship final review (red team, 2026-12-03), owner chose the fix; seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
@@ -2694,10 +2697,12 @@ describe("ListenPage", () => {
       expect(line().textContent).toMatch(/^Did you hear WWV \(a man's voice\) on the receiver .* on 10,000 kHz\?/);
     });
 
-    // Value: protects=WWV picked by name after its own Listen keeps the Listen's single WWV question; fails_when=any Find a station pick ends the signal pick, even of the same station; why_new=/ship review of the pass 2 fix (2026-12-03); seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
+    // Value: protects=WWV picked by name after its own Listen keeps the Listen's single WWV question and its run's context; fails_when=any Find a station pick ends the signal pick, even of the same station; why_new=/ship review of the pass 2 fix (2026-12-03); seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
     it("keeps asking about WWV when WWV itself is picked in Find a station after its Listen", () => {
       listenWwvThenFind("wwv colorado");
       expect(line().textContent).toMatch(/^Did you hear WWV \(a man's voice\) on the receiver .* on 10,000 kHz\?/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "signal" });
     });
 
     // Value: protects=a WWV Listen on 20 MHz (WWV's alone) followed by a hand-tune to 10 MHz, which WWVH shares, asks which was heard, not "Did you hear WWV?", while the pick itself stays (#150 review); fails_when=the Listen pick on one channel decides the question on another that catalog stations share, so a WWVH signal is filed as WWV heard; why_new=#150 review (important); seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
