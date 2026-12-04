@@ -5438,8 +5438,7 @@ describe("ListenPage", () => {
       vi.unstubAllGlobals();
     });
 
-    // Value: protects=the tuning bar's receiver button only opens the drawer, so a beacon Listen waiting on the clock still tunes after it (#236: the strips left the drawer, owner: opening or closing it no longer cancels); fails_when=the bar's handler counts as a listener action again; why_new=#236 reverses the D15 rule this test used to check; seam=MapPanel/picker/radio mocked, real server clock with a fetch answering after a delay, IntersectionObserver faked; no_claim=real slot timing
-    // Value: protects=folding Beacons and nets cancels a beacon Listen waiting on the clock (its "Listening for" line would be hidden, so the dial would jump unexplained), and unfolding before pressing Listen again doesn't stop a fresh one (owner, #236 review round 2); fails_when=the fold toggle stops bumping the wait ticket, or unfolding also cancels; why_new=the strip's own section fold is new in #236; seam=MapPanel/picker/radio mocked, real server clock with a fetch answering after a delay; no_claim=real slot timing
+    // Value: protects=folding Beacons and nets cancels a beacon Listen waiting on the clock (its "Listening for" line would be hidden, so the dial would jump unexplained), (owner, #236 review round 2); fails_when=the fold toggle stops bumping the wait ticket; why_new=the strip's own section fold is new in #236; seam=MapPanel/picker/radio mocked, real server clock with a fetch answering after a delay; no_claim=unfolding (a beacon Listen can't be pressed while folded, so no wait exists to keep), real slot timing
     it("cancels a beacon Listen waiting on the clock when Beacons and nets is folded", async () => {
       resetServerClock();
       vi.stubGlobal(
@@ -5471,6 +5470,7 @@ describe("ListenPage", () => {
       vi.unstubAllGlobals();
     });
 
+    // Value: protects=the tuning bar's receiver button only opens the drawer, so a beacon Listen waiting on the clock still tunes after it (#236: the strips left the drawer, owner: opening or closing it no longer cancels); fails_when=the bar's handler counts as a listener action again; why_new=#236 reverses the D15 rule this test used to check; seam=MapPanel/picker/radio mocked, real server clock with a fetch answering after a delay, IntersectionObserver faked; no_claim=real slot timing
     it("keeps a beacon Listen waiting on the clock when the bar's receiver button is pressed", async () => {
       resetServerClock();
       const report = fakeIntersectionObserver();
@@ -5559,7 +5559,6 @@ describe("ListenPage", () => {
       vi.unstubAllGlobals();
     });
 
-    // Value: protects=a waiting beacon Listen counts only what the listener does: Pick best moving on to its next receiver by itself doesn't drop it, and neither does opening and closing the drawer (#236, owner); fails_when=every receiver tune counts (tuneReceiver bumps), or "change" counts as a listener action again; why_new=round 4 adversarial review (owner: fix it), drawer rule reversed by #236; seam=MapPanel/picker/radio mocked, real server clock with a fetch that never answers; no_claim=none beyond protects
     // Value: protects=a beacon Listen's failed-list message opens the drawer, so "try again below" points at the Receiver field and Try again on screen: pressed while the list is still loading it stays shut, and opens when that list then fails; closing it while the message shows leaves it closed; pressed after the failure it opens at once (#236 review rounds 1-2, owner: open it); fails_when=the drawer opens only at press time (missing load-then-fail), opens while the list is only loading, reopens after the listener closes it, or never opens; why_new=the strips left the drawer in #236, so the drawer is no longer open when they're pressed; seam=list hook mocked; no_claim=real list outage
     it("opens the drawer for a beacon Listen once the receiver list has failed", () => {
       receiverList.data = undefined;
@@ -5584,6 +5583,26 @@ describe("ListenPage", () => {
       expect(drawer.hasAttribute("inert")).toBe(false);
     });
 
+    // Value: protects=closing the drawer while a beacon Listen's "still loading" message shows means a later failure of that list doesn't reopen it, though the message still turns to the failure text (owner, #236 review round 3); fails_when=the late-open flag survives a deliberate close, or closing clears the message itself; why_new=the late open on load-then-fail is new in #236; seam=list hook mocked; no_claim=real list outage
+    it("keeps the drawer closed when it was closed while the list was still loading", () => {
+      receiverList.data = undefined;
+      receiverList.errorUpdatedAt = 0;
+      const view = render(<ListenPage />);
+      openStrip();
+      const drawer = document.getElementById("receiver-drawer")!;
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
+      const change = () => screen.getByRole("button", { name: "Change receiver" });
+      act(() => fireEvent.click(change())); // open: "still loading"
+      expect(drawer.hasAttribute("inert")).toBe(false);
+      act(() => fireEvent.click(change())); // and close it on purpose
+      expect(drawer.hasAttribute("inert")).toBe(true);
+      receiverList.errorUpdatedAt = 1;
+      view.rerender(<ListenPage />);
+      expect(screen.getByText(/Paste a receiver address, or try again below\./)).toBeTruthy();
+      expect(drawer.hasAttribute("inert")).toBe(true);
+    });
+
+    // Value: protects=a waiting beacon Listen counts only what the listener does: Pick best moving on to its next receiver by itself doesn't drop it, and neither does opening and closing the drawer (#236, owner); fails_when=every receiver tune counts (tuneReceiver bumps), or "change" counts as a listener action again; why_new=round 4 adversarial review (owner: fix it), drawer rule reversed by #236; seam=MapPanel/picker/radio mocked, real server clock with a fetch that never answers; no_claim=none beyond protects
     it("lets a run's own next receiver pass, and opening and closing the drawer", async () => {
       resetServerClock();
       vi.stubGlobal(
@@ -5794,7 +5813,28 @@ describe("ListenPage", () => {
     const question = () => screen.getByText(/Did you hear 4U1UN/);
     const statusLine = () => document.querySelector(".switch-prompt")!;
 
-    // Value: protects=a beacon question with the strip open is asked inside the strip, in the row right under the band it's about, and not also on the status line; answering it works as before and the thanks and focus stay in the strip, and the beacon Listen's pick context rides along, chosen before the slot asked about (#61); fails_when=the prompt shows in both places, under the wrong row, answers/focus jump back to the status row, the context is dropped or made after the slot, or thanks given in the strip vanish when Beacons and nets is folded instead of falling back to the status line (#236); why_new=beacon prompt placement (owner), fold fallback for thanks added in #236; seam=submitReport mocked, real prompt hook and BeaconStrip; no_claim=the prompt's own behaviour (hook and component tests), the server's checks of the context (reports.test)
+    // Value: protects=a beacon question that appears while the listener is typing in a text field elsewhere doesn't scroll the page away from it, and still shows in the strip (owner, #236 review round 3); fails_when=PromptRow scrolls whatever has focus, or the typing check hides the question; why_new=the scroll into view is new in #236; seam=scrollIntoView stubbed (jsdom has none), real prompt hook and BeaconStrip; no_claim=other editable elements (contenteditable, select) beyond the shared check
+    it("doesn't scroll to a beacon question while the listener is typing", () => {
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      try {
+        sessionStorage.clear();
+        const view = render(<ListenPage />);
+        openSectionStrip("beacons");
+        act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
+        radio.status = { state: "listening", host: london.host, port: london.port, freqKhz: 14_100, mode: "cw" };
+        radio.heardAudio = true;
+        view.rerender(<ListenPage />);
+        act(() => (screen.getByLabelText("Frequency in kilohertz") as HTMLInputElement).focus());
+        act(() => vi.advanceTimersByTime(190_000));
+        const line = question().closest(".beacons-prompt-line");
+        expect(line).not.toBeNull();
+        expect(scroll.mock.contexts.filter((el) => el === line)).toHaveLength(0);
+      } finally {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    });
+
     // Value: protects=a beacon question asked in the strip, which sits below the World map (#236), is scrolled into view when it appears, only as far as needed, and not again while it stays (owner, #236 review round 2); fails_when=PromptRow stops scrolling, scrolls something else, uses a block that jumps the page, or rescrolls on every render; why_new=the strip left the drawer near the top of the page; seam=scrollIntoView stubbed (jsdom has none), real prompt hook and BeaconStrip; no_claim=how the browser animates it
     it("scrolls a beacon question in the strip into view when it appears", () => {
       const scroll = vi.fn();
@@ -5815,6 +5855,7 @@ describe("ListenPage", () => {
       }
     });
 
+    // Value: protects=a beacon question with the strip open is asked inside the strip, in the row right under the band it's about, and not also on the status line; answering it works as before and the thanks and focus stay in the strip, and the beacon Listen's pick context rides along, chosen before the slot asked about (#61); fails_when=the prompt shows in both places, under the wrong row, answers/focus jump back to the status row, the context is dropped or made after the slot, or thanks given in the strip vanish when Beacons and nets is folded instead of falling back to the status line (#236); why_new=beacon prompt placement (owner), fold fallback for thanks added in #236; seam=submitReport mocked, real prompt hook and BeaconStrip; no_claim=the prompt's own behaviour (hook and component tests), the server's checks of the context (reports.test)
     it("asks about a beacon under its row in the open strip, not on the status line", () => {
       beaconPrompt();
       const q = question();

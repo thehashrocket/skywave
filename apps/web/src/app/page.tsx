@@ -781,10 +781,16 @@ export default function ListenPage() {
   // A failed list's message points at the Receiver field and Try again, in the drawer.
   // The beacon and GhostNet strips are outside it (#236), so their Listen's message opens
   // it: when pressed after the list failed, or when a list still loading then fails.
-  // Once per message: closing the drawer while it shows leaves it closed.
+  // Once per message: closing the drawer while it shows, before or after the failure,
+  // leaves it closed (owner, #236 review round 3); the message itself stays.
   useEffect(() => {
     if (listGone && pageMessage?.drawer) setDrawerOpen(true);
   }, [listGone, pageMessage]);
+  const drawerWasOpen = useRef(drawerOpen);
+  useEffect(() => {
+    if (drawerWasOpen.current && !drawerOpen) setPageMessage((m) => (m?.drawer ? { from: m.from } : m));
+    drawerWasOpen.current = drawerOpen;
+  }, [drawerOpen]);
   // Each receiver's measured noise floor for the dial's band and this UTC
   // hour (issue #67): Pick best prefers a receiver quieter than its usual.
   const noise = useNoise(receivers, freqKhz);

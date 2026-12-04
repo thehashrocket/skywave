@@ -89,6 +89,17 @@ export function watchText(w: BeaconWatch): { text: string; countdown?: string; a
     : { text: `Listening for ${w.call}: next on ${(w.bandKhz / 1000).toFixed(3)} in `, countdown };
 }
 
+/** A text field (or anything editable) has focus: the listener is typing there. */
+function typing(): boolean {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
+  return (
+    el instanceof HTMLInputElement &&
+    !["button", "checkbox", "radio", "range", "submit", "reset", "color", "file", "image"].includes(el.type)
+  );
+}
+
 /**
  * The row under a band's row: the reception prompt about that band (or its
  * thanks), else the line about the picked beacon. The prompt's region is
@@ -110,11 +121,12 @@ function PromptRow({
   const line = !prompt && watch ? watchText(watch) : null;
   const note = why && NO_QUESTION[why];
   // The strip sits below the World map (#236), often scrolled away by the time the
-  // question comes: bring it into view when it appears, only as far as needed (owner).
+  // question comes: bring it into view when it appears, only as far as needed (owner),
+  // but not while the listener is typing in a field elsewhere (owner, review round 3).
   const promptRef = useRef<HTMLDivElement>(null);
   const asking = Boolean(prompt);
   useEffect(() => {
-    if (asking)
+    if (asking && !typing())
       promptRef.current?.scrollIntoView?.({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
   }, [asking]);
   // For the hidden live line, as a sentence.
