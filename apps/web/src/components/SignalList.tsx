@@ -19,6 +19,8 @@ type Props = {
   scanDelayMs: number;
   /** Pick best is still checking the receiver it chose, which the delay includes. */
   checking: boolean;
+  /** No scan starts until this section (or Find a station) is opened (#243). */
+  waitsForOpen?: boolean;
   onTune: (freqKhz: number) => void;
   onScanAgain: () => void;
   /** Who the schedule has on a frequency now, if anyone. */
@@ -43,6 +45,7 @@ export function SignalList({
   freqKhz,
   scanDelayMs,
   checking,
+  waitsForOpen = false,
   onTune,
   onScanAgain,
   stationAt,
@@ -68,6 +71,8 @@ export function SignalList({
   else if (scan?.state === "error") foldTail = "scan failed";
   // A receiver behind a converter can sit outside every broadcast band: nothing was scanned.
   else if (scan?.state === "done") foldTail = scan.bandsTotal === 0 ? "no broadcast bands" : `${scan.signals.length} found`;
+  // Not scanned, and nothing open to show it (#243): opening this section starts it.
+  else if (!scan && waitsForOpen) foldTail = "scans when opened";
 
   return (
     <section className="presets signals" aria-labelledby="signals-heading">

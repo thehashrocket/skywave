@@ -1342,7 +1342,12 @@ export default function ListenPage() {
   // A receiver earns its scan and its own waterfall once it has played for
   // AUTO_SCAN_MS and Pick best is done with it: not during its attempts, nor
   // its watch for a late refusal. Any other receiver, or none, starts over.
+  // The scan also waits for someone to see it (#243): Strong signals open, or Find a
+  // station, whose "strong here" tags it feeds. Opened after the wait, it starts at once.
+  // Folding both doesn't stop a scan already running. It never starts mid-switch: the
+  // status still names the receiver being left, and its scan would reach the new one unsettled.
   const { canScan, scan, startScan } = radio;
+  const scanSeen = !folded.has("signals") || !folded.has("station-search");
   const playingKey = playingNow && receiverKey(playingNow);
   const scannedKey = scan ? receiverKey(scan) : null;
   const [settledKey, setSettledKey] = useState<string | null>(null);
@@ -1354,8 +1359,8 @@ export default function ListenPage() {
     return () => clearTimeout(timer);
   }, [playingKey, settledKey, radio.heardAudio, pickBest.settled]);
   useEffect(() => {
-    if (settledHere && canScan && scannedKey !== playingKey) startScan();
-  }, [settledHere, canScan, scannedKey, playingKey, startScan]);
+    if (settledHere && canScan && scanSeen && !radio.tuning && scannedKey !== playingKey) startScan();
+  }, [settledHere, canScan, scanSeen, radio.tuning, scannedKey, playingKey, startScan]);
 
   // The map waits for the radio: the session's first audio, or 5 s with nothing to wait
   // for; and (useWorldMapLayers' latch, below) for its section to come near the screen.
@@ -2576,6 +2581,7 @@ export default function ListenPage() {
         freqKhz={freqKhz}
         scanDelayMs={pickBest.settled ? AUTO_SCAN_MS : WATCH_MS + AUTO_SCAN_MS}
         checking={!pickBest.settled}
+        waitsForOpen={!scanSeen}
         onTune={(khz) => changeFreq(khz, modeAt(khz) ?? "am")}
         onScanAgain={() => startScan(true)}
         stationAt={stationAt}

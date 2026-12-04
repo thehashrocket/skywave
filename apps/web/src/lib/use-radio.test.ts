@@ -1311,6 +1311,50 @@ describe("useRadio", () => {
       expect(third.result.current.scan).toBeNull();
       expect(third.result.current.canScan).toBe(false);
     });
+
+    const other = { host: "full.example", port: 8073 };
+    const refuse = (ws: FakeSocket, stillOn = at) =>
+      ws.onmessage?.({
+        data: JSON.stringify({ type: "refused", ...other, code: "skywave_cap", message: "full", stillOn }),
+      });
+
+    // Value: protects=a switch refused while the old receiver plays on gets its scan back, finished or (with a reply that came in during the switch) still running, so the page never asks that volunteer's Kiwi for a second scan (#243); fails_when=tune() drops the old scan outright, replies during the switch are ignored, or a refusal naming another receiver restores it; why_new=#243 final adversarial review finding 1 (owner: fix now); seam=FakeSocket; no_claim=the service's scan cache
+    it("gives a refused switch back the scan of the receiver still playing", async () => {
+      const { result, ws } = await listening();
+      act(() => result.current.startScan());
+      const id = ws.sent.at(-1)!.id as number;
+      act(() => scanReply(ws, done(id)));
+      await act(() => result.current.tune({ ...tuning, ...other }));
+      expect(result.current.scan).toBeNull();
+      act(() => refuse(ws));
+      expect(result.current.scan).toMatchObject({ state: "done", ...at, signals: [{ freqKhz: 9_420 }] });
+
+      const running = await listening();
+      act(() => running.result.current.startScan());
+      const runId = running.ws.sent.at(-1)!.id as number;
+      await act(() => running.result.current.tune({ ...tuning, ...other }));
+      act(() => scanReply(running.ws, done(runId)));
+      expect(running.result.current.scan).toBeNull();
+      act(() => refuse(running.ws));
+      expect(running.result.current.scan).toMatchObject({ state: "done", ...at });
+
+      const elsewhere = await listening();
+      act(() => elsewhere.result.current.startScan());
+      await act(() => elsewhere.result.current.tune({ ...tuning, ...other }));
+      act(() => refuse(elsewhere.ws, { host: "third.example", port: 8073 }));
+      expect(elsewhere.result.current.scan).toBeNull();
+    });
+
+    // Value: protects=once a switch is taken (another receiver playing), a later refusal can't bring the old receiver's scan back over the new one; fails_when=the set-aside scan outlives the switch that set it aside; why_new=#243 refused-switch fix; seam=FakeSocket; no_claim=none beyond protects
+    it("drops the set-aside scan once the switch is taken", async () => {
+      const { result, ws } = await listening();
+      act(() => result.current.startScan());
+      act(() => scanReply(ws, done(ws.sent.at(-1)!.id as number)));
+      await act(() => result.current.tune({ ...tuning, ...other }));
+      act(() => ws.status("listening", { ...other, features: ["scan"] }));
+      act(() => refuse(ws));
+      expect(result.current.scan).toBeNull();
+    });
   });
 
   describe("the service's settled tuning", () => {

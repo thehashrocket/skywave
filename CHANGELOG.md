@@ -7,6 +7,15 @@ Notable changes to skywave, newest first. Versions come from `VERSION` (four par
 ### Changed
 - **Signal stations on the listening page now give frequencies in kHz, as the dial and Find a station do.** UVB-76 reads "4,625 USB" instead of "4.625 USB", The Squeaky Wheel "3,363.5 USB", and a Priyom RTTY slot "11,046 kHz RTTY · dial 11,043.875 USB", with the thousands comma it was missing. A screen reader hears kHz with each number, as in "Listen to UVB-76 on 4,625 kHz USB". Each station's own page still gives Priyom's MHz.
 
+## [0.75.1.0] - 2026-12-03 ([#243](https://github.com/thehashrocket/skywave/issues/243))
+
+### Changed
+- **The scan for strong signals waits until you can see it.** With both Strong signals now and Find a station folded, skywave no longer scans the receiver's broadcast bands in the background, which spares the volunteer's receiver a stream nobody is reading. The folded Strong signals heading says "scans when opened". Open either one after the first 10 seconds of listening and the scan starts at once; open it sooner and it still waits those seconds out. Folding them again doesn't stop a scan already running.
+
+### Fixed
+- **Switching receivers no longer scans the one you're leaving.** Opening Strong signals or Find a station during a switch waits for the new receiver to settle before scanning.
+- **A switch refused because the receiver is full keeps the strong-signals list** of the receiver that plays on, instead of scanning it again.
+
 ## [0.74.0.0] - 2026-12-03 ([#241](https://github.com/thehashrocket/skywave/issues/241))
 
 ### Changed

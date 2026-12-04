@@ -28,6 +28,13 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     body: "Signal stations on the listening page now give frequencies in kHz with a thousands comma, as the dial and Find a station do: 4,625 USB rather than 4.625 USB. Each station’s own page still uses MHz.",
   },
   {
+    version: "0.75.1.0",
+    date: "2026-12-03",
+    issue: 243,
+    title: "Strong signals scan only when you look",
+    body: "With Strong signals now and Find a station both folded, skywave no longer scans the receiver’s bands in the background, which spares the volunteer’s receiver. Open either one and the scan starts once the receiver has played a few seconds; folded, Strong signals says “scans when opened”.",
+  },
+  {
     version: "0.74.0.0",
     date: "2026-12-03",
     issue: 241,
