@@ -46,7 +46,7 @@ const receiver = (s: { host: string; port: number }) => `${s.host}:${s.port}`;
  *
  * It sits above the page's Listens (#237), so nothing in it may change its height
  * (owner, 2026-12-03: a fixed-height box). The note keeps its longest wording's
- * height, Scan again always has its box, and the list is a box 4½ rows tall at every
+ * height, Scan again always has its box, and the list is a box 4 rows and a cut 5th tall at every
  * width, reading across and scrolling inside when longer (CSS).
  */
 export function SignalList({

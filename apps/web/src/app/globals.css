@@ -1963,8 +1963,10 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 /* Strong signals now sits above the page's Listens (#237), so its list is a box of one height
-   whatever it holds (owner, 2026-12-03): 4½ rows tall at every width, scrolling inside when
-   longer; the half row shows there's more below where scrollbars are hidden (Mac, phones).
+   whatever it holds (owner, 2026-12-03): 4 rows and the top 1.5rem of a 5th at every width,
+   scrolling inside when longer. The cut runs through the 5th row's first line (its frequency,
+   and its dB line when it has no station name), so it shows there's more below where
+   scrollbars are hidden (Mac, phones; owner 2026-12-04).
    It keeps the presets' grid, filling across: strongest top-left, then right. */
 .signals {
   --signal-row: calc(18px + 3.2rem);
@@ -1975,7 +1977,7 @@ html:has(.tuning-bar:not([hidden])) {
 .signals-list {
   grid-auto-rows: var(--signal-li);
   align-content: start;
-  height: calc(4.5 * var(--signal-li));
+  height: calc(4 * var(--signal-li) + 1.5rem);
   /* No overscroll-behavior: a swipe that reaches the box's end carries on down the page. */
   overflow-y: auto;
 }

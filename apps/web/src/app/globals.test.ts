@@ -244,8 +244,8 @@ describe("globals.css", () => {
     }
   });
 
-  // Value: protects=Strong signals now's list is a box of one height whatever it holds (#237, owner 2026-12-03: 4 rows, reading across, scrolling inside; 4½ so a half row shows more is below, owner 2026-12-04): every row one fixed height, its dB line kept to one line, the box 4½ of them with their rule lines, overflow scrolling inside, and the presets' across-filling grid kept; fails_when=a row's height follows its content again, the box loses its height or scroll, or the list goes back to columns that can't scroll; why_new=the fixed-height box replaced held rows; seam=none; no_claim=real heights (measured in Chrome)
-  it("makes Strong signals now's list a fixed box of 4½ rows", () => {
+  // Value: protects=Strong signals now's list is a box of one height whatever it holds (#237, owner 2026-12-03: 4 rows, reading across, scrolling inside; plus 1.5rem that cuts through a 5th row's first line, owner 2026-12-04): every row one fixed height, its dB line kept to one line, the box 4 of them with their rule lines and 1.5rem more, overflow scrolling inside, and the presets' across-filling grid kept; fails_when=a row's height follows its content again, the box loses its height or scroll, or the list goes back to columns that can't scroll; why_new=the fixed-height box replaced held rows; seam=none; no_claim=real heights (measured in Chrome)
+  it("makes Strong signals now's list a fixed box of 4 rows and a cut 5th", () => {
     const signalList = readFileSync(new URL("../components/SignalList.tsx", import.meta.url), "utf8");
     expect(signalList).toMatch(/"presets-list signals-list"/);
     expect(ruleBody(".presets-list")).toMatch(/display:\s*grid/);
@@ -254,7 +254,7 @@ describe("globals.css", () => {
     expect(ruleBody(".signals .preset-tune")).toMatch(/height:\s*var\(--signal-row\)/);
     expect(ruleBody(".signals")).toMatch(/--signal-li:\s*calc\(var\(--signal-row\) \+ 1px\)/);
     expect(ruleBody(".signals-list")).toMatch(/grid-auto-rows:\s*var\(--signal-li\)/);
-    expect(ruleBody(".signals-list")).toMatch(/height:\s*calc\(4\.5 \* var\(--signal-li\)\)/);
+    expect(ruleBody(".signals-list")).toMatch(/height:\s*calc\(4 \* var\(--signal-li\) \+ 1\.5rem\)/);
     expect(ruleBody(".signal-strength")).toMatch(/white-space:\s*nowrap/);
     expect(ruleBody(".signal-strength")).toMatch(/overflow:\s*hidden/);
     expect(ruleBody(".signals-list")).toMatch(/overflow-y:\s*auto/);
