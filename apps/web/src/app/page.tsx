@@ -435,12 +435,13 @@ export default function ListenPage() {
   // object each press, so it's the newest message again; the text follows the
   // list as it loads or fails. `from` names the control to press again: after
   // the error link, Listen would redial the receiver that just failed.
-  // `drawer`: a beacon or GhostNet Listen's message, whose strips are outside the
-  // drawer (#236): if the list fails, the drawer opens where the message points.
   const [pageMessage, setPageMessage] = useState<{
     from: "listen" | "link" | "search" | "browse" | "station" | "map" | "clock";
-    drawer?: true;
   } | null>(null);
+  // A beacon or GhostNet Listen's message, whose strips are outside the drawer (#236):
+  // if the list fails, the drawer opens where the message points. Kept apart from the
+  // message, so dropping it never makes the message newest again on the status row.
+  const [drawerAsk, setDrawerAsk] = useState(false);
   // A broadcaster page's Listen (#129) opened this page with `pick=1`: the status row
   // offers Pick best for that frequency, whatever is pinned, until something plays or
   // the dial moves. A link can't start audio, so it's the listener's click.
@@ -782,13 +783,23 @@ export default function ListenPage() {
   // The beacon and GhostNet strips are outside it (#236), so their Listen's message opens
   // it: when pressed after the list failed, or when a list still loading then fails.
   // Once per message: closing the drawer while it shows, before or after the failure,
-  // leaves it closed (owner, #236 review round 3); the message itself stays.
+  // or during the beacon Listen's clock wait before it, leaves it closed (owner, #236
+  // review rounds 3-4); the message itself stays.
   useEffect(() => {
-    if (listGone && pageMessage?.drawer) setDrawerOpen(true);
-  }, [listGone, pageMessage]);
+    if (listGone && drawerAsk) setDrawerOpen(true);
+  }, [listGone, drawerAsk]);
+  useEffect(() => {
+    if (pageMessage?.from !== "listen") setDrawerAsk(false);
+  }, [pageMessage]);
   const drawerWasOpen = useRef(drawerOpen);
+  // A beacon Listen is waiting on the clock, and the drawer was closed during that wait.
+  const clockWaiting = useRef(false);
+  const closedDuringWait = useRef(false);
   useEffect(() => {
-    if (drawerWasOpen.current && !drawerOpen) setPageMessage((m) => (m?.drawer ? { from: m.from } : m));
+    if (drawerWasOpen.current && !drawerOpen) {
+      setDrawerAsk(false);
+      if (clockWaiting.current) closedDuringWait.current = true;
+    }
     drawerWasOpen.current = drawerOpen;
   }, [drawerOpen]);
   // Each receiver's measured noise floor for the dial's band and this UTC
@@ -1004,9 +1015,9 @@ export default function ListenPage() {
         // Listen's, on this frequency) mustn't ride along with this one's answer.
         forgetPick();
         // The status row names the control to press again: a map Tune's says Tune.
+        setPageMessage({ from: source === "map" ? "map" : "listen" });
         // A beacon or GhostNet Listen's message asks for the drawer once the list has failed (#236).
-        const strip = source === "beacon" || source === "ghostnet";
-        setPageMessage(strip ? { from: "listen", drawer: true } : { from: source === "map" ? "map" : "listen" });
+        setDrawerAsk(source === "beacon" || source === "ghostnet");
       }
       // Nothing to try (no list, nothing covers it, or every one just refused):
       // whatever plays moves to the new frequency instead. A GhostNet Listen
@@ -1044,12 +1055,20 @@ export default function ListenPage() {
   const listenToBeacon = useCallback(
     (band: number) => {
       const ticket = ++beaconWait.current;
+      closedDuringWait.current = false;
       if (serverClockSettled()) return listenToBeaconNow(band);
       const at = acted.current;
       setPageMessage({ from: "clock" });
+      clockWaiting.current = true;
       void settleServerClock().then(() => {
         setPageMessage((m) => (m?.from === "clock" ? null : m));
-        if (beaconWait.current === ticket && acted.current === at) listenToBeaconLatest.current(band);
+        if (beaconWait.current !== ticket) return; // cancelled, or a newer Listen owns the wait
+        clockWaiting.current = false;
+        if (acted.current !== at) return;
+        listenToBeaconLatest.current(band);
+        // The drawer closed during the wait counts as closed on purpose (owner, #236).
+        if (closedDuringWait.current) setDrawerAsk(false);
+        closedDuringWait.current = false;
       });
     },
     [listenToBeaconNow],

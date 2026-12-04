@@ -5583,6 +5583,64 @@ describe("ListenPage", () => {
       expect(drawer.hasAttribute("inert")).toBe(false);
     });
 
+    // Value: protects=closing the drawer leaves the status row as it was: a newer service message stays in front of a beacon Listen's older "still loading" message (it would hide, e.g., the GhostNet end-of-net prompt to free a volunteer's receiver) (#236 review round 4, owner: fix); fails_when=dropping the late-open ask touches the page message, so it becomes newest again; why_new=round 3 put the ask in the message; seam=list hook and radio mocked; no_claim=which message is newest otherwise (status-row tests)
+    it("keeps a newer message in front when the drawer closes", () => {
+      receiverList.data = undefined;
+      receiverList.errorUpdatedAt = 0;
+      const view = render(<ListenPage />);
+      openStrip();
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
+      const message = () => document.querySelector(".status-message")?.textContent ?? "";
+      expect(message()).toMatch(/still loading/);
+      const change = () => screen.getByRole("button", { name: "Change receiver" });
+      act(() => fireEvent.click(change()));
+      radio.status = {
+        state: "error",
+        code: "busy",
+        message: "kiwi.example is full.",
+        host: "kiwi.example",
+        port: 8073,
+      };
+      view.rerender(<ListenPage />);
+      expect(message()).toMatch(/kiwi\.example is full\./);
+      act(() => fireEvent.click(change()));
+      view.rerender(<ListenPage />);
+      expect(message()).toMatch(/kiwi\.example is full\./);
+    });
+
+    // Value: protects=closing the drawer while a beacon Listen waits on the server clock counts as closed on purpose: when the wait ends with the list already failed, the drawer stays shut, though the failure message shows (owner, #236 review round 4); fails_when=only closes after the message count, so the drawer reopens; why_new=the late drawer open is new in #236; seam=list hook mocked, real server clock with a fetch answering after a delay; no_claim=real slot timing
+    it("keeps the drawer shut when it was closed during the beacon Listen's clock wait", async () => {
+      resetServerClock();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          () =>
+            new Promise<Response>((resolve) =>
+              setTimeout(
+                () => resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } })),
+                500,
+              ),
+            ),
+        ),
+      );
+      receiverList.data = undefined;
+      receiverList.errorUpdatedAt = 1;
+      render(<ListenPage />);
+      openStrip();
+      const drawer = document.getElementById("receiver-drawer")!;
+      const change = () => screen.getByRole("button", { name: "Change receiver" });
+      act(() => fireEvent.click(change()));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
+      expect(screen.getByText("Checking the time with the server…")).toBeTruthy();
+      act(() => fireEvent.click(change())); // closed during the wait
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      expect(screen.getByText(/Paste a receiver address, or try again below\./)).toBeTruthy();
+      expect(drawer.hasAttribute("inert")).toBe(true);
+      vi.unstubAllGlobals();
+    });
+
     // Value: protects=closing the drawer while a beacon Listen's "still loading" message shows means a later failure of that list doesn't reopen it, though the message still turns to the failure text (owner, #236 review round 3); fails_when=the late-open flag survives a deliberate close, or closing clears the message itself; why_new=the late open on load-then-fail is new in #236; seam=list hook mocked; no_claim=real list outage
     it("keeps the drawer closed when it was closed while the list was still loading", () => {
       receiverList.data = undefined;
@@ -5813,8 +5871,11 @@ describe("ListenPage", () => {
     const question = () => screen.getByText(/Did you hear 4U1UN/);
     const statusLine = () => document.querySelector(".switch-prompt")!;
 
-    // Value: protects=a beacon question that appears while the listener is typing in a text field elsewhere doesn't scroll the page away from it, and still shows in the strip (owner, #236 review round 3); fails_when=PromptRow scrolls whatever has focus, or the typing check hides the question; why_new=the scroll into view is new in #236; seam=scrollIntoView stubbed (jsdom has none), real prompt hook and BeaconStrip; no_claim=other editable elements (contenteditable, select) beyond the shared check
-    it("doesn't scroll to a beacon question while the listener is typing", () => {
+    // Value: protects=a beacon question that appears while the listener types in a text field, or has the volume slider focused (a drag), doesn't scroll the page then, and scrolls into view once when that element loses focus (owner, #236 review rounds 3-4); fails_when=PromptRow scrolls whatever has focus, skips the scroll for good, scrolls twice, or misses a slider; why_new=the scroll into view is new in #236; seam=scrollIntoView stubbed (jsdom has none), real prompt hook and BeaconStrip; no_claim=the dial's own role="slider" (same check), contenteditable, a real pointer drag
+    it.each([
+      ["typing in the frequency field", "Frequency in kilohertz"],
+      ["on the volume slider", "Volume"],
+    ])("waits to scroll to a beacon question while the listener is %s", (_, label) => {
       const scroll = vi.fn();
       Element.prototype.scrollIntoView = scroll;
       try {
@@ -5825,11 +5886,18 @@ describe("ListenPage", () => {
         radio.status = { state: "listening", host: london.host, port: london.port, freqKhz: 14_100, mode: "cw" };
         radio.heardAudio = true;
         view.rerender(<ListenPage />);
-        act(() => (screen.getByLabelText("Frequency in kilohertz") as HTMLInputElement).focus());
+        const field = screen.getByLabelText(label) as HTMLInputElement;
+        act(() => field.focus());
         act(() => vi.advanceTimersByTime(190_000));
         const line = question().closest(".beacons-prompt-line");
         expect(line).not.toBeNull();
-        expect(scroll.mock.contexts.filter((el) => el === line)).toHaveLength(0);
+        const scrolls = () => scroll.mock.contexts.filter((el) => el === line).length;
+        expect(scrolls()).toBe(0);
+        act(() => field.blur());
+        expect(scrolls()).toBe(1);
+        act(() => field.focus());
+        act(() => field.blur());
+        expect(scrolls()).toBe(1);
       } finally {
         delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
       }

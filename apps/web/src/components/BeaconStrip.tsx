@@ -89,15 +89,17 @@ export function watchText(w: BeaconWatch): { text: string; countdown?: string; a
     : { text: `Listening for ${w.call}: next on ${(w.bandKhz / 1000).toFixed(3)} in `, countdown };
 }
 
-/** A text field (or anything editable) has focus: the listener is typing there. */
-function typing(): boolean {
+/**
+ * The focused element the listener may be busy with: a text field (or anything editable),
+ * where a scroll would move the page away from their typing, or a slider (the volume, the
+ * dial), where it would move the page under a dragging pointer and change what they hear.
+ */
+function busyElement(): HTMLElement | null {
   const el = document.activeElement;
-  if (!(el instanceof HTMLElement)) return false;
-  if (el.isContentEditable || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
-  return (
-    el instanceof HTMLInputElement &&
-    !["button", "checkbox", "radio", "range", "submit", "reset", "color", "file", "image"].includes(el.type)
-  );
+  if (!(el instanceof HTMLElement)) return null;
+  if (el.isContentEditable || el instanceof HTMLTextAreaElement || el.getAttribute("role") === "slider") return el;
+  if (!(el instanceof HTMLInputElement)) return null;
+  return ["button", "checkbox", "radio", "submit", "reset", "color", "file", "image"].includes(el.type) ? null : el;
 }
 
 /**
@@ -121,13 +123,19 @@ function PromptRow({
   const line = !prompt && watch ? watchText(watch) : null;
   const note = why && NO_QUESTION[why];
   // The strip sits below the World map (#236), often scrolled away by the time the
-  // question comes: bring it into view when it appears, only as far as needed (owner),
-  // but not while the listener is typing in a field elsewhere (owner, review round 3).
+  // question comes: bring it into view when it appears, only as far as needed (owner).
+  // Not while the listener types in a field or drags a slider: then once that loses
+  // focus, if the question is still up (owner, review rounds 3-4).
   const promptRef = useRef<HTMLDivElement>(null);
   const asking = Boolean(prompt);
   useEffect(() => {
-    if (asking && !typing())
+    if (!asking) return;
+    const scroll = () =>
       promptRef.current?.scrollIntoView?.({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    const busy = busyElement();
+    if (!busy) return scroll();
+    busy.addEventListener("blur", scroll, { once: true });
+    return () => busy.removeEventListener("blur", scroll);
   }, [asking]);
   // For the hidden live line, as a sentence.
   const spoken = note && `${note[0]!.toUpperCase()}${note.slice(1)}${note.endsWith("…") ? "" : "."}`;
