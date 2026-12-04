@@ -691,6 +691,102 @@ Which station a version 15 run was judged by isn't stored, and unlike 14 a share
 **Priority:** P1
 **Depends on:** The utility-reach deploy
 
+### After the World map deploy: count pick version 16 in #61 (#61)
+
+**What:** Once the World map deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 16 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 16 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 16. Version 16 adds source `map` (a World map station's Tune with nothing playing, ranked by the path from the row's transmitter or map site, which for a catalog station may be a country's centre); read a `map` run's ranked order by its source. The `apps/web/prisma/schema.prisma` comments already say "2 to 16" and "map".
+
+**Why:** Every Pick best answer from a current tab carries version 16 after the deploy, whatever button started the run; a filter that stops at 15 silently drops them all, and without the cutoff they're labelled by the wrong rules (v8 and v9 were each nearly missed this way).
+
+**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, outside this worktree.
+
+**Effort:** XS
+**Priority:** P1
+**Depends on:** The World map deploy
+
+### World map: hold the toolbar's second row on phones
+
+**What:** At ≤520px, hold two 44px toolbar rows plus the gap (`.map-tools`), as DD3 asked, so the map never moves when the toolbar wraps. Today `.map-tools` holds only `min-height: 44px` with no phone rule, so where Flat/Globe and Show my location fit on one row but Center doesn't, Center's arrival (once a receiver plays) adds a row and pushes the map down about 52px mid-listen. Check in a browser at 320, 375, 414 and 520px which widths wrap before and after Center appears, then hold the second row (or keep Center's slot from the start). Add a CSS test beside `globals.test.ts`, and put DESIGN.md's "Map height" line back to "two held rows".
+
+**Why:** DD3 (owner-approved) says both rows are reserved at ≤520px so nothing jumps; the shipped CSS doesn't, and DESIGN.md's "Do reserve space for content that arrives late" rule is broken mid-listen on some phones. Found during the World map /gstack-ship; the owner chose to fix it later.
+
+**Context:** `apps/web/src/app/globals.css` (`.map-tools`, `.map-tools-end`), `apps/web/src/components/MapPanel.tsx` (Center renders only while `playing`), DESIGN.md "Map height". Holding two rows leaves ~52px of empty space on phones where everything fits on one row; weigh that against the jump.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
+### World map: say "Tuned to" only once something is tuned
+
+**What:** The map's hidden polite status line says "Tuned to 9,535 kHz, Deutsche Welle" as soon as a row's Tune is pressed (`MapPanel.tsx`, `tune`), before `onTune` runs. With no receiver list yet nothing is tuned (the drawer opens and says the list is still loading), and a Pick best run can fail to start, but a screen reader has already heard "Tuned to". Word it by outcome: "Tuning to …" while a run starts, or let `onTune` report whether anything started and say nothing (or the page's own message) when it didn't. Add a test for the no-list case.
+
+**Why:** A false confirmation for screen-reader users. DD11 approved the "Tuned to" line; the no-list case wasn't covered. Found by the World map /gstack-ship final review; the owner chose a TODO.
+
+**Context:** `apps/web/src/components/MapPanel.tsx` (`tune`, the `tuned` status line), `apps/web/src/app/page.tsx` (`tuneStation`), DD11.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
+### World map: keep the on-air list still while the dial moves
+
+**What:** With the World map's on-air list open, every dial step rebuilds every site's rows: `listRows` depends on `freqKhz` and `MapStationRows` isn't memoized. Memoize `MapStationRows`, pass a stable per-site Tune, and let only the on-the-dial mark depend on the frequency. Check a dial drag on a mid-range phone with the list open (and after Show all) before and after.
+
+**Why:** A few hundred sites times their rows on each dial step may stutter on phones (not measured). Found by the World map /gstack-ship final review; the owner chose a TODO.
+
+**Context:** `apps/web/src/components/MapPanel.tsx` (`listRows`), `apps/web/src/components/MapStationRows.tsx`.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### World map: name the map region by its heading
+
+**What:** The World map section is named `aria-label="World map"` (`page.tsx`) while its heading reads "World map · 9,535 kHz". The neighbouring sections with headings (Saved frequencies, the signal lists, Receivers) use `aria-labelledby` on their heading. Do the same here so a screen reader names the region with the dial frequency.
+
+**Why:** Consistency with the sections around it and a fuller region name. Found by the World map /gstack-ship final review; the owner chose a TODO.
+
+**Context:** `apps/web/src/app/page.tsx` (the World map `<section>`), `apps/web/src/components/SectionHeading.tsx` (the heading's id).
+
+**Effort:** XS
+**Priority:** P3
+**Depends on:** None
+
+### World map: open the map's code gate on commit, and on unmount
+
+**What:** The map's lazy loader waits while `busyRef.current` is true, but `busyRef` is written during render. If React throws away a render taken while a tune starts, the gate opens only at MapPanel's next commit (at least every minute, when the greyline clock ticks), so the map can open up to about a minute late. Read `busy` from a ref set in an effect (committed state), and resolve the wait when MapPanel unmounts so the promise isn't left hanging.
+
+**Why:** Rare, but a late map and a small leak. Found by the World map /gstack-ship Step 11 and final reviews; the owner chose a TODO.
+
+**Context:** `apps/web/src/components/MapPanel.tsx` (the X2 gate: `busyRef`, `gate`, the lazy `ReceiverMap`), `apps/web/src/lib/use-solar-clock.ts` (the minute tick that rescues it today).
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Tests: put the catalog-station map Tune test's Value card back on it
+
+**What:** In `apps/web/src/app/page.test.tsx`, the `// Value:` card for "ranks a map Tune on a catalog station by its path" (protects=D17 …, UVB-76) sits above the EiBi-row test, which so carries two cards while the catalog test has none. Move it down to sit directly above its own `it(`.
+
+**Why:** CLAUDE.md asks every test to carry its own Value card. The move was made and undone during the World map /gstack-ship so the shipped code matched the reviewed tree; the owner chose to fix it later.
+
+**Context:** `apps/web/src/app/page.test.tsx` (the map Tune ranking tests).
+
+**Effort:** XS
+**Priority:** P3
+**Depends on:** None
+
+### World map: revisit how much one map card holds
+
+**What:** Look again at whether a World map card should do one job. Today one card can hold receiver choices with Listen, station rows with Tune (DD18), and the older "Zoom into this area" link, all at once where marks overlap. Options: keep it as is, split receivers and stations into separate cards, or move the zoom link out of mixed cards.
+
+**Why:** Codex's design read during the World map /gstack-ship called mixed cards too many decisions inside a cramped overlay. The owner kept DD18 for this release and asked for this entry so it is decided with listener use in view, not on a guess.
+
+**Context:** `apps/web/src/components/ReceiverMap.tsx` (card rendering; "Zoom into this area" predates the World map), DESIGN.md's World map card section, DD18 in the World map eng-review plan. Splitting means a second tap to reach Tune or Listen where marks overlap; weigh that against the card's density on a 320px phone.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** The World map deploy, and some listener use of the map cards
+
 ### Pick best: remember which station a run was ranked for (#61)
 
 **What:** Have a Pick best run remember, in the browser only, the station it was ranked for (the `transmitterAt` result's slug or name, or none for a listed-SNR run), and detach the run (`detach` in `apps/web/src/lib/use-pick-best.ts`) whenever the station the question or offer now goes by differs from it, instead of the per-click checks in `noteSearchPick` (`apps/web/src/app/page.tsx`).

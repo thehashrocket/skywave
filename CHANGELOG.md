@@ -2,6 +2,13 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.73.0.0] - 2026-12-03
+
+### Added
+- **A World map on the listening page shows the receivers and where the frequency you're on is broadcast from.** It sits after Saved frequencies, as a flat map or a globe, with night and twilight shaded. A line under it says where the dial's frequency is scheduled from, as in "9,535 kHz: scheduled from Nauen, Germany", and which receiver you're hearing it through; press a place to move the map there. Open the on-air list to see what each transmitter site has on now and Tune to it. The map opens when you scroll to it, once the radio is playing or after a few seconds.
+- **Show my location puts you on the map.** Your location stays on the page: skywave doesn't send or save it. Map tiles come from OpenFreeMap.
+- **Browse receivers on the map opens the receiver list,** with a Back to map link that takes you back.
+
 ## [0.72.0.0] - 2026-12-03
 
 ### Added
