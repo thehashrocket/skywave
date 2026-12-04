@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.77.0.0",
+    date: "2026-12-04",
+    issue: 237,
+    title: "Strong signals right under the waterfall",
+    body: "Strong signals now moves up to sit under the waterfall and opens once the radio first plays. Its list keeps one height so the page doesn’t jump: four rows, with more to scroll inside when a fifth row peeks out at the bottom.",
+  },
+  {
     version: "0.76.0.0",
     date: "2026-12-03",
     issue: 236,
