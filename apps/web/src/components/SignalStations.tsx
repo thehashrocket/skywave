@@ -7,7 +7,7 @@ import { formatWait } from "@/lib/ghostnet";
 import { PRIYOM_ON_AIR_MS, PRIYOM_SCHEDULE_PAGE, type PriyomTx } from "@/lib/priyom-schedule";
 import type { Mode } from "@/lib/radio-types";
 import { heardText, type LastHeard } from "@/lib/signal-heard";
-import { channelParts, channelText } from "@/lib/signal-page";
+import { channelKhzParts, channelKhzSpoken } from "@/lib/signal-page";
 import { onKhz, panelGroups, type PanelGroups, type PanelRow } from "@/lib/signal-panel";
 import type { SignalCategory, SignalChannel, SignalStation, SlugRow } from "@/lib/signal-stations";
 import { localLabel, utcLabel } from "@/lib/utc-time";
@@ -56,7 +56,7 @@ export function focusSignalStations() {
 
 /** Listen's accessible name: station and what it tunes. */
 function listenLabel(station: SignalStation, ch: SignalChannel): string {
-  return `Listen to ${station.name} on ${channelText(ch)}`;
+  return `Listen to ${station.name} on ${channelKhzSpoken(ch)}`;
 }
 
 /**
@@ -178,12 +178,12 @@ function Group({
 
 /** What a row's time cell says. */
 /**
- * A row's channel. A Priyom RTTY slot's text is two pieces ("17532 kHz RTTY",
- * "· dial 17529.875 USB"), each kept whole, so a narrow phone cell breaks only
- * between them (owner, #148).
+ * A row's channel, in kHz like the rest of the main page (#239). A Priyom RTTY
+ * slot's text is two pieces ("17,532 kHz RTTY", "· dial 17,529.875 USB"), each
+ * kept whole, so a narrow phone cell breaks only between them (owner, #148).
  */
 function ChannelCell({ ch }: { ch: SignalChannel }) {
-  const [first, second] = channelParts(ch);
+  const [first, second] = channelKhzParts(ch);
   if (second === undefined) return <>{first}</>;
   return (
     <span className="sched-freq-parts">

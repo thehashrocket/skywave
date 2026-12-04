@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseShareLink } from "./share-link";
-import { channelText, listenHref, pageDescription, scheduleLines, stationHref } from "./signal-page";
+import { channelKhzParts, channelKhzSpoken, channelText, listenHref, pageDescription, scheduleLines, stationHref } from "./signal-page";
 import { findStation, SIGNAL_STATIONS } from "./signal-stations";
 
 const station = (slug: string) => findStation(slug)!;
@@ -60,5 +60,17 @@ describe("signal page text", () => {
     expect(channelText({ khz: 3_363.5, mode: "usb" })).toBe("3.3635 USB");
     expect(channelText({ khz: 4_625, mode: "usb" })).toBe("4.625 USB");
     expect(channelText({ khz: 17_529.875, mode: "usb" })).toBe("17.529875 USB");
+  });
+
+  // Value: protects=main-page Signal stations rows show kHz with comma grouping, fractional channels keep their digits, and the spoken label says kHz on every number (#239); fails_when=MHz text returns or a fractional channel is rounded; why_new=the main page mixed units; seam=channelKhzParts/channelKhzSpoken; no_claim=station page format
+  it.each([
+    [{ khz: 7_850, mode: "usb" }, ["7,850 USB"], "7,850 kHz USB"],
+    [{ khz: 3_363.5, mode: "usb" }, ["3,363.5 USB"], "3,363.5 kHz USB"],
+    [{ khz: 4_625, mode: "usb" }, ["4,625 USB"], "4,625 kHz USB"],
+    [{ khz: 11_043.875, mode: "usb", listedKhz: 11_046 }, ["11,046 kHz RTTY", "· dial 11,043.875 USB"], "11,046 kHz RTTY, dial 11,043.875 kHz USB"],
+    [{ khz: 10_000, mode: "am" }, ["10,000 AM"], "10,000 kHz AM"],
+  ] as const)("shows %o in kHz on the main page", (ch, parts, spoken) => {
+    expect(channelKhzParts(ch)).toEqual(parts);
+    expect(channelKhzSpoken(ch)).toBe(spoken);
   });
 });

@@ -1014,6 +1014,105 @@ describe("ListenPage", () => {
     }
   });
 
+  describe("the band scan waits for someone to see it (#243)", () => {
+    const foldSection = (id: string) =>
+      act(() => fireEvent.click(document.querySelector<HTMLElement>(`#${id}-heading button`)!));
+    beforeEach(() => {
+      radio.status = { state: "listening", host: listed.host, port: listed.port };
+      radio.heardAudio = true;
+      radio.canScan = true;
+    });
+
+    // Value: protects=no scan starts while Strong signals can't be seen, nor Find a station whose "strong here" tags it feeds; fails_when=the scan effect ignores the fold state; why_new=the scan ran for listeners who never looked (#243); seam=the scan effect in page.tsx with useRadio mocked, fake timers; no_claim=the radio service's cache
+    it("starts no scan while Strong signals and Find a station are folded", () => {
+      vi.useFakeTimers();
+      try {
+        render(<ListenPage />);
+        foldSection("signals");
+        foldSection("station-search");
+        act(() => vi.advanceTimersByTime(60_000));
+        expect(radio.startScan).not.toHaveBeenCalled();
+        // The folded heading says why nothing has been scanned.
+        expect(document.querySelector("#signals-heading")!.textContent).toContain("scans when opened");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Value: protects=opening Strong signals after the settle delay starts the scan at once; fails_when=opening waits another AUTO_SCAN_MS or never scans; why_new=new trigger (#243); seam=same; no_claim=scan results
+    it("scans at once when Strong signals is opened after the wait", () => {
+      vi.useFakeTimers();
+      try {
+        render(<ListenPage />);
+        foldSection("signals");
+        foldSection("station-search");
+        act(() => vi.advanceTimersByTime(30_000));
+        foldSection("signals");
+        expect(radio.startScan).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Value: protects=opening Strong signals before the settle delay still waits for it, so a quick switch isn't scanned; fails_when=opening the section skips the wait; why_new=#243 acceptance; seam=same; no_claim=scan results
+    it("still waits out the delay when opened early", () => {
+      vi.useFakeTimers();
+      try {
+        render(<ListenPage />);
+        foldSection("signals");
+        foldSection("station-search");
+        act(() => vi.advanceTimersByTime(2_000));
+        foldSection("signals");
+        act(() => vi.advanceTimersByTime(5_000));
+        expect(radio.startScan).not.toHaveBeenCalled();
+        act(() => vi.advanceTimersByTime(5_000));
+        expect(radio.startScan).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Value: protects=Find a station open alone keeps the scan, so its "strong here" tags still come for a listener who folds Strong signals (owner 2026-12-03), and the folded Strong signals heading doesn't claim it waits to be opened; fails_when=the condition, or the heading's waitsForOpen, reads only the Strong signals fold; why_new=#243 owner decision; seam=same; no_claim=the tags themselves (StationSearch tests)
+    it("scans with Strong signals folded while Find a station is open", () => {
+      vi.useFakeTimers();
+      try {
+        render(<ListenPage />);
+        foldSection("signals");
+        // Nothing waits for an open section here, so the heading doesn't say so.
+        expect(document.querySelector("#signals-heading")!.textContent).not.toContain("scans when opened");
+        act(() => vi.advanceTimersByTime(10_000));
+        expect(radio.startScan).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Value: protects=opening a section during a receiver switch sends no scan for the receiver being left, which would reach the new receiver's Kiwi before its settle; a switch that ends back on the old one scans it then; fails_when=the scan effect ignores radio.tuning; why_new=/gstack-ship Codex adversarial review of #243 (owner: fix now); seam=same; no_claim=the service's ordering of tune and scan
+    it("doesn't scan when a section is opened mid-switch", () => {
+      vi.useFakeTimers();
+      try {
+        const view = render(<ListenPage />);
+        foldSection("signals");
+        foldSection("station-search");
+        act(() => vi.advanceTimersByTime(30_000));
+        // A switch starts: the status still names the receiver playing until the service answers.
+        radio.tuning = true;
+        radio.heardAudio = false;
+        view.rerender(<ListenPage />);
+        foldSection("signals");
+        expect(radio.startScan).not.toHaveBeenCalled();
+        // The switch fails and the same receiver plays on: now it's scanned.
+        radio.tuning = false;
+        radio.heardAudio = true;
+        view.rerender(<ListenPage />);
+        expect(radio.startScan).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+        radio.tuning = false;
+      }
+    });
+  });
+
   // Value: protects=X2 holds the map's code only while a tune starts or connects, so a map admitted while a receiver plays (Listen, then scroll down) draws at once; fails_when=the page passes its listening-inclusive busy and the map sits on "Loading the map…" until Stop; why_new=/review C1 (adversarial + red team); seam=MapPanel mocked, use-radio mocked; no_claim=the gate itself (MapPanel tests)
   it("doesn't hold the map while a receiver plays", () => {
     radio.status = { state: "listening", host: listed.host, port: listed.port };
@@ -1080,7 +1179,7 @@ describe("ListenPage", () => {
     }
   });
 
-  // Value: protects=the F06 data slot's panel row reads "17532 kHz RTTY · dial 17529.875 USB" in two wrappable pieces, and its Listen tunes Priyom's RTTY slot on its USB dial (2.125 kHz below the listed 17,532) and leaves the RTTY decoder off, since F06's baud and shift needn't match the decoder's (#148 R15, owner: the decoder never auto-enables for these rows); fails_when=signal Listen starts calling setDecode for data rows the way GhostNet's RTTY slot does, or tunes the listed frequency; why_new=/ship coverage audit of #148: the rule was verified only by reading; seam=useRadio, the list hook and usePriyomSchedule mocked; no_claim=what the slot sounds like on the air (TODOS live-slot check)
+  // Value: protects=the F06 data slot's panel row reads "17,532 kHz RTTY · dial 17,529.875 USB" (kHz with commas, #239) in two wrappable pieces, and its Listen tunes Priyom's RTTY slot on its USB dial (2.125 kHz below the listed 17,532) and leaves the RTTY decoder off, since F06's baud and shift needn't match the decoder's (#148 R15, owner: the decoder never auto-enables for these rows); fails_when=signal Listen starts calling setDecode for data rows the way GhostNet's RTTY slot does, or tunes the listed frequency; why_new=/ship coverage audit of #148: the rule was verified only by reading; seam=useRadio, the list hook and usePriyomSchedule mocked; no_claim=what the slot sounds like on the air (TODOS live-slot check)
   it("tunes an F06 slot's USB dial from the panel without turning the decoder on", () => {
     receiverList.data = { receivers: [listed, backup] };
     radio.decodeModes = ["rtty", "navtex"];
@@ -1098,13 +1197,13 @@ describe("ListenPage", () => {
     ];
     try {
       render(<ListenPage />);
-      // Its row shows Priyom's frequency, then the dial, in two pieces a phone cell may wrap between (owner, #148).
+      // Its row shows Priyom's frequency, then the dial, in two pieces a phone cell may wrap between (owner, #148), in kHz like the rest of the page (#239).
       const cell = document.querySelector('tr[data-slug="f06"] .sched-freq')!;
-      expect(cell.textContent).toBe("17532 kHz RTTY · dial 17529.875 USB");
+      expect(cell.textContent).toBe("17,532 kHz RTTY · dial 17,529.875 USB");
       expect(cell.classList.contains("sched-freq-split")).toBe(true);
       expect([...cell.querySelectorAll(".sched-freq-parts > span")].map((e) => e.textContent)).toEqual([
-        "17532 kHz RTTY",
-        "· dial 17529.875 USB",
+        "17,532 kHz RTTY",
+        "· dial 17,529.875 USB",
       ]);
       act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to F06 on/ })));
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 17_529.875, mode: "usb" }));

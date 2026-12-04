@@ -260,4 +260,13 @@ describe("SignalList", () => {
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(`Strong signals now · ${tail}`);
     expect(document.getElementById("signals-body")!.hidden).toBe(true);
   });
+
+  // Value: protects=a folded section with no scan yet says opening it starts one, only when nothing open will start it; fails_when=the tail stays blank while the scan waits, or claims a wait while Find a station's open fold still scans; why_new=the scan waits for an open section (#243); seam=none; no_claim=the page's scan trigger (page tests)
+  it.each<[boolean, string]>([
+    [true, "Strong signals now · scans when opened"],
+    [false, "Strong signals now"],
+  ])("says a folded, unscanned section scans when opened (waits: %s)", (waitsForOpen, heading) => {
+    show(null, { fold: { folded: true, onToggle: () => {} }, waitsForOpen });
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(heading);
+  });
 });

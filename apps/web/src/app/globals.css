@@ -3,6 +3,18 @@
   --font-ui: "Atkinson Hyperlegible", system-ui, sans-serif;
   --font-instrument: "Barlow Condensed", "Arial Narrow", sans-serif;
 
+  /* Type scale (#241): every rem font-size uses one of these steps. The readout and the wordmark are the named exceptions. */
+  --fs-xs: 0.8rem;
+  --fs-sm: 0.9rem;
+  --fs-base: 1rem;
+  --fs-md: 1.15rem;
+  --fs-lg: 1.3rem;
+  --fs-xl: 1.6rem;
+  --fs-2xl: 2rem;
+  --fs-readout: 3rem;
+  --fs-readout-narrow: 2.6rem; /* the readout at <=860px */
+  --fs-wordmark: 2.6rem;
+
   --radius-knob: 999px;
   --radius-panel: 6px;
   --radius-dial: 10px;
@@ -294,7 +306,7 @@ html,
 .console-intro {
   margin: 0;
   font-family: var(--font-ui);
-  font-size: 1rem;
+  font-size: var(--fs-base);
   color: var(--muted);
   max-width: 75ch;
   /* Both versions of the line sit in one cell, so it keeps the taller one's height and the dial
@@ -314,7 +326,7 @@ html,
   margin: 0;
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 2.6rem;
+  font-size: var(--fs-wordmark);
   line-height: 1;
   letter-spacing: 0.01em;
   color: var(--text-strong);
@@ -344,7 +356,7 @@ html,
 
 .utc-clock-date,
 .utc-clock-unit {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -364,7 +376,7 @@ html,
 .utc-clock-digits {
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.6rem;
+  font-size: var(--fs-xl);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -395,7 +407,7 @@ html,
 .field-hint,
 .volume label,
 .presets-save label {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -473,7 +485,7 @@ html,
   border: 1px solid var(--rule);
   border-radius: 999px;
   background: var(--enamel-deep);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--text);
 }
 
@@ -561,7 +573,7 @@ html,
   margin: 0;
   max-width: 70ch;
   color: var(--muted);
-  font-size: 1rem;
+  font-size: var(--fs-base);
 }
 
 /* Public receiver list */
@@ -601,7 +613,7 @@ html,
 /* The list's state (loading, failed, stale) reads at body size, beside Pick best. */
 .receivers-note {
   color: var(--muted);
-  font-size: 1rem;
+  font-size: var(--fs-base);
 }
 
 .receivers-browse summary {
@@ -610,7 +622,7 @@ html,
   color: var(--text-strong);
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.15rem;
+  font-size: var(--fs-md);
 }
 
 .receivers-browse summary:hover {
@@ -643,7 +655,7 @@ html,
   align-items: center;
   gap: 6px;
   padding-bottom: 8px;
-  font-size: 1rem;
+  font-size: var(--fs-base);
 }
 
 .check input {
@@ -656,7 +668,7 @@ html,
   justify-self: start;
   padding: 0 0 8px;
   font: inherit;
-  font-size: 1rem;
+  font-size: var(--fs-base);
   color: var(--lamp);
   background: none;
   border: 0;
@@ -684,7 +696,7 @@ html,
 .receivers-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 1rem;
+  font-size: var(--fs-base);
 }
 
 /* The table scrolls on its own so the dial stays near the top of the page. */
@@ -713,7 +725,7 @@ html,
 .receivers-table th button {
   padding: 4px 0;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
   background: none;
   border: 0;
@@ -800,7 +812,7 @@ html,
 }
 
 .receiver-host {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -831,7 +843,7 @@ html,
 .receivers-updated {
   margin: 0;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 .receivers-sort {
@@ -839,20 +851,20 @@ html,
   padding: 0 0 6px;
   text-align: left;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 /* Phones only: the Location column is hidden there; see the 520px block. */
 .receiver-place {
   display: none;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
 /* A row another Skywave listener holds (use-held): shown at every width. */
 .receiver-held {
   display: block;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1031,7 +1043,7 @@ html,
 
 .dial-hint {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1058,7 +1070,7 @@ html,
 .readout-copy {
   align-self: flex-start;
   padding: 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 .readout {
@@ -1074,7 +1086,7 @@ html,
   display: grid;
   /* Held even when empty, so a station or a message appearing doesn't move the page. */
   min-height: 1lh;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   /* A long name doesn't widen the readout: it's cut short, whole in the tooltip. */
   contain: inline-size;
 }
@@ -1131,7 +1143,7 @@ html,
 .readout-input {
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 3rem;
+  font-size: var(--fs-readout);
   line-height: 1;
   font-variant-numeric: tabular-nums;
   /* Wide enough for "29,999.99" plus padding; 8.6ch clipped the last digit. */
@@ -1157,7 +1169,7 @@ html,
 .readout-unit {
   font-family: var(--font-instrument);
   font-weight: 500;
-  font-size: 1.3rem;
+  font-size: var(--fs-lg);
   color: var(--muted);
 }
 
@@ -1177,14 +1189,14 @@ html,
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
   cursor: pointer;
 }
 
 /* Decode RTTY's line, held while the switch is hidden (AM, CW), so the panel's height doesn't change. */
 .decode-slot {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   min-height: 1.5em;
   min-height: 1lh;
 }
@@ -1215,7 +1227,7 @@ html,
   padding: 7px 13px;
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.1rem;
+  font-size: var(--fs-md);
   color: var(--muted);
   border: 1px solid var(--rule-strong);
   margin-left: -1px;
@@ -1302,7 +1314,7 @@ html:has(.tuning-bar:not([hidden])) {
   grid-area: freq;
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.6rem;
+  font-size: var(--fs-xl);
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--lamp);
@@ -1310,7 +1322,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .tuning-bar-unit {
-  font-size: 1rem;
+  font-size: var(--fs-base);
   color: var(--muted);
 }
 
@@ -1322,7 +1334,7 @@ html:has(.tuning-bar:not([hidden])) {
 .tuning-bar-mode {
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1rem;
+  font-size: var(--fs-base);
   padding: 6px 11px;
   color: var(--muted);
   background: transparent;
@@ -1364,7 +1376,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .tuning-bar-clock .utc-clock-digits {
-  font-size: 1.15rem;
+  font-size: var(--fs-md);
 }
 
 /* S-meter */
@@ -1383,17 +1395,17 @@ html:has(.tuning-bar:not([hidden])) {
 .smeter-s {
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.5rem;
+  font-size: var(--fs-xl);
   min-width: 3.6ch;
 }
 
 .smeter-dbm {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
 .smeter-ov {
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   color: var(--danger);
 }
 
@@ -1426,7 +1438,7 @@ html:has(.tuning-bar:not([hidden])) {
   height: 1.1em;
   font-family: var(--font-instrument);
   font-weight: 500;
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -1457,7 +1469,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .audio-spectrum-name {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1478,7 +1490,7 @@ html:has(.tuning-bar:not([hidden])) {
   height: 1.2em;
   font-family: var(--font-instrument);
   font-weight: 500;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -1506,7 +1518,7 @@ html:has(.tuning-bar:not([hidden])) {
   align-items: baseline;
   gap: 6px 10px;
   min-height: 1.5em;
-  font-size: 1rem;
+  font-size: var(--fs-base);
 }
 
 .status-lamp {
@@ -1687,7 +1699,7 @@ html:has(.tuning-bar:not([hidden])) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--text);
   background: var(--enamel-deep);
   border-radius: 4px;
@@ -1700,7 +1712,7 @@ html:has(.tuning-bar:not([hidden])) {
   place-items: center;
   margin: 0;
   color: var(--muted);
-  font-size: 1rem;
+  font-size: var(--fs-base);
   padding-inline: 12px;
   text-align: center;
   pointer-events: none;
@@ -1730,7 +1742,7 @@ html:has(.tuning-bar:not([hidden])) {
 .span-step {
   padding: 5px 12px;
   font-family: var(--font-ui);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
   background: none;
   border: 1px solid var(--rule-strong);
@@ -1763,7 +1775,7 @@ html:has(.tuning-bar:not([hidden])) {
 .span-note {
   align-self: center;
   margin-left: 12px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1786,7 +1798,7 @@ html:has(.tuning-bar:not([hidden])) {
   padding-top: 1.5em;
   font-family: var(--font-instrument);
   font-weight: 500;
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1806,7 +1818,7 @@ html:has(.tuning-bar:not([hidden])) {
   transform: none;
   text-align: center;
   font-family: var(--font-ui);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 
 /* Presets */
@@ -1816,7 +1828,7 @@ html:has(.tuning-bar:not([hidden])) {
   margin: 8px 0 10px;
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.6rem;
+  font-size: var(--fs-xl);
   color: var(--text-strong);
 }
 
@@ -1855,7 +1867,7 @@ html:has(.tuning-bar:not([hidden])) {
 .section-tail {
   font-family: var(--font-ui);
   font-weight: 400;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1863,7 +1875,7 @@ html:has(.tuning-bar:not([hidden])) {
   margin: 14px 0 6px;
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.15rem;
+  font-size: var(--fs-md);
   color: var(--text-strong);
 }
 
@@ -1915,7 +1927,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .preset-saved {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1928,7 +1940,7 @@ html:has(.tuning-bar:not([hidden])) {
 .preset-freq {
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.2rem;
+  font-size: var(--fs-md);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -1936,7 +1948,7 @@ html:has(.tuning-bar:not([hidden])) {
 .preset-mode {
   font-family: var(--font-instrument);
   font-weight: 500;
-  font-size: 0.95rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2017,7 +2029,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .signal-strength {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2102,7 +2114,7 @@ html:has(.tuning-bar:not([hidden])) {
 
 .language-stale {
   margin-left: auto;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2127,7 +2139,7 @@ html:has(.tuning-bar:not([hidden])) {
   margin: 4px 0 6px;
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1rem;
+  font-size: var(--fs-base);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
@@ -2145,7 +2157,7 @@ html:has(.tuning-bar:not([hidden])) {
 .station-search-note {
   min-height: 1lh;
   margin-bottom: 10px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2165,19 +2177,19 @@ html:has(.tuning-bar:not([hidden])) {
 .station-when {
   display: flex;
   flex-direction: column;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
 .station-when-until {
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 
 .station-second {
   display: flex;
   flex-wrap: wrap;
   gap: 0 10px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 .station-to {
@@ -2200,7 +2212,7 @@ html:has(.tuning-bar:not([hidden])) {
   display: flex;
   align-items: center;
   padding: 0 6px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2221,7 +2233,7 @@ html:has(.tuning-bar:not([hidden])) {
 
 .preset-delete {
   font: inherit;
-  font-size: 1.2rem;
+  font-size: var(--fs-md);
   line-height: 1;
   width: 32px;
   height: 32px;
@@ -2306,7 +2318,7 @@ html:has(.tuning-bar:not([hidden])) {
   margin: 0 0 8px;
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.3rem;
+  font-size: var(--fs-lg);
   color: var(--text-strong);
 }
 
@@ -2355,7 +2367,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .map-view {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 .map-tools-end {
@@ -2385,7 +2397,7 @@ html:has(.tuning-bar:not([hidden])) {
 .map-caption {
   margin: 0;
   min-height: 1.4em;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2402,7 +2414,7 @@ html:has(.tuning-bar:not([hidden])) {
 .map-notice {
   margin: 0;
   padding: 4px 10px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--text);
   background: rgba(11, 30, 36, 0.85);
   pointer-events: auto;
@@ -2424,7 +2436,7 @@ html:has(.tuning-bar:not([hidden])) {
   color: var(--text-strong);
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.15rem;
+  font-size: var(--fs-md);
 }
 
 .map-onair summary:hover {
@@ -2497,7 +2509,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .map-shell {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 .map-overlay {
@@ -2520,7 +2532,7 @@ html:has(.tuning-bar:not([hidden])) {
   left: 10px;
   margin: 0;
   padding: 4px 10px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--text);
   background: rgba(11, 30, 36, 0.85);
   border-radius: var(--radius-knob);
@@ -2531,7 +2543,7 @@ html:has(.tuning-bar:not([hidden])) {
   z-index: 3;
   transform: translate(12px, -50%);
   padding: 3px 8px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--text);
   background: var(--enamel);
   border: 1px solid var(--rule);
@@ -2593,14 +2605,14 @@ html:has(.tuning-bar:not([hidden])) {
 .map-card-item .receiver-name {
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.05rem;
+  font-size: var(--fs-base);
 }
 
 .map-card-fields {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 10px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2633,7 +2645,7 @@ html:has(.tuning-bar:not([hidden])) {
   margin: 0;
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.05rem;
+  font-size: var(--fs-base);
   color: var(--text-strong);
 }
 
@@ -2654,7 +2666,7 @@ html:has(.tuning-bar:not([hidden])) {
 .map-row-meta,
 .map-row-drm {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2724,7 +2736,7 @@ html:has(.tuning-bar:not([hidden])) {
   justify-content: space-between;
   gap: 2px 16px;
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2788,7 +2800,7 @@ html:has(.tuning-bar:not([hidden])) {
   color: var(--text-strong);
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.15rem;
+  font-size: var(--fs-md);
 }
 
 .beacons summary:hover,
@@ -2800,7 +2812,7 @@ html:has(.tuning-bar:not([hidden])) {
 .sched-head {
   margin: 8px 0 4px;
   font-family: var(--font-instrument);
-  font-size: 1.05rem;
+  font-size: var(--fs-base);
   color: var(--text-strong);
 }
 
@@ -2855,13 +2867,13 @@ html:has(.tuning-bar:not([hidden])) {
 
 .beacons-call {
   font-family: var(--font-instrument);
-  font-size: 1.05rem;
+  font-size: var(--fs-base);
   color: var(--text);
 }
 
 .sched-place {
   font-family: var(--font-ui);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2878,7 +2890,7 @@ html:has(.tuning-bar:not([hidden])) {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
 }
 
 .beacons-strip .beacons-prompt td[data-filled] {
@@ -2892,7 +2904,7 @@ html:has(.tuning-bar:not([hidden])) {
 
 .beacons-picked {
   font-family: var(--font-ui);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 /* A beacon NCDXF lists as off the air (#69): greyed, with its note on a line of its own.
@@ -2907,14 +2919,14 @@ html:has(.tuning-bar:not([hidden])) {
 .beacons-off {
   display: block;
   font-family: var(--font-ui);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
 /* The line about the picked beacon, under its band's row (the prompt replaces it). */
 .beacons-watch {
   margin: 0;
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2935,7 +2947,7 @@ html:has(.tuning-bar:not([hidden])) {
 .sched-note {
   margin: 6px 0 0;
   max-width: 68ch;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2943,14 +2955,14 @@ html:has(.tuning-bar:not([hidden])) {
 .ghostnet-tail {
   font-family: var(--font-ui);
   font-weight: 400;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
 .ghostnet-about {
   margin: 4px 0 0;
   max-width: 68ch;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2962,7 +2974,7 @@ html:has(.tuning-bar:not([hidden])) {
 .ghostnet-mode {
   font-family: var(--font-ui);
   font-weight: 400;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -2985,7 +2997,7 @@ html:has(.tuning-bar:not([hidden])) {
   border-top: 0;
   padding-top: 0;
   text-align: left;
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
 }
 
 .ghostnet-note {
@@ -3001,7 +3013,7 @@ html:has(.tuning-bar:not([hidden])) {
 .signals-about {
   margin: 4px 0 0;
   max-width: 68ch;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -3020,7 +3032,7 @@ html:has(.tuning-bar:not([hidden])) {
   padding: 0 6px;
   border: 1px solid var(--rule);
   border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -3036,7 +3048,7 @@ html:has(.tuning-bar:not([hidden])) {
   min-height: 1lh;
   overflow: hidden;
   font-family: var(--font-ui);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -3055,13 +3067,13 @@ html:has(.tuning-bar:not([hidden])) {
   width: fit-content;
   cursor: pointer;
   font-family: var(--font-instrument);
-  font-size: 1.05rem;
+  font-size: var(--fs-base);
   color: var(--text-strong);
 }
 
 .map-note {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -3099,7 +3111,7 @@ html:has(.tuning-bar:not([hidden])) {
     grid-column: span 2;
   }
   .readout-input {
-    font-size: 2.6rem;
+    font-size: var(--fs-readout-narrow);
   }
   /* No room for the bar's clock beside the receiver here; the header has one. */
   .tuning-bar {
@@ -3139,7 +3151,7 @@ html:has(.tuning-bar:not([hidden])) {
     gap: 12px;
   }
   .utc-clock-digits {
-    font-size: 1.4rem;
+    font-size: var(--fs-lg);
   }
   /* Two rows on a phone: frequency, receiver and Listen/Stop, then the modes. */
   :root {
@@ -3405,7 +3417,7 @@ html:has(.tuning-bar:not([hidden])) {
 .site-footer {
   padding-top: 16px;
   border-top: 1px solid var(--rule);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -3418,7 +3430,7 @@ html:has(.tuning-bar:not([hidden])) {
   padding: 3px 12px;
   font-family: var(--font-ui);
   font-weight: 400;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 /* One fixed stack along the bottom (#225): the update bar above the cookie bar,
@@ -3450,7 +3462,7 @@ html:has(.tuning-bar:not([hidden])) {
   max-width: 720px;
   margin: 0 auto;
   padding: 10px 14px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--text);
   background: var(--enamel-deep);
   border: 1px solid var(--rule);
@@ -3532,7 +3544,7 @@ body:has(.update-notice):has(.analytics-consent) {
   margin: 0 0 12px;
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 2rem;
+  font-size: var(--fs-2xl);
   line-height: 1.1;
   color: var(--text-strong);
 }
@@ -3545,7 +3557,7 @@ body:has(.update-notice):has(.analytics-consent) {
   margin: 24px 0 8px;
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.6rem;
+  font-size: var(--fs-xl);
   color: var(--text-strong);
 }
 
@@ -3554,7 +3566,7 @@ body:has(.update-notice):has(.analytics-consent) {
   margin: 16px 0 6px;
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 1.2rem;
+  font-size: var(--fs-md);
   color: var(--text-strong);
 }
 
@@ -3593,7 +3605,7 @@ body:has(.update-notice):has(.analytics-consent) {
 }
 
 .whats-new-date {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -3604,7 +3616,7 @@ body:has(.update-notice):has(.analytics-consent) {
   margin-left: 0.5em;
   font-family: var(--font-instrument);
   font-weight: 600;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--lamp);
   text-decoration: none;
 }
@@ -3612,7 +3624,7 @@ body:has(.update-notice):has(.analytics-consent) {
 /* Signal station pages (#103): the /owners page's frame, plus the live line and the lists. */
 .signal-crumbs {
   margin: 0 0 4px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -3632,7 +3644,7 @@ body:has(.update-notice):has(.analytics-consent) {
 }
 
 .signal-heard-line {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -3652,7 +3664,7 @@ body:has(.update-notice):has(.analytics-consent) {
 }
 
 .signal-note {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -3663,7 +3675,7 @@ body:has(.update-notice):has(.analytics-consent) {
 
 .signal-index-blurb {
   display: block;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -3690,7 +3702,7 @@ body:has(.update-notice):has(.analytics-consent) {
 
 .station-schedule {
   border-collapse: collapse;
-  font-size: 0.95rem;
+  font-size: var(--fs-sm);
 }
 
 .station-schedule th,
@@ -3702,7 +3714,7 @@ body:has(.update-notice):has(.analytics-consent) {
 }
 
 .station-schedule th {
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--muted);
 }
@@ -3717,7 +3729,7 @@ body:has(.update-notice):has(.analytics-consent) {
 
 .station-tag,
 .station-days {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -3767,7 +3779,7 @@ body:has(.update-notice):has(.analytics-consent) {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 12px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -3786,7 +3798,7 @@ body:has(.update-notice):has(.analytics-consent) {
 .decode-button {
   padding: 4px 10px;
   font-family: var(--font-ui);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
   background: none;
   border: 1px solid var(--rule);
@@ -3818,7 +3830,7 @@ body:has(.update-notice):has(.analytics-consent) {
   overflow-y: auto;
   padding: 8px 10px;
   font-family: var(--font-instrument);
-  font-size: 0.95rem;
+  font-size: var(--fs-sm);
   line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -3836,7 +3848,7 @@ body:has(.update-notice):has(.analytics-consent) {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 12px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -3852,7 +3864,7 @@ body:has(.update-notice):has(.analytics-consent) {
 
 .navtex-filter .check {
   padding-bottom: 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 .navtex-header {
@@ -3880,7 +3892,7 @@ body:has(.update-notice):has(.analytics-consent) {
   flex-wrap: wrap;
   align-items: center;
   gap: 0 12px;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -3891,7 +3903,7 @@ body:has(.update-notice):has(.analytics-consent) {
 
 .ident-note {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
