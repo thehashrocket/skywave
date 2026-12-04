@@ -2,6 +2,11 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.77.1.0] - 2026-12-04
+
+### Changed
+- **Before you first listen, the waterfall strip says what will show up there:** "Signals show up here as they're heard, often with station names on them." It used to say a blank receiver picks the best one, but that receiver field is in the drawer, which starts shut. It still doesn't repeat "Press Listen", and "Tuning in…" and the line after Stop are unchanged.
+
 ## [0.77.0.0] - 2026-12-04 ([#237](https://github.com/thehashrocket/skywave/issues/237))
 
 ### Changed
