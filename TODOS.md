@@ -827,6 +827,33 @@ Which station a version 15 run was judged by isn't stored, and unlike 14 a share
 **Priority:** P3
 **Depends on:** #225 deployed
 
+### Measure the band scans saved by waiting for an open section (#243 follow-up)
+
+**What:** Since #243 the band scan starts only while Strong signals now or Find a station is open, so a listener who folds both never opens a scan stream on the volunteer's Kiwi. Compare `deploy/stats.sh` from the days before and after the deploy. `kiwi_sockets` counts scan streams together with audio and waterfalls, so expect a small drop at most. It may not show at all if few listeners fold both sections.
+
+**Why:** #243's case was fewer streams on volunteer receivers. Without a before-and-after reading, the saving is only assumed. Readers of `stats.sh` should also know a lower socket count after that deploy may come from this change, not from fewer listeners.
+
+**Context:** `scanSeen` and the scan effect in `apps/web/src/app/page.tsx`. The radio service's scan cache is unchanged. #242 (tabs) will add "its tab is shown" to the same condition.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** #243 deployed
+
+### Keep the playing receiver's scan in the switch cases #243 left open (#243 follow-up)
+
+**What:** Since #243, a switch the service refuses gives the receiver that plays on its scan back, so the page doesn't scan that receiver again. Three cases are still open:
+- **A second Listen before the first switch is answered** (A→B, then A or C again) drops A's set-aside scan, so a refusal leads to one more scan of A.
+- **A tune whose host differs only in letter case** counts as a switch. The `asked.host !== t.host` check in `tune()` is case-sensitive, but the service lowercases hosts.
+- **Missing tests:** no test restores a scan that is still running when the refusal comes, and none checks that the set-aside copy is dropped on Stop and on a lost connection.
+
+**Why:** #243's final review found these, and the owner ruled them notes plus this TODO on 2026-12-03. Each costs at most one extra scan request. The service answers it from the sweep still running or from its 10-minute cache, so a fresh sweep on the volunteer's Kiwi happens only when the last scan finished more than 10 minutes earlier. No channel is held.
+
+**Context:** `setAsideRef`, `tune()` and the `refused` branch in `apps/web/src/lib/use-radio.ts`; tests in the "band scan" block of `use-radio.test.ts`.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** none
+
 ## Completed
 
 ### After the World map deploy: count pick version 16 in #61 (#61)

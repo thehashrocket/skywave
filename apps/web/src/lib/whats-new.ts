@@ -28,6 +28,13 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     body: "Beacons and nets, after the World map, holds the IBP beacon and GhostNet schedules, so you no longer open the receiver drawer to reach them. It folds like the other sections. A beacon question shows under the beacon’s row, and the page brings it into view when you’re not busy.",
   },
   {
+    version: "0.75.1.0",
+    date: "2026-12-03",
+    issue: 243,
+    title: "Strong signals scan only when you look",
+    body: "With Strong signals now and Find a station both folded, skywave no longer scans the receiver’s bands in the background, which spares the volunteer’s receiver. Open either one and the scan starts once the receiver has played a few seconds; folded, Strong signals says “scans when opened”.",
+  },
+  {
     version: "0.74.0.0",
     date: "2026-12-03",
     issue: 241,

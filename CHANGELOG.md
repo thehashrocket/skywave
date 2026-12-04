@@ -15,6 +15,15 @@ Notable changes to skywave, newest first. Versions come from `VERSION` (four par
 ### Fixed
 - **When a GhostNet net you followed ends, the prompt to free the volunteer's receiver now shows** even while a "couldn't load the receiver list" message is up.
 
+## [0.75.1.0] - 2026-12-03 ([#243](https://github.com/thehashrocket/skywave/issues/243))
+
+### Changed
+- **The scan for strong signals waits until you can see it.** With both Strong signals now and Find a station folded, skywave no longer scans the receiver's broadcast bands in the background, which spares the volunteer's receiver a stream nobody is reading. The folded Strong signals heading says "scans when opened". Open either one after the first 10 seconds of listening and the scan starts at once; open it sooner and it still waits those seconds out. Folding them again doesn't stop a scan already running.
+
+### Fixed
+- **Switching receivers no longer scans the one you're leaving.** Opening Strong signals or Find a station during a switch waits for the new receiver to settle before scanning.
+- **A switch refused because the receiver is full keeps the strong-signals list** of the receiver that plays on, instead of scanning it again.
+
 ## [0.74.0.0] - 2026-12-03 ([#241](https://github.com/thehashrocket/skywave/issues/241))
 
 ### Changed
