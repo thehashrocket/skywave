@@ -5099,7 +5099,7 @@ describe("ListenPage", () => {
       expect(radio.retune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 7107, mode: "usb" }));
     });
 
-    // Value: protects=once a GhostNet net a listener followed with the receiver list down has ended, the status row asks them to free the volunteer's receiver even though the "couldn't load the list" message is still up (#236 review round 5, owner: fix here); fails_when=a page message outranks the end-of-net prompt; why_new=a GhostNet Listen with no list leaves that message up for as long as the list is down; seam=radio and list hook mocked, real GhostNetStrip and server clock; no_claim=the end-of-net prompt's own timing (its tests above)
+    // Value: protects=once a GhostNet net a listener followed with the receiver list down has ended, the status row asks them to free the volunteer's receiver even though the "couldn't load the list" message is still up (#236 review round 5, owner: fix here), yet a newer beacon Listen's own message isn't hidden behind it: its retune ends the finished pick, so it says "try again below" and opens the drawer (Codex, #236 final review); fails_when=a page message outranks the end-of-net prompt, or the end-of-net prompt hides a later Listen's message and keeps the drawer shut; why_new=a GhostNet Listen with no list leaves that message up for as long as the list is down; seam=radio and list hook mocked, real GhostNetStrip, BeaconStrip and server clock; no_claim=the end-of-net prompt's own timing (its tests above), the beacon Listen's brief clock wait (settled clock here)
     it("asks to free the receiver after the net ends, over a list message", () => {
       receiverList.data = undefined;
       receiverList.errorUpdatedAt = 1;
@@ -5117,6 +5117,14 @@ describe("ListenPage", () => {
       act(() => vi.advanceTimersByTime(4 * 60 * 60_000));
       view.rerender(<ListenPage />);
       expect(message()).toMatch(/has ended\. Stop when you're done: the receiver is a volunteer's\./);
+      // A newer action's message isn't hidden behind it: a beacon Listen, list still down,
+      // says so and opens the drawer (Codex, #236 final review).
+      openSectionStrip("beacons");
+      const drawer = document.getElementById("receiver-drawer")!;
+      act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to \S+ on 14\.100 MHz$/ })));
+      view.rerender(<ListenPage />);
+      expect(message()).toMatch(/try again below/);
+      expect(drawer.hasAttribute("inert")).toBe(false);
     });
 
     // Value: protects=a GhostNet Listen with the receiver list failed opens the drawer, where "try again below" points (#236 review, owner: open it); fails_when=the drawer-open message is set for the beacon source only; why_new=GhostNet's strip left the drawer in #236; seam=list hook mocked, real GhostNetStrip; no_claim=the loading-then-failed order (the beacon test)
