@@ -22,6 +22,7 @@ import {
   type NavtexLayer,
   type Place,
 } from "@/lib/receiver-map-model";
+import { clampKhz } from "@/lib/radio-types";
 import { formatHostPort } from "@/lib/receiver";
 import {
   captionParts,
@@ -142,6 +143,12 @@ type Props = {
   heardVia?: HeardVia;
   /** Tune on a station row (D8, D17); says what it started, for the status line. */
   onTune: (row: StationRow, site: StationSite) => MapTuneResult;
+  /**
+   * What the receiver says it plays: a new value each time it answers (a connecting
+   * one starts playing, or every retune is answered); khz null when it stopped. A
+   * "Tuning to" becomes "Tuned to" when it names the Tune's frequency.
+   */
+  heardAt?: { khz: number | null } | null;
 };
 
 /** The location note's words for each state (DD9); null keeps the line's height, empty. */
@@ -168,7 +175,10 @@ function locationNote(state: LocationState): string | null {
  * toolbar (DD3), the location note (DD22) and the caption (DD4); under it the
  * legend (DD16) and the on-air list (DD5).
  */
-/** What a map Tune started: the dial moved while listening, or while a receiver is still connecting; a search; nothing. */
+/**
+ * What a map Tune started: the receiver already plays it ("tuned"); the dial moved and
+ * the receiver hasn't said it plays it yet ("tuning"); a search; nothing.
+ */
 export type MapTuneResult = "tuned" | "tuning" | "finding" | null;
 
 export function MapPanel({
@@ -187,6 +197,7 @@ export function MapPanel({
   schedule,
   heardVia = null,
   onTune,
+  heardAt,
 }: Props) {
   const [follow, setFollow] = useState<Follow>("follow");
   // How many stations the map rings as the last NAVTEX message's sender (#217):
@@ -310,10 +321,13 @@ export function MapPanel({
   // moved, or a receiver search. Nothing started (no receiver list yet): it stays
   // quiet, and the page's status row says why.
   const [tuned, setTuned] = useState("");
+  // A "Tuning to" waiting for the receiver to say it plays that frequency.
+  const waiting = useRef<{ khz: number; what: string } | null>(null);
   const tune = useCallback(
     (row: StationRow, site: StationSite) => {
       const result = onTune(row, site);
       const what = `${khzText(row.khz)}, ${row.station}`;
+      waiting.current = result === "tuning" ? { khz: clampKhz(row.khz), what } : null;
       setTuned(
         result === "tuned"
           ? `Tuned to ${what}`
@@ -326,6 +340,28 @@ export function MapPanel({
     },
     [onTune],
   );
+  // The receiver answered: "Tuned to" if it plays the Tune's frequency; it stopped, so
+  // nothing was tuned; anything else (an older tune's answer) keeps waiting.
+  useEffect(() => {
+    const w = waiting.current;
+    if (!w || !heardAt) return;
+    if (heardAt.khz === null) {
+      waiting.current = null;
+      setTuned("");
+    } else if (heardAt.khz === w.khz) {
+      waiting.current = null;
+      setTuned(`Tuned to ${w.what}`);
+    }
+  }, [heardAt]);
+  // The dial left the Tune's frequency (a refused retune puts it back, or the listener
+  // moved it): that tune won't be heard, so the line stops saying it's coming.
+  useEffect(() => {
+    const w = waiting.current;
+    if (w && freqKhz !== w.khz) {
+      waiting.current = null;
+      setTuned("");
+    }
+  }, [freqKhz]);
 
   // Kept across the page's S-meter renders: an open list of a few hundred sites
   // rebuilds only when its sites, the dial or Tune change.
