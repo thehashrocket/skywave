@@ -2,6 +2,16 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.77.0.0] - 2026-12-04 ([#237](https://github.com/thehashrocket/skywave/issues/237))
+
+### Changed
+- **Strong signals now sits right under the waterfall,** after the decode panel and above Saved frequencies, so the strongest stations on the receiver are the first thing to pick from.
+- **Strong signals now stays folded until the radio first plays,** then opens on its own unless you folded it before. It's hidden altogether when the radio service can't scan.
+- **The strong-signals list keeps one height whatever it holds,** so nothing below it moves when a scan starts, finishes or fails. It shows four rows, filling across from the strongest, with the top of a fifth row cut off when there are more; scroll inside it for the rest, up to 20.
+
+### Removed
+- **Show all is gone from Strong signals now.** Scroll the list instead.
+
 ## [0.75.2.0] - 2026-12-03
 
 ### Changed
