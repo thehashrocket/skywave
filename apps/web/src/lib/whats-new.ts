@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.77.1.0",
+    date: "2026-12-04",
+    issue: 238,
+    title: "The waterfall strip says what it will show",
+    body: "Before you first listen, the waterfall strip now reads “Signals show up here as they’re heard, often with station names on them,” instead of pointing at a receiver field inside the closed drawer. On a narrow phone the strip grows to fit the line instead of cutting it off.",
+  },
+  {
     version: "0.76.0.0",
     date: "2026-12-03",
     issue: 236,
