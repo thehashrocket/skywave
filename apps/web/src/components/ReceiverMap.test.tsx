@@ -380,13 +380,13 @@ describe("ReceiverMap", () => {
       act(() => vi.advanceTimersByTime(30_000));
       expect(lost.props.onFail).not.toHaveBeenCalled();
       act(() => map().emit("webglcontextlost"));
-      expect(lost.props.onFail).toHaveBeenCalledWith("the browser dropped its graphics context", expect.any(Promise));
+      expect(lost.props.onFail).toHaveBeenCalledWith("the browser dropped its graphics context", undefined);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  // Value: protects=a failed start reports at once and hands up one HEAD check of its worker that settles true only for 410 (an upgrade replaced maplibre-gl), false for any other answer or none; fails_when=the check is skipped, repeated, sent as GET, or calls a 404 or an offline fetch "gone"; why_new=TODOS "offer Reload when the map's worker is gone"; review round 1 (the check was dropped when the failed map unmounted); seam=fetch stubbed, fake timers fire the style watchdog; no_claim=what MapPanel does with the answer (MapPanel tests)
+  // Value: protects=a failed start reports at once and hands up one HEAD check of its worker that settles true only for 410 (an upgrade replaced maplibre-gl), false for any other answer or none; fails_when=the check is skipped, repeated, sent as GET, calls a 404 or an offline fetch "gone", or runs for a map that already drew (its worker ran, so a reload offer would stop the radio for nothing; owner, Step 16 review) or is latched off for later maps; why_new=TODOS "offer Reload when the map's worker is gone"; review round 1 (the check was dropped when the failed map unmounted); seam=fetch stubbed, fake timers fire the style watchdog; no_claim=what MapPanel does with the answer (MapPanel tests)
   it("checks once whether its worker is gone after a failed start", async () => {
     vi.useFakeTimers();
     try {
@@ -426,6 +426,22 @@ describe("ReceiverMap", () => {
       act(() => vi.advanceTimersByTime(30_000));
       await expect(check(offline.props)).resolves.toBe(false);
       expect(fetchMock).toHaveBeenCalledTimes(3);
+      cleanup();
+
+      // This map drew, then failed (a lost context): its worker ran, so no check and no
+      // reload is offered. A new map that fails before drawing is checked again.
+      fetchMock.mockImplementation(async () => new Response(null, { status: 410 }));
+      const drawn = setup();
+      load();
+      act(() => map().emit("webglcontextlost"));
+      expect(vi.mocked(drawn.props.onFail).mock.calls).toEqual([
+        ["the browser dropped its graphics context", undefined],
+      ]);
+      cleanup();
+      const next = setup();
+      act(() => vi.advanceTimersByTime(30_000));
+      await expect(check(next.props)).resolves.toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
     } finally {
       vi.useRealTimers();
     }
@@ -569,19 +585,19 @@ describe("ReceiverMap", () => {
     const lost = setup();
     load();
     act(() => map().emit("webglcontextlost"));
-    expect(lost.props.onFail).toHaveBeenCalledWith("the browser dropped its graphics context", expect.any(Promise));
+    expect(lost.props.onFail).toHaveBeenCalledWith("the browser dropped its graphics context", undefined);
     cleanup();
 
     const base = setup();
     load();
     act(() => map().emit("error", { sourceId: "openmaptiles", error: { message: "TileJSON" } }));
-    expect(base.props.onFail).toHaveBeenCalledWith("map tiles aren't loading", expect.any(Promise));
+    expect(base.props.onFail).toHaveBeenCalledWith("map tiles aren't loading", undefined);
     cleanup();
 
     const dots = setup();
     load();
     act(() => map().emit("error", { sourceId: "receivers", error: { message: "worker" } }));
-    expect(dots.props.onFail).toHaveBeenCalledWith("it couldn't start drawing", expect.any(Promise));
+    expect(dots.props.onFail).toHaveBeenCalledWith("it couldn't start drawing", undefined);
   });
 
   // Value: protects=only the user's own pan or zoom stops the camera following; fails_when=our own easeTo (no originalEvent) counts as a user move and follow switches itself off; why_new=design D8; seam=mocked events; no_claim=MapLibre's event payloads beyond originalEvent
@@ -657,7 +673,7 @@ describe("ReceiverMap", () => {
       act(() => map().emit("error", { tile: {}, error: { message: "x" } }));
       expect(tiles.props.onFail).not.toHaveBeenCalled();
       for (let i = 0; i < 4; i++) act(() => map().emit("error", { tile: {}, error: { message: "x" } }));
-      expect(tiles.props.onFail).toHaveBeenCalledWith("map tiles aren't loading", expect.any(Promise));
+      expect(tiles.props.onFail).toHaveBeenCalledWith("map tiles aren't loading", undefined);
     } finally {
       vi.useRealTimers();
     }
