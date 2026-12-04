@@ -100,6 +100,8 @@ function catalogSlug(catalog: readonly SignalStation[], slug: string): SignalSta
   return map.get(slug);
 }
 
+const CATALOG_KEY = "catalog:";
+
 /**
  * Where a row's broadcast comes from, as a map site: the catalog station's
  * own transmitter when it has one (it wins over an EiBi site for the same
@@ -114,7 +116,7 @@ function siteOf(
   const st = row.slug ? catalogSlug(catalog, row.slug) : stationNamed(row.station, catalog);
   if (st?.tx) {
     const { lat, lon, label, confidence } = st.tx;
-    return { key: `catalog:${st.slug}`, source: "catalog", lat, lon, confidence, name: label, label };
+    return { key: `${CATALOG_KEY}${st.slug}`, source: "catalog", lat, lon, confidence, name: label, label };
   }
   const code = row.site;
   if (code === undefined || !table || !Object.hasOwn(table, code)) return null;
@@ -151,6 +153,9 @@ export function minutesLeft(b: Broadcast, now: number): number | null {
 /** A schedule row as a card or list row from the site keyed `siteKey`. */
 function rowFor(siteKey: string, b: OnAirRow, now: number): StationRow {
   const { name, drm } = groupName(b.station);
+  // A row drawn at a catalog station's site is that station's, EiBi's own rows
+  // included, so its Tune ranks by the station's path like the catalog's rows.
+  const slug = b.slug ?? (siteKey.startsWith(CATALOG_KEY) ? siteKey.slice(CATALOG_KEY.length) : undefined);
   return {
     key: `${siteKey}|${b.khz}|${b.station}|${b.lang}`,
     khz: b.khz,
@@ -162,7 +167,7 @@ function rowFor(siteKey: string, b: OnAirRow, now: number): StationRow {
     drm,
     href: stationPageHref(b.station),
     ...(b.mode && { mode: b.mode }),
-    ...(b.slug && { slug: b.slug }),
+    ...(slug && { slug }),
   };
 }
 
@@ -171,8 +176,6 @@ type Built = {
   catalog: readonly SignalStation[];
   minute: number;
   sites: StationSite[];
-  /** Broadcasts on the air, placed or not (D36). */
-  listed: number;
 };
 const builtFor = new WeakMap<readonly OnAirRow[], Built>();
 
@@ -199,10 +202,8 @@ export function onAirSites(
   if (held && held.table === table && held.catalog === catalog && held.minute === minute) return held.sites;
 
   const sites = new Map<string, StationSite>();
-  let listed = 0;
   for (const b of schedule) {
     if (!onAirAt(b, now)) continue;
-    listed++;
     const place = siteOf(b, table, catalog);
     if (!place) continue;
     let site = sites.get(place.key);
@@ -211,7 +212,7 @@ export function onAirSites(
     if (!site.rows.some((r) => r.key === row.key)) site.rows.push(row);
   }
   const out = [...sites.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  builtFor.set(schedule, { table, catalog, minute, sites: out, listed });
+  builtFor.set(schedule, { table, catalog, minute, sites: out });
   return out;
 }
 
@@ -455,20 +456,3 @@ function mergeText(parts: CaptionPart[]): CaptionPart[] {
 
 /** The caption as one string, for an accessible name or a test. */
 export const captionText = (parts: readonly CaptionPart[]) => parts.map((p) => p.text).join("");
-
-/**
- * The counts the panel shows (D36): broadcasts on the air now, placed or not,
- * and how many sites the placed ones come from; a schedule with every
- * broadcast unplaced reads as listed, not as silence. Read from onAirSites'
- * pass, so no second scan.
- */
-export function onAirCounts(
-  schedule: readonly OnAirRow[] | undefined,
-  table: SiteTable | undefined,
-  now: number,
-  catalog: readonly SignalStation[] = SIGNAL_STATIONS,
-): { listed: number; placed: number } {
-  if (!schedule) return { listed: 0, placed: 0 };
-  const sites = onAirSites(schedule, table, now, catalog);
-  return { listed: builtFor.get(schedule)!.listed, placed: sites.length };
-}

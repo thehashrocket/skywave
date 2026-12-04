@@ -69,7 +69,11 @@ export function MapStationRows({
                 className="map-tune"
                 disabled={!!r.ended}
                 aria-label={`Tune to ${r.station}, ${khzText(r.khz)}`}
-                onClick={() => onTune(r)}
+                onClick={(e) => {
+                  // A double-click starts one run, not two (as the page's other run buttons).
+                  if (e.detail > 1) return;
+                  onTune(r);
+                }}
               >
                 Tune
               </button>

@@ -95,7 +95,10 @@ describe("useWorldMapLayers", () => {
     expect(result.current.projection).toBe("globe");
     expect(localStorage.getItem(PROJECTION_KEY)).toBe("globe");
     expect(localStorage.getItem(STATIONS_KEY)).toBe("off");
-    expect(renderHook(() => useWorldMapLayers(base)).result.current).toMatchObject({ projection: "globe", stationsShown: false });
+    expect(renderHook(() => useWorldMapLayers(base)).result.current).toMatchObject({
+      projection: "globe",
+      stationsShown: false,
+    });
 
     const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("SecurityError");
@@ -148,5 +151,30 @@ describe("useInViewLatch", () => {
     vi.stubGlobal("IntersectionObserver", undefined);
     const { result } = renderHook(() => useInViewLatch(document.createElement("div"), false));
     expect(result.current).toBe(true);
+  });
+});
+
+describe("the location re-ask in the map layers", () => {
+  // Value: protects=D18's re-ask on a later visit waits for the map section to be unfolded and in view: a folded or unseen map never asks the browser for the location; fails_when=useListenerLocation is called without the map's readiness (it defaults to ready) and asks on page load; why_new=/review pass 2 (the inView && !folded wiring was untested); seam=fake IntersectionObserver, permissions and geolocation; no_claim=a map folded after it was seen (the hook asks once per page, so nothing is left to hold)
+  it("asks for a remembered location only once the map is unfolded and in view", async () => {
+    const getCurrentPosition = vi.fn();
+    Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition }, configurable: true });
+    Object.defineProperty(navigator, "permissions", {
+      value: { query: vi.fn(async () => ({ state: "granted" }) as PermissionStatus) },
+      configurable: true,
+    });
+    localStorage.setItem("skywave.showLocation", "on");
+    const section = document.createElement("section");
+    const { rerender } = renderHook((p) => useWorldMapLayers(p), {
+      initialProps: { ...base, section, folded: true },
+    });
+    await act(async () => {});
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    rerender({ ...base, section, folded: false });
+    await act(async () => {});
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    act(() => FakeObserver.last!.fire(true));
+    await act(async () => {});
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
   });
 });

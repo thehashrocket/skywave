@@ -191,21 +191,6 @@ export function markFilter(o: {
 }
 
 /**
- * The receivers under a click: hitMarks for receivers alone, for a caller
- * with no station layer. `keep` as hitMarks'.
- */
-export function hitGroup(
-  dots: readonly { key: string; x: number; y: number }[],
-  at: { x: number; y: number },
-  radius: number,
-  limit = CARD_LIMIT,
-  keep?: (m: ScreenMark) => boolean,
-): { keys: string[]; more: boolean } {
-  const marks = dots.map((d) => ({ key: d.key, kind: "receiver" as const, x: d.x, y: d.y }));
-  return hitMarks(marks, at, radius, keep, limit).receiver;
-}
-
-/**
  * The IBP beacon layer (issue #59), while beacon mode is on: `atMs` is any
  * time in the slot to show (server clock), `selected` the callsign picked with
  * Listen, if any.
@@ -349,19 +334,18 @@ export const LOCATION_MAX_ZOOM = 4;
 
 /**
  * Where the camera goes when the listener's location arrives (D9, D14), if
- * anywhere. Only for the first fix after "Show my location" is pressed
- * (`armed`; the caller disarms after asking, move or not). With the point
- * already in view, nothing. Else centre on it, panning only: never zooming
- * in, and never closer than LOCATION_MAX_ZOOM (a view closer than that zooms
- * out to it). A move counts as the listener's own (`follow: "stay"`): the
- * camera stops following the receiver playing until Center, as after a pan.
- * `inView` is the adapter's test: the map's bounds, or the globe's near side.
+ * anywhere; the caller asks only for the first fix after "Show my location"
+ * is pressed. With the point already in view, nothing. Else centre on it,
+ * panning only: never zooming in, and never closer than LOCATION_MAX_ZOOM (a
+ * view closer than that zooms out to it). The caller counts a move as the
+ * listener's own, so the camera stops following the receiver playing until
+ * Center, as after a pan. `inView` is the adapter's test: the map's bounds,
+ * in either projection.
  */
 export function locationCamera(
-  armed: boolean,
   fix: LatLon | null,
   view: { zoom: number; inView: (p: LatLon) => boolean },
-): { center: [number, number]; zoom: number; follow: Follow } | null {
-  if (!armed || !fix || view.inView(fix)) return null;
-  return { center: [fix.lon, fix.lat], zoom: Math.min(view.zoom, LOCATION_MAX_ZOOM), follow: "stay" };
+): { center: [number, number]; zoom: number } | null {
+  if (!fix || view.inView(fix)) return null;
+  return { center: [fix.lon, fix.lat], zoom: Math.min(view.zoom, LOCATION_MAX_ZOOM) };
 }

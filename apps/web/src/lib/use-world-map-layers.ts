@@ -75,9 +75,12 @@ export function useInViewLatch(el: Element | null, folded: boolean): boolean {
       setSeen(true);
       return;
     }
-    const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) setSeen(true);
-    }, { rootMargin: IN_VIEW_MARGIN });
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setSeen(true);
+      },
+      { rootMargin: IN_VIEW_MARGIN },
+    );
     io.observe(el);
     return () => io.disconnect();
   }, [el, folded, seen]);
@@ -106,7 +109,10 @@ export function useWorldMapLayers({ schedule, sites, khz, now, section, folded }
   const stationLayer = useMemo(() => stationFeatures(stationSites), [stationSites]);
   const dial = useMemo(() => dialSummary(schedule, sites, khz, minute), [schedule, sites, khz, minute]);
 
-  const location = useListenerLocation();
+  // The section is watched first: a remembered "Show my location" asks again only
+  // once the map is unfolded and has come into view (D18, D32).
+  const inView = useInViewLatch(section, folded);
+  const location = useListenerLocation(inView && !folded);
   const fix = location.state.status === "shown" ? location.state.fix : null;
   const you = useMemo(
     () =>
@@ -114,7 +120,11 @@ export function useWorldMapLayers({ schedule, sites, khz, now, section, folded }
         point: {
           type: "FeatureCollection" as const,
           features: [
-            { type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [fix.lon, fix.lat] }, properties: {} },
+            {
+              type: "Feature" as const,
+              geometry: { type: "Point" as const, coordinates: [fix.lon, fix.lat] },
+              properties: {},
+            },
           ],
         },
         ring: accuracyRing(fix.lat, fix.lon, fix.accuracy),
@@ -138,8 +148,6 @@ export function useWorldMapLayers({ schedule, sites, khz, now, section, folded }
     setStationsShownState(on);
     saveStationsShown(on);
   }, []);
-
-  const inView = useInViewLatch(section, folded);
 
   return {
     stationSites,

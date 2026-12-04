@@ -8,7 +8,20 @@ import { receiverKey, type Receiver } from "./kiwi-list";
  */
 
 /** Which button started the run. "better" lists the offered receiver first by hand, not by rank. */
-export const PICK_SOURCES = ["beacon", "listen", "link", "drawer", "better", "search", "ghostnet", "browse", "signal", "station", "navtex"] as const;
+export const PICK_SOURCES = [
+  "beacon",
+  "listen",
+  "link",
+  "drawer",
+  "better",
+  "search",
+  "ghostnet",
+  "browse",
+  "signal",
+  "station",
+  "navtex",
+  "map",
+] as const;
 export type PickSource = (typeof PICK_SOURCES)[number];
 
 /**
@@ -93,10 +106,17 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * 14 and at 15 anything that reads `ranked`'s order; which station a v15 run
  * was judged by isn't stored either, and a shared-frequency pick can't be
  * inferred from the schedule alone (the station picked isn't saved).
- * The server still accepts 2 to 14 from tabs opened before those deploys.
+ * 16: a run can start from a World map station's Tune (source "map") with
+ * nothing playing. A row whose transmitter is known (a signal station's, or
+ * the map site the row is drawn at: an EiBi site, or a catalog station's
+ * place, which may be a country's centre) ranks by the path from it
+ * (rankForSignal, no PathRules); otherwise the run ranks as "search" does.
+ * Other sources are unchanged from 15: group 6 to 16 as 15 says, and read a
+ * "map" run's `ranked` order by its own source.
+ * The server still accepts 2 to 15 from tabs opened before those deploys.
  * Raise it whenever what the page records, or when it records it, changes.
  */
-export const PICK_CONTEXT_VERSION = 15;
+export const PICK_CONTEXT_VERSION = 16;
 
 /** How many of the ranked list's receivers a report keeps, best first. */
 export const MAX_CANDIDATES = 10;

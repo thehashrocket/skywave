@@ -125,7 +125,7 @@ vi.mock("@/components/MapPanel", () => ({
       <button type="button" onClick={onBrowse}>
         map browse
       </button>
-      <button type="button" onClick={() => onTune?.(mapTuneRow.current, null)}>
+      <button type="button" onClick={() => onTune?.(mapTuneRow.current, mapTuneSite.current)}>
         map tune
       </button>
     </>
@@ -147,6 +147,8 @@ const mapRow: import("@/lib/station-map-model").StationRow = {
 
 // The row the mock's "map tune" hands over; a test may swap it (reset before each test).
 const mapTuneRow: { current: import("@/lib/station-map-model").StationRow } = { current: mapRow };
+// The site that row is drawn at (null: none given).
+const mapTuneSite: { current: import("@/lib/station-map-model").StationSite | null } = { current: null };
 
 const listed: Receiver = {
   id: "k1vl",
@@ -310,6 +312,7 @@ function savePin(p: { host: string; port: number; fromList?: boolean; secure?: b
 beforeEach(() => {
   localStorage.clear();
   mapTuneRow.current = mapRow;
+  mapTuneSite.current = null;
   receiverList.data = { receivers: [listed, backup] };
   receiverList.errorUpdatedAt = 0;
   radio.status = { state: "idle" };
@@ -662,6 +665,15 @@ describe("ListenPage", () => {
     expect(drawer.querySelector("button")!.textContent).toBe("Back to map");
   });
 
+  // Value: protects=D43 Browse receivers always moves focus into the drawer: with no table to land on yet (the list loading or failed, whose line is a status span that can't take focus), the drawer itself; fails_when=focus stays on the map's button behind a drawer that just opened; why_new=/review (Browse focus fallback); seam=ReceiverPicker mocked (renders neither the table nor the status line); no_claim=scroll position
+  it("moves focus into the drawer from Browse receivers when there's no table to land on", () => {
+    render(<ListenPage />);
+    const browse = screen.getByRole("button", { name: "map browse" });
+    browse.focus();
+    fireEvent.click(browse);
+    expect(document.activeElement).toBe(document.getElementById("receiver-drawer"));
+  });
+
   // Value: protects=D29/E3 focus comes back to the World map heading from a drawer the map opened, by Back to map or by choosing a receiver, while "change" keeps sending it to change; fails_when=closeDrawer ignores where the drawer was opened from, Back leaves focus in an inert drawer, or Back outlives the drawer; why_new=D29, DD19, D43; seam=MapPanel and ReceiverPicker mocked; no_claim=scroll position
   it("returns focus to the World map heading from a drawer the map opened", () => {
     localStorage.setItem("skywave.receiver", JSON.stringify({ host: "f4kiy.ddns.net", port: "8073" }));
@@ -819,6 +831,30 @@ describe("ListenPage", () => {
   });
 
   // Value: protects=D17 a map row's Tune on a catalog station with nothing playing ranks Pick best by the path from its transmitter (a European receiver before a stronger Australian one for UVB-76), and the station becomes the pick (not a Listen, owner 2026-12-03); fails_when=Tune runs plain Pick best on the list's order, or the pick is set too late for the run's ranking; why_new=feature-dev review (Tune only tested on a non-catalog row); seam=MapPanel mocked (its row), useRadio and the list hook mocked; no_claim=the ranking rules (signal-rank tests)
+  // Value: protects=a map Tune on an EiBi row with nothing playing ranks Pick best by the path from that row's own transmitter site, so on a shared frequency the listener gets a receiver for the broadcaster they chose; it isn't a pick (no sig=); fails_when=the site is dropped and the run ranks by signal and load alone; why_new=/review pass 2 (Codex: Tune drops the row's site); seam=MapPanel mocked with a site, the list hook mocked; no_claim=signal-rank's path model
+  it("ranks a map Tune on an EiBi row by the path from its site", () => {
+    const sydney = { ...listed, snr: 50, lat: -33.9, lon: 151.2 };
+    const berlin = { ...backup, snr: 5, lat: 52.5, lon: 13.4 };
+    receiverList.data = { receivers: [sydney, berlin] };
+    mapTuneSite.current = {
+      key: "eibi:D-n",
+      source: "eibi",
+      lat: 52.65,
+      lon: 12.9,
+      confidence: "known",
+      name: "Nauen",
+      label: "Nauen, Germany",
+      rows: [mapRow],
+    };
+    render(<ListenPage />);
+    act(() => fireEvent.click(screen.getByRole("button", { name: "map tune" })));
+    expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: berlin.host, freqKhz: 9_535 }));
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(writeText).toHaveBeenLastCalledWith(expect.not.stringContaining("sig="));
+  });
+
   it("ranks a map Tune on a catalog station by its path", () => {
     const sydney = { ...listed, snr: 50, lat: -33.9, lon: 151.2 };
     const berlin = { ...backup, snr: 5, lat: 52.5, lon: 13.4 };
@@ -887,6 +923,57 @@ describe("ListenPage", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // Value: protects=X2 the map stays held between Pick best's candidates (a refusal's "error" before the next one connects), not only while one connects; fails_when=busy is starting || connecting alone and the gate opens between candidates; why_new=/review cycle 2 (adversarial: gate opens between candidates); seam=MapPanel mocked, use-radio mocked; no_claim=the gate itself (MapPanel tests)
+  it("keeps the map held while Pick best moves to its next receiver", () => {
+    const view = render(<ListenPage />);
+    act(() => fireEvent.click(screen.getByRole("button", { name: "pick best" })));
+    radio.status = { state: "connecting", host: listed.host, port: listed.port };
+    view.rerender(<ListenPage />);
+    radio.status = { state: "error", code: "busy", message: "full", host: listed.host, port: listed.port };
+    view.rerender(<ListenPage />);
+    expect(screen.getByLabelText("map busy").textContent).toBe("yes");
+  });
+
+  // Value: protects=X2 a receiver switch while the old one plays on (radio.tuning with the status still "listening") holds the map's code, so MapLibre never loads during the switch; fails_when=busy reads `starting` (tuning && !live), which is false while audio plays; why_new=/gstack-ship Step 11 (Codex adversarial: gate bypassed during a switch); seam=MapPanel mocked, use-radio mocked; no_claim=the gate itself (MapPanel tests)
+  it("keeps the map held while a receiver switch runs under audio", () => {
+    radio.status = { state: "listening", host: listed.host, port: listed.port };
+    radio.heardAudio = true;
+    const view = render(<ListenPage />);
+    expect(screen.getByLabelText("map busy").textContent).toBe("no");
+    radio.tuning = true;
+    view.rerender(<ListenPage />);
+    expect(screen.getByLabelText("map busy").textContent).toBe("yes");
+    radio.tuning = false;
+    view.rerender(<ListenPage />);
+    expect(screen.getByLabelText("map busy").textContent).toBe("no");
+  });
+
+  // Value: protects=D32 the map never loads inside a folded section, even after its section was scrolled past (the in-view latch) before audio came; fails_when=admission reads only audio and the latch, so MapLibre starts in a hidden body; why_new=/review cycle 2 (adversarial: load while folded); seam=MapPanel mocked, use-radio mocked, fake timers; no_claim=keepSize (a loaded map stays loaded when folded)
+  it("doesn't load the map while its section is folded", () => {
+    vi.useFakeTimers();
+    try {
+      radio.status = { state: "listening", host: listed.host, port: listed.port };
+      radio.heardAudio = true;
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(document.querySelector<HTMLElement>("#map-heading button")!));
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(screen.getByLabelText("map admitted").textContent).toBe("no");
+      act(() => fireEvent.click(document.querySelector<HTMLElement>("#map-heading button")!));
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(screen.getByLabelText("map admitted").textContent).toBe("yes");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Value: protects=X2 holds the map's code only while a tune starts or connects, so a map admitted while a receiver plays (Listen, then scroll down) draws at once; fails_when=the page passes its listening-inclusive busy and the map sits on "Loading the map…" until Stop; why_new=/review C1 (adversarial + red team); seam=MapPanel mocked, use-radio mocked; no_claim=the gate itself (MapPanel tests)
+  it("doesn't hold the map while a receiver plays", () => {
+    radio.status = { state: "listening", host: listed.host, port: listed.port };
+    render(<ListenPage />);
+    expect(screen.getByLabelText("map busy").textContent).toBe("no");
   });
 
   // Value: protects=a station link with its frequency but no mode tunes the station's mode (USB for UVB-76), not the mode this browser last saved, and Listen ranks by its path; fails_when=the saved mode (AM) wins; why_new=/ship review of #100; seam=useRadio and the list hook mocked; no_claim=none
@@ -1004,6 +1091,28 @@ describe("ListenPage", () => {
     expect(drawer.hasAttribute("inert")).toBe(true);
     act(() => fireEvent.click(screen.getByRole("button", { name: "Listen" })));
     expect(drawer.hasAttribute("inert")).toBe(false);
+  });
+
+  // Value: protects=with no receiver list yet, a map Tune on a catalog station opens the drawer (its Receiver field and Try again) and tunes nothing; fails_when=the Tune fails silently behind a closed drawer; why_new=/review (no-list map Tune untested); seam=the list hook and MapPanel mocked; no_claim=the message's wording
+  it("opens the drawer for a map Tune on a catalog station with no receiver list", () => {
+    receiverList.data = undefined;
+    mapTuneRow.current = {
+      ...mapRow,
+      key: "uvb",
+      khz: 4_625,
+      mode: "usb",
+      station: "UVB-76",
+      listed: "UVB-76",
+      slug: "uvb-76",
+    };
+    render(<ListenPage />);
+    const drawer = document.getElementById("receiver-drawer")!;
+    expect(drawer.hasAttribute("inert")).toBe(true);
+    act(() => fireEvent.click(screen.getByRole("button", { name: "map tune" })));
+    expect(drawer.hasAttribute("inert")).toBe(false);
+    expect(radio.tune).not.toHaveBeenCalled();
+    // The status row names the map's own control, Tune, not Listen or a Pick best button the map doesn't have.
+    expect(screen.getByText("The receiver list is still loading. Press Tune again in a moment.")).toBeTruthy();
   });
 
   it("tunes Pick best's choice", () => {
@@ -3060,6 +3169,37 @@ describe("ListenPage", () => {
       listeningOn(12_200);
       act(() => vi.advanceTimersByTime(3 * 60_000));
       expect(line().textContent).toBe("");
+    });
+
+    // Value: protects=#61 a map Tune's run is recorded as source "map" (pick version 16), so it can be told from a station page's "station" run, which ranks differently; fails_when=the map Tune reuses "station" or another source; why_new=/review cycle 2 (adversarial: map runs mixed into "station"); seam=useRadio, MapPanel and useSubmitReport mocked; no_claim=the server's checks (reports.test)
+    it('sends a map Tune\'s context as source "map"', () => {
+      mapTuneRow.current = {
+        ...mapRow,
+        key: "eibi:K|9580|KBS World Radio|E",
+        khz: 9_580,
+        station: "KBS World Radio",
+        listed: "KBS World Radio",
+      };
+      mapTuneSite.current = {
+        key: "eibi:K",
+        source: "eibi",
+        lat: 36.3,
+        lon: 127.4,
+        confidence: "known",
+        name: "Kimjae",
+        label: "Kimjae, South Korea",
+        rows: [mapTuneRow.current],
+      };
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "map tune" })));
+      // The path ranking reads the sun at the real time of day, so play whichever receiver it tried first.
+      const { host, port } = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number }])[0];
+      radio.status = { state: "listening", host, port, freqKhz: 9_580, mode: "am" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(60_000));
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "map", version: 16, freqKhz: 9_580 });
     });
 
     // Value: protects=a drawer Pick best run's answer carries its own source, not "beacon" or none (#61); fails_when=the drawer call site passes the wrong source or answerReception drops the context; why_new=only beacon source was tested; seam=useRadio, picker and useSubmitReport mocked; no_claim=the server's checks (reports.test)

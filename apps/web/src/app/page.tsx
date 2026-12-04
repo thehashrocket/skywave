@@ -74,7 +74,7 @@ import type { PickSource } from "@/lib/pick-context";
 import { usePickBest, WATCH_MS } from "@/lib/use-pick-best";
 import { LIST_FAILED_TEXT, listFailed, useMapList, useReceiverList } from "@/lib/use-receiver-list";
 import { useWorldMapLayers } from "@/lib/use-world-map-layers";
-import { type HeardVia, type StationRow } from "@/lib/station-map-model";
+import { type HeardVia, type StationRow, type StationSite } from "@/lib/station-map-model";
 import { noiseKey, rankByNoise } from "@/lib/noise-rank";
 import { channelAtDial, lastShownMessage, type NavtexChannel, type NavtexGroup } from "@/lib/navtex";
 import { useNoise } from "@/lib/use-noise";
@@ -435,7 +435,7 @@ export default function ListenPage() {
   // list as it loads or fails. `from` names the control to press again: after
   // the error link, Listen would redial the receiver that just failed.
   const [pageMessage, setPageMessage] = useState<{
-    from: "listen" | "link" | "search" | "browse" | "station" | "clock";
+    from: "listen" | "link" | "search" | "browse" | "station" | "map" | "clock";
   } | null>(null);
   // A broadcaster page's Listen (#129) opened this page with `pick=1`: the status row
   // offers Pick best for that frequency, whatever is pinned, until something plays or
@@ -902,7 +902,7 @@ export default function ListenPage() {
    * covers the frequency.
    */
   const startPickBest = useCallback(
-    (from: "listen" | "link" | "search" | "browse" | "station"): boolean => {
+    (from: "listen" | "link" | "search" | "browse" | "station" | "map"): boolean => {
       acted.current++;
       if (receivers) {
         const khz = latest.current.freqKhz;
@@ -929,7 +929,7 @@ export default function ListenPage() {
    * tunes read the dial from here.
    */
   const pickBestAt = useCallback(
-    (khz: number, m: Mode, from: "search" | "browse" | "station", station?: string) => {
+    (khz: number, m: Mode, from: "search" | "browse" | "station" | "map", station?: string) => {
       const k = clampKhz(khz);
       noteSearchPick(station === undefined ? null : { station, khz: k, mode: m });
       latest.current = { freqKhz: k, mode: m };
@@ -970,7 +970,8 @@ export default function ListenPage() {
         // With no list there's no run, but an earlier choice (an earlier
         // Listen's, on this frequency) mustn't ride along with this one's answer.
         forgetPick();
-        setPageMessage({ from: "listen" });
+        // The status row names the control to press again: a map Tune's says Tune.
+        setPageMessage({ from: source === "map" ? "map" : "listen" });
       }
       // Nothing to try (no list, nothing covers it, or every one just refused):
       // whatever plays moves to the new frequency instead. A GhostNet Listen
@@ -1356,10 +1357,9 @@ export default function ListenPage() {
   }, []);
   useEffect(() => {
     if (!browseFocus) return;
-    // Once the drawer is interactive: the table's summary, or the list's loading or error line.
-    const target =
-      drawerRef.current?.querySelector<HTMLElement>(".receivers-browse summary") ??
-      drawerRef.current?.querySelector<HTMLElement>(".receivers-note");
+    // Once the drawer is interactive: the table's summary, or with no table yet (the list
+    // loading or failed, whose line is a status span that can't take focus) the drawer itself.
+    const target = drawerRef.current?.querySelector<HTMLElement>(".receivers-browse summary") ?? drawerRef.current;
     target?.scrollIntoView?.({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
     target?.focus({ preventScroll: true });
   }, [browseFocus]);
@@ -1456,9 +1456,11 @@ export default function ListenPage() {
           : `The receiver list is still loading. Press ${
               pageMessage.from === "link"
                 ? "Pick best receiver"
-                : pageMessage.from === "search" || pageMessage.from === "browse" || pageMessage.from === "station"
-                  ? `Pick best for ${freqKhz.toLocaleString("en-US", { maximumFractionDigits: 2 })} kHz`
-                  : "Listen"
+                : pageMessage.from === "map"
+                  ? "Tune"
+                  : pageMessage.from === "search" || pageMessage.from === "browse" || pageMessage.from === "station"
+                    ? `Pick best for ${freqKhz.toLocaleString("en-US", { maximumFractionDigits: 2 })} kHz`
+                    : "Listen"
             } again in a moment.`),
   };
   // While a run is going, only its note shows: it names each refusal and
@@ -1753,6 +1755,8 @@ export default function ListenPage() {
     section: mapSection,
     folded: mapFold.folded,
   });
+  // Admitted, near the screen and unfolded at once; then for good, so a loaded map keeps its canvas when folded (D32).
+  const mapLoads = useLatch(mapAdmitted && world.inView && !mapFold.folded);
   const mapList = useMapList();
   // "heard via" the receiver playing (D27): its place, panned to when the list places it, else its host.
   const heardVia = useMemo<HeardVia>(() => {
@@ -1777,31 +1781,34 @@ export default function ListenPage() {
    * with nothing playing, Pick best starts for it, ranked by its transmitter. A
    * catalog station becomes the signal pick, not listened to (with nothing
    * playing, the run ranks by its transmitter's path); any other row ends one,
-   * so a report isn't put down to the wrong station (CX4).
+   * so a report isn't put down to the wrong station (CX4). Any other row drawn
+   * at a site ranks by the path from that site, so on a shared frequency the
+   * run favours the broadcaster the listener chose.
    */
   const tuneStation = useCallback(
-    (row: StationRow) => {
+    (row: StationRow, site?: StationSite | null) => {
       const k = clampKhz(row.khz);
       const m = row.mode ?? guessMode(k);
       const station = row.slug ? findStation(row.slug) : undefined;
-      const tx = station?.tx;
-      if (!busy && station && tx) {
-        // A catalog station with nothing playing: Pick best ranked by the path from its
-        // transmitter, as its Listen ranks, but not a Listen (owner 2026-12-03): no
-        // "Did you hear it?" and no signal-pick row, only the map Tune's own "station" run.
+      const tx =
+        station?.tx ?? (site && { lat: site.lat, lon: site.lon, label: site.label, confidence: site.confidence });
+      if (!busy && tx) {
+        // Nothing playing: Pick best ranked by the path from the transmitter, as a Listen
+        // ranks, but not a Listen (owner 2026-12-03): no "Did you hear it?" and no
+        // signal-pick row, only the map Tune's own "map" run (#61 tells it from a station page's).
         noteSearchPick({ station: row.listed, khz: k, mode: m });
-        listenAt(k, m, (list) => rankForSignal(list, tx, k, sunPosition(serverNow()), noiseRef.current), "station");
+        listenAt(k, m, (list) => rankForSignal(list, tx, k, sunPosition(serverNow()), noiseRef.current), "map");
         // With no list, the page message points at the drawer's Receiver field and Try again.
         if (receivers === undefined) setDrawerOpen(true);
         // After the run starts, which ends any earlier pick.
-        setSignalPick({ slug: station.slug, khzs: stationKhzs(station, k), listened: false });
+        setSignalPick(station?.tx ? { slug: station.slug, khzs: stationKhzs(station, k), listened: false } : null);
         return;
       }
       if (busy) {
         noteSearchPick({ station: row.listed, khz: k, mode: m });
         notePick(k);
         changeFreq(k, m);
-      } else pickBestAt(k, m, "station", row.listed);
+      } else pickBestAt(k, m, "map", row.listed);
       if (station?.tx) setSignalPick({ slug: station.slug, khzs: stationKhzs(station, k), listened: false });
       else setSignalPick(null);
     },
@@ -2468,8 +2475,8 @@ export default function ListenPage() {
         {/* keepSize: a loaded map keeps its canvas while folded (D32). */}
         <SectionBody section="map" fold={mapFold} keepSize>
           <MapPanel
-            admitted={mapAdmitted && world.inView}
-            busy={busy}
+            admitted={mapLoads}
+            busy={radio.tuning || status.state === "connecting" || pickBest.running}
             list={mapList}
             freqKhz={freqKhz}
             sun={sun}

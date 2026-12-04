@@ -8,7 +8,6 @@ import {
   listOrder,
   mergeEndedRows,
   minutesLeft,
-  onAirCounts,
   onAirSites,
   siteRows,
   stationFeatures,
@@ -48,14 +47,17 @@ describe("onAirSites", () => {
     ]);
     const sites = onAirSites(schedule, SITES, NOON);
     expect(sites.map((s) => s.key)).toEqual(["eibi:CAN-ap", "eibi:CAN-di"]);
-    expect(sites.map((s) => s.rows.map((r) => r.station))).toEqual([["VAJ Prince Rupert Radio"], ["VAJ Prince Rupert Radio"]]);
+    expect(sites.map((s) => s.rows.map((r) => r.station))).toEqual([
+      ["VAJ Prince Rupert Radio"],
+      ["VAJ Prince Rupert Radio"],
+    ]);
     const dial = dialSummary(schedule, SITES, 4125, NOON);
     expect([...dial.siteKeys]).toEqual(["eibi:CAN-ap", "eibi:CAN-di"]);
     expect(dial.listed).toBe(2);
   });
 
-  // Value: protects=only what's on the air now is drawn, a broadcast with no placed site isn't drawn at (0,0) yet still counts as listed, and the layer follows the clock across the top of the hour; fails_when=off-air rows light a site, unplaced rows vanish from the counts (D36) or get a bogus point, or a slot ending at 13:00 still shows at 13:00; why_new=D2/X3 station layer; seam=now passed in; no_claim=EiBi's own day-code parsing (eibi tests)
-  it("keeps on-air placed rows, counts unplaced ones, and changes at the top of the hour", () => {
+  // Value: protects=only what's on the air now is drawn, a broadcast with no placed site isn't drawn at (0,0), and the layer follows the clock across the top of the hour; fails_when=off-air rows light a site, unplaced rows get a bogus point, or a slot ending at 13:00 still shows at 13:00; why_new=D2/X3 station layer; seam=now passed in; no_claim=EiBi's own day-code parsing (eibi tests)
+  it("keeps on-air placed rows, leaves unplaced ones out, and changes at the top of the hour", () => {
     const schedule = sort([
       row(9535, "Deutsche Welle", { start: 720, end: 780, site: "D-n", lang: "D" }),
       row(9540, "Radio Next Hour", { start: 780, end: 840, site: "F-i" }),
@@ -63,11 +65,8 @@ describe("onAirSites", () => {
       row(9550, "Radio Unknown Code", { start: 720, end: 780, site: "ZZZ" }),
     ]);
     expect(onAirSites(schedule, SITES, at("12:59")).map((s) => s.key)).toEqual(["eibi:D-n"]);
-    expect(onAirCounts(schedule, SITES, at("12:59"))).toEqual({ listed: 3, placed: 1 });
     expect(onAirSites(schedule, SITES, at("13:00")).map((s) => s.key)).toEqual(["eibi:F-i"]);
-    expect(onAirCounts(schedule, SITES, at("13:00"))).toEqual({ listed: 1, placed: 1 });
     expect(onAirSites(undefined, SITES, NOON)).toEqual([]);
-    expect(onAirCounts(undefined, SITES, NOON)).toEqual({ listed: 0, placed: 0 });
     // Without a site table (an old server), nothing EiBi lists is placed.
     expect(onAirSites(schedule, undefined, at("12:59"))).toEqual([]);
   });
@@ -82,12 +81,27 @@ describe("onAirSites", () => {
     const sites = onAirSites(schedule, SITES, NOON);
     expect(sites).toHaveLength(1);
     const wwv = SIGNAL_STATIONS.find((s) => s.slug === "wwv")!.tx!;
-    expect(sites[0]).toMatchObject({ key: "catalog:wwv", source: "catalog", lat: wwv.lat, lon: wwv.lon, confidence: "known", label: wwv.label });
+    expect(sites[0]).toMatchObject({
+      key: "catalog:wwv",
+      source: "catalog",
+      lat: wwv.lat,
+      lon: wwv.lon,
+      confidence: "known",
+      label: wwv.label,
+    });
     expect(sites[0]!.rows.map((r) => [r.khz, r.href])).toEqual([
       [10000, "/signals/wwv"],
       [25000, "/signals/wwv"],
     ]);
     expect(sites[0]!.rows[0]).toMatchObject({ slug: "wwv", mode: "am" });
+  });
+
+  // Value: protects=an EiBi row drawn at a catalog station's site carries that station's slug, so its Tune ranks by the station's path and keeps the pick like the catalog's own rows; fails_when=only rows with their own slug get one, and Tune on EiBi's WWV 25 MHz row ends the pick; why_new=/review (catalog slug on EiBi rows); seam=the real catalog's WWV entry; no_claim=the page's Tune (page tests)
+  it("gives an EiBi row at a catalog site that station's slug", () => {
+    const schedule = sort([row(25000, "WWV Colorado (m.ann.)", { site: "USA-ft" })]);
+    const [site] = onAirSites(schedule, SITES, NOON);
+    expect(site!.key).toBe("catalog:wwv");
+    expect(site!.rows[0]).toMatchObject({ khz: 25000, slug: "wwv" });
   });
 
   // Value: protects=D16/D25 each site carries how sure its position is: an EiBi group is approximate, a catalog area approximate, a catalog country country-only; fails_when=a group's centre or a country centroid is drawn as an exact site; why_new=D16 B + D25 A; seam=a test catalog; no_claim=how the style draws each
@@ -277,17 +291,28 @@ describe("mergeEndedRows", () => {
     rows,
     onDial: false,
   });
-  const keys = (list: ListSite[]) => list.map((g) => `${g.key}:${g.rows.map((x) => `${x.khz}${x.ended ? "*" : ""}`).join(",")}`);
+  const keys = (list: ListSite[]) =>
+    list.map((g) => `${g.key}:${g.rows.map((x) => `${x.khz}${x.ended ? "*" : ""}`).join(",")}`);
 
   const prev = [s("a", [r("a", 1), r("a", 2)]), s("b", [r("b", 3), r("b", 4)]), s("c", [r("c", 5)])];
 
   // Value: protects=DD10/D37/Q5 a minute refresh never pulls the row a keyboard user is on out from under them: it stays (marked Ended if over), its group keeps its place; every other ended row drops; fails_when=focus is lost when a slot ends, the focused group jumps to a new place, or unfocused ended rows linger; why_new=Q5 (DD10 as one pure function); seam=none; no_claim=how the UI tracks focus
   it.each([
     ["no focus: next as is", ["b:3", "c:5"], null, ["b:3", "c:5"]],
-    ["focus on a row still on: next, focused group held in place", ["c:5", "a:1", "b:3,4"], "b|3", ["c:5", "b:3,4", "a:1"]],
+    [
+      "focus on a row still on: next, focused group held in place",
+      ["c:5", "a:1", "b:3,4"],
+      "b|3",
+      ["c:5", "b:3,4", "a:1"],
+    ],
     // Group a left: b keeps its index (1), so c moves above it.
     ["focused row ended, group still on: kept, marked", ["b:4", "c:5"], "b|3", ["c:5", "b:3*,4"]],
-    ["focused row ended with its group: group comes back with it alone", ["a:1,2", "c:5"], "b|4", ["a:1,2", "b:4*", "c:5"]],
+    [
+      "focused row ended with its group: group comes back with it alone",
+      ["a:1,2", "c:5"],
+      "b|4",
+      ["a:1,2", "b:4*", "c:5"],
+    ],
     ["an unfocused ended row drops", ["a:1", "b:3,4", "c:5"], "c|5", ["a:1", "b:3,4", "c:5"]],
     ["focus on a heading: its group held in place", ["c:5", "a:1,2", "b:3,4"], "b", ["c:5", "b:3,4", "a:1,2"]],
     ["focus on something not in the list: next as is", ["c:5"], "zz", ["c:5"]],
@@ -296,7 +321,10 @@ describe("mergeEndedRows", () => {
     const next = nextSpec.map((spec) => {
       const [key, list] = spec.split(":");
       const khzs = list!.split(",").map(Number);
-      return s(key!, byKey.get(key!)!.rows.filter((x) => khzs.includes(x.khz)));
+      return s(
+        key!,
+        byKey.get(key!)!.rows.filter((x) => khzs.includes(x.khz)),
+      );
     });
     expect(keys(mergeEndedRows(prev, next, focused))).toEqual(expected);
   });
@@ -316,17 +344,28 @@ describe("captionParts", () => {
     row(8000, "Deutsche Welle", { lang: "D" }),
     row(8000, "Radio Unplaced"),
   ]);
-  const caption = (khz: number, via: Parameters<typeof captionParts>[1]) => captionParts(dialSummary(schedule, SITES, khz, NOON), via);
+  const caption = (khz: number, via: Parameters<typeof captionParts>[1]) =>
+    captionParts(dialSummary(schedule, SITES, khz, NOON), via);
   const twente = { name: "Twente, Netherlands", lat: 52.24, lon: 6.85 };
 
   // Value: protects=DD4/DD8/D27/D36 the caption's every form: idle has no "heard via"; a typed receiver is named plainly with no pan; one site full name; two or three by name with "or"; four or more cut at three with "+N more"; listed but unplaced says location unknown; nothing listed says so; "scheduled", never "identified"; fails_when=a form is missing, a pan target is attached to a receiver with no place, or the copy claims identification; why_new=DD4, DD8, D27, D36; seam=none; no_claim=how the panel renders or holds it under focus (D40)
   it.each([
     ["idle, one site", 9535, null, "9,535 kHz: scheduled from Nauen, Germany"],
     ["playing, one site", 9535, twente, "9,535 kHz: scheduled from Nauen, Germany · heard via Twente, Netherlands"],
-    ["receiver with no location", 9535, { name: "kiwi.example.org" }, "9,535 kHz: scheduled from Nauen, Germany · heard via kiwi.example.org"],
+    [
+      "receiver with no location",
+      9535,
+      { name: "kiwi.example.org" },
+      "9,535 kHz: scheduled from Nauen, Germany · heard via kiwi.example.org",
+    ],
     ["three sites", 6000, null, "6,000 kHz: scheduled from Nauen, Issoudun or Kranji"],
     ["five sites", 7000, null, "7,000 kHz: scheduled from Nauen, Issoudun, Kranji +2 more"],
-    ["listed, unplaced", 8000, twente, "8,000 kHz: Deutsche Welle or Radio Unplaced scheduled · transmitter location unknown · heard via Twente, Netherlands"],
+    [
+      "listed, unplaced",
+      8000,
+      twente,
+      "8,000 kHz: Deutsche Welle or Radio Unplaced scheduled · transmitter location unknown · heard via Twente, Netherlands",
+    ],
     ["nothing listed", 12345, null, "12,345 kHz: no station listed on the air now"],
   ] as const)("%s", (_case, khz, via, text) => {
     const parts = caption(khz, via);
@@ -349,7 +388,9 @@ describe("captionParts", () => {
 
   // Value: protects=before the schedule arrives the caption names only the frequency (and the receiver), claiming nothing about stations; fails_when=it says "no station listed" while the schedule is still loading; why_new=DD7 loading state; seam=none; no_claim=the list's "(loading)" summary
   it("says nothing about stations before the schedule arrives", () => {
-    expect(captionText(captionParts(dialSummary(undefined, SITES, 9535, NOON), twente))).toBe("9,535 kHz · heard via Twente, Netherlands");
+    expect(captionText(captionParts(dialSummary(undefined, SITES, 9535, NOON), twente))).toBe(
+      "9,535 kHz · heard via Twente, Netherlands",
+    );
   });
 });
 
