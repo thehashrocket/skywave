@@ -136,7 +136,7 @@ apps/web/
   src/lib/hfcc.ts                    HFCC's next-season filings: the zip's address and the parse of its schedule, sites, broadcasters and languages (#130)
   src/server/next-season.ts          next season's filed plans, held per server and only in the 28 days before a season change; next-season-match.ts ties them to this season's EiBi stations (#130)
   src/components/NextSeason.tsx      a broadcaster page's "Next season (filed plans)" section and the table of filings tied to no station (#130)
-  src/lib/signal-page.ts             what a station's page says: schedule in words, category headings, links that open skywave tuned to it (#103)
+  src/lib/signal-page.ts             what a station's page says: schedule in words, category headings, links that open skywave tuned to it (#103); the Signal stations panel's frequencies in kHz, shown and spoken (#239)
   src/components/SignalLive.tsx      a station page's live line: on now with Listen, or next on; when listeners last heard it (#103)
   src/lib/site-url.ts                the site's own address for absolute links; app/sitemap.ts and app/robots.ts use it (#103)
   src/lib/use-signal-last-heard.ts   the page's signals.lastHeard query: every 10 minutes, no retries or refetch on focus (#102)
