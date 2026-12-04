@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 
 /**
@@ -22,12 +22,17 @@ function installedVersion(): Promise<string> {
 }
 
 const notFound = () => new Response("Not found", { status: 404 });
+// Another version's worker: a page from before an upgrade deploy asking for code this
+// deploy no longer has. 410 tells the map that a reload, not Retry, fixes it.
+const gone = () => new Response("Gone: reload the page", { status: 410, headers: { "cache-control": "no-store" } });
 
-export async function GET(_req: Request, { params }: { params: Promise<{ version: string; file: string }> }) {
+type Params = { params: Promise<{ version: string; file: string }> };
+
+export async function GET(_req: Request, { params }: Params) {
   const { version, file } = await params;
   if (!FILES.has(file)) return notFound();
   try {
-    if (version !== (await installedVersion())) return notFound();
+    if (version !== (await installedVersion())) return gone();
     const body = await readFile(path.join(DIST, file));
     return new Response(body, {
       headers: {
@@ -37,6 +42,24 @@ export async function GET(_req: Request, { params }: { params: Promise<{ version
     });
   } catch {
     // Files missing from a deploy: the map says it's unavailable; this isn't a server error.
+    installed = undefined;
+    return notFound();
+  }
+}
+
+/**
+ * The map's check after a failed start (is this worker gone?): GET's status, decided from
+ * the version and the file's presence, so the check never reads the file. (Next would
+ * answer HEAD by running GET, which reads it.)
+ */
+export async function HEAD(_req: Request, { params }: Params) {
+  const { version, file } = await params;
+  if (!FILES.has(file)) return notFound();
+  try {
+    if (version !== (await installedVersion())) return gone();
+    await access(path.join(DIST, file));
+    return new Response(null, { headers: { "cache-control": "no-store" } });
+  } catch {
     installed = undefined;
     return notFound();
   }

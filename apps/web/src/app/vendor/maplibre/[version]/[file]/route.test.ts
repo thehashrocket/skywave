@@ -1,8 +1,21 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// The real fs, with access() replaceable per test: HEAD's presence check.
+const fsAccess = vi.hoisted(() => ({ fail: false }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...real,
+    access: async (...args: Parameters<typeof real.access>) => {
+      if (fsAccess.fail) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      return real.access(...args);
+    },
+  };
+});
 import config from "../../../../../../next.config";
-import { GET } from "./route";
+import { GET, HEAD } from "./route";
 
 const repoRoot = path.resolve(__dirname, "../../../../../../../..");
 const VERSION = "6.12.0";
@@ -19,9 +32,35 @@ describe("GET /vendor/maplibre/[version]/[file]", () => {
     expect((await res.text()).length).toBeGreaterThan(1000);
   });
 
-  // Value: protects=a worker cached for one maplibre-gl version is never served (or kept) for another; fails_when=the route ignores the version segment, so after an upgrade a stale immutable worker pairs with new page code; why_new=red team (PR 2b ship); seam=none; no_claim=CDN behaviour
-  it("answers only for the installed version", async () => {
-    expect((await call("maplibre-gl-worker.mjs", "6.11.0")).status).toBe(404);
+  // Value: protects=a worker cached for one maplibre-gl version is never served (or kept) for another, and another version's worker answers 410 Gone (uncached), which the map reads as "reload the page"; fails_when=the route ignores the version segment, or answers 404 or a cacheable status, so a tab open across an upgrade loops on Retry; why_new=red team (PR 2b ship); TODOS "offer Reload when the map's worker is gone"; seam=none; no_claim=CDN behaviour
+  it("answers only for the installed version, and 410 for another", async () => {
+    const res = await call("maplibre-gl-worker.mjs", "6.11.0");
+    expect(res.status).toBe(410);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  // Value: protects=the map's check after a failed start gets GET's status (410 for another version, 404 for another file) without the file being read; fails_when=HEAD's status differs from GET's, or HEAD answers 200 for a file GET refuses or a file the deploy left out (Step 11, Codex); why_new=TODOS "offer Reload when the map's worker is gone"; review round 1 (HEAD read the whole file); seam=none; no_claim=Next's routing of HEAD to this export, or that readFile isn't called (not spied)
+  it("answers HEAD with GET's status and no body", async () => {
+    const head = (version: string) =>
+      HEAD(new Request(`http://x/vendor/maplibre/${version}/maplibre-gl-worker.mjs`, { method: "HEAD" }), {
+        params: Promise.resolve({ version, file: "maplibre-gl-worker.mjs" }),
+      });
+    const old = await head("6.11.0");
+    expect(old.status).toBe(410);
+    const current = await head(VERSION);
+    expect(current.status).toBe(200);
+    expect(await current.text()).toBe("");
+    const other = await HEAD(new Request("http://x/vendor/maplibre/6.12.0/maplibre-gl.mjs", { method: "HEAD" }), {
+      params: Promise.resolve({ version: VERSION, file: "maplibre-gl.mjs" }),
+    });
+    expect(other.status).toBe(404);
+    // A deploy that left the worker out: GET would 404, so HEAD does too, not 200.
+    fsAccess.fail = true;
+    try {
+      expect((await head(VERSION)).status).toBe(404);
+    } finally {
+      fsAccess.fail = false;
+    }
   });
 
   // Value: protects=the route can't be used to read other files from the server; fails_when=the allowlist is replaced by a path join on the request; why_new=new file-reading route (PR 2b); seam=none; no_claim=URL decoding by Next (the param arrives decoded)
