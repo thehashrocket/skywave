@@ -545,7 +545,7 @@ describe("MapPanel world map", () => {
     expect(props.onBrowse).toHaveBeenCalled();
   });
 
-  // Value: protects=DD11 the polite status line says what a map Tune started: a receiver search when nothing plays, "Tuning to" until the receiver says it plays that frequency, then "Tuned to" (owner, Step 16 review: a playing receiver may refuse the retune), cleared when it stops or the dial leaves the frequency (a refused retune puts it back), and nothing when nothing started (no receiver list), so a screen reader never hears "Tuned to" for a tune that didn't happen; fails_when=the line says "Tuned to" before the receiver answers, takes an older tune's answer for this one, waits on after a stop or a refusal, or keeps an earlier announcement after a Tune that started nothing; why_new=TODOS "say Tuned to only once something is tuned"; seam=onTune's result; no_claim=which result the page returns (page test)
+  // Value: protects=DD11 the polite status line says what a map Tune started: a receiver search when nothing plays, "Tuning to" until the receiver says it plays that frequency, then "Tuned to" (owner, Step 16 review: a playing receiver may refuse the retune), cleared ("Tuning to" or a finished "Tuned to") when it stops or the dial leaves the frequency (a refused retune puts it back; Codex, Step 16 fix check), and nothing when nothing started (no receiver list), so a screen reader never hears "Tuned to" for a tune that didn't happen; fails_when=the line says "Tuned to" before the receiver answers, takes an older tune's answer for this one, waits on after a stop or a refusal, or keeps an earlier announcement after a Tune that started nothing; why_new=TODOS "say Tuned to only once something is tuned"; seam=onTune's result; no_claim=which result the page returns (page test)
   it("announces what a Tune started, and nothing when it started nothing", () => {
     let result: MapTuneResult = "finding";
     const onTune = vi.fn(() => result);
@@ -565,6 +565,16 @@ describe("MapPanel world map", () => {
     expect(screen.getByText("Tuning to 9,535 kHz, Deutsche Welle")).toBeTruthy();
     rerender(<MapPanel {...props} heardAt={{ khz: 9_535 }} />);
     expect(screen.getByText("Tuned to 9,535 kHz, Deutsche Welle")).toBeTruthy();
+    // A finished line goes when the radio leaves it: the receiver stops, or the dial moves.
+    rerender(<MapPanel {...props} heardAt={{ khz: null }} />);
+    expect(screen.queryByText(/Tuned to|Tuning to/)).toBeNull();
+    result = "tuned";
+    tuneDw();
+    expect(screen.getByText("Tuned to 9,535 kHz, Deutsche Welle")).toBeTruthy();
+    rerender(<MapPanel {...props} freqKhz={9_540} />);
+    expect(screen.queryByText(/Tuned to|Tuning to/)).toBeNull();
+    rerender(<MapPanel {...props} />);
+    result = "tuning";
     // A later answer doesn't bring back a line that's done.
     tuneDw();
     rerender(<MapPanel {...props} heardAt={{ khz: null }} />);

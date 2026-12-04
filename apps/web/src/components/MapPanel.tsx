@@ -321,13 +321,17 @@ export function MapPanel({
   // moved, or a receiver search. Nothing started (no receiver list yet): it stays
   // quiet, and the page's status row says why.
   const [tuned, setTuned] = useState("");
-  // A "Tuning to" waiting for the receiver to say it plays that frequency.
-  const waiting = useRef<{ khz: number; what: string } | null>(null);
+  // The frequency a "Tuning to" or "Tuned to" line is about, and whether it still
+  // waits for the receiver to say it plays it. Null for any other line.
+  const line = useRef<{ khz: number; what: string; waiting: boolean } | null>(null);
   const tune = useCallback(
     (row: StationRow, site: StationSite) => {
       const result = onTune(row, site);
       const what = `${khzText(row.khz)}, ${row.station}`;
-      waiting.current = result === "tuning" ? { khz: clampKhz(row.khz), what } : null;
+      line.current =
+        result === "tuning" || result === "tuned"
+          ? { khz: clampKhz(row.khz), what, waiting: result === "tuning" }
+          : null;
       setTuned(
         result === "tuned"
           ? `Tuned to ${what}`
@@ -340,25 +344,26 @@ export function MapPanel({
     },
     [onTune],
   );
-  // The receiver answered: "Tuned to" if it plays the Tune's frequency; it stopped, so
-  // nothing was tuned; anything else (an older tune's answer) keeps waiting.
+  // The receiver answered: "Tuned to" once it plays the Tune's frequency; anything
+  // else (an older tune's answer) keeps waiting. It stopped: nothing is tuned, so the
+  // line goes, "Tuned to" as well as "Tuning to".
   useEffect(() => {
-    const w = waiting.current;
-    if (!w || !heardAt) return;
+    const l = line.current;
+    if (!l || !heardAt) return;
     if (heardAt.khz === null) {
-      waiting.current = null;
+      line.current = null;
       setTuned("");
-    } else if (heardAt.khz === w.khz) {
-      waiting.current = null;
-      setTuned(`Tuned to ${w.what}`);
+    } else if (l.waiting && heardAt.khz === l.khz) {
+      line.current = { ...l, waiting: false };
+      setTuned(`Tuned to ${l.what}`);
     }
   }, [heardAt]);
   // The dial left the Tune's frequency (a refused retune puts it back, or the listener
-  // moved it): that tune won't be heard, so the line stops saying it's coming.
+  // moved it): the line no longer says where the radio is, so it goes.
   useEffect(() => {
-    const w = waiting.current;
-    if (w && freqKhz !== w.khz) {
-      waiting.current = null;
+    const l = line.current;
+    if (l && freqKhz !== l.khz) {
+      line.current = null;
       setTuned("");
     }
   }, [freqKhz]);
