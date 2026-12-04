@@ -691,28 +691,16 @@ Which station a version 15 run was judged by isn't stored, and unlike 14 a share
 **Priority:** P1
 **Depends on:** The utility-reach deploy
 
-### After the World map deploy: count pick version 16 in #61 (#61)
+### World map: say "Tuned to" only once the retune is accepted
 
-**What:** Once the World map deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 16 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 16 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 16. Version 16 adds source `map` (a World map station's Tune with nothing playing, ranked by the path from the row's transmitter or map site, which for a catalog station may be a country's centre); read a `map` run's ranked order by its source. The `apps/web/prisma/schema.prisma` comments already say "2 to 16" and "map".
+**What:** A map Tune while listening says "Tuned to 9,535 kHz, Deutsche Welle" at once, but `changeFreq` only queues the retune; if the playing receiver can't cover the frequency, the service refuses it and the dial snaps back (`page.tsx`, the rollback on a refused retune), so the line was wrong. Say "Tuning to …" first and "Tuned to …" once the service accepts the retune (nothing, or the page's own message, on a refusal).
 
-**Why:** Every Pick best answer from a current tab carries version 16 after the deploy, whatever button started the run; a filter that stops at 15 silently drops them all, and without the cutoff they're labelled by the wrong rules (v8 and v9 were each nearly missed this way).
+**Why:** Codex structured review (P1) in the map-p2-followups /gstack-ship final pass. No audio is affected; the owner kept "Tuned to" for this release and chose this TODO (2026-12-03).
 
-**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, outside this worktree.
-
-**Effort:** XS
-**Priority:** P1
-**Depends on:** The World map deploy
-
-### World map: offer Reload when the map's worker is gone after an upgrade
-
-**What:** the worker URL carries the maplibre-gl version and the route 404s any other version. A page open across a deploy that upgrades maplibre-gl, with its map code already loaded, never starts the worker; the map fails through `onFail`, which offers Retry only, and Retry asks for the same 404. Have the route answer 410 for an old version and let ReceiverMap report that as code gone, so the overlay offers Reload page (`gstack-shortcut(dec-3318f2fa)` in `MapPanel.tsx`). Found by the feat/web-follow-ups /ship red team.
-
-**Why:** The World map now loads for most visitors (D13/D33), so a deploy that bumps maplibre-gl would strand more open tabs on "Retry map". Codex rated it High in the World map /gstack-ship final review; it predates that branch (commit 6263b49). The owner raised it from P3 to P2 rather than fixing it there.
-
-**Context:** `apps/web/src/components/MapPanel.tsx` (`onFail`, `MapBoundary`, `gstack-shortcut(dec-3318f2fa)`), `apps/web/src/components/ReceiverMap.tsx`, `apps/web/src/app/vendor/maplibre/`. Do it before (or with) the next maplibre-gl upgrade.
+**Context:** `apps/web/src/app/page.tsx` (`tuneStation`, `changeFreq`, the refused-retune rollback), `apps/web/src/components/MapPanel.tsx` (`MapTuneResult`, the status line).
 
 **Effort:** S
-**Priority:** P2
+**Priority:** P3
 **Depends on:** None
 
 ### World map: refresh the EiBi site table on a schedule, never from page loads
@@ -726,30 +714,6 @@ Which station a version 15 run was judged by isn't stored, and unlike 14 a share
 **Effort:** S
 **Priority:** P3
 **Depends on:** Owner OK for the fetch cadence
-
-### World map: hold the toolbar's second row on phones
-
-**What:** At ≤520px, hold two 44px toolbar rows plus the gap (`.map-tools`), as DD3 asked, so the map never moves when the toolbar wraps. Today `.map-tools` holds only `min-height: 44px` with no phone rule, so where Flat/Globe and Show my location fit on one row but Center doesn't, Center's arrival (once a receiver plays) adds a row and pushes the map down about 52px mid-listen. Check in a browser at 320, 375, 414 and 520px which widths wrap before and after Center appears, then hold the second row (or keep Center's slot from the start). Add a CSS test beside `globals.test.ts`, and put DESIGN.md's "Map height" line back to "two held rows".
-
-**Why:** DD3 (owner-approved) says both rows are reserved at ≤520px so nothing jumps; the shipped CSS doesn't, and DESIGN.md's "Do reserve space for content that arrives late" rule is broken mid-listen on some phones. Found during the World map /gstack-ship; the owner chose to fix it later.
-
-**Context:** `apps/web/src/app/globals.css` (`.map-tools`, `.map-tools-end`), `apps/web/src/components/MapPanel.tsx` (Center renders only while `playing`), DESIGN.md "Map height". Holding two rows leaves ~52px of empty space on phones where everything fits on one row; weigh that against the jump.
-
-**Effort:** S
-**Priority:** P2
-**Depends on:** None
-
-### World map: say "Tuned to" only once something is tuned
-
-**What:** The map's hidden polite status line says "Tuned to 9,535 kHz, Deutsche Welle" as soon as a row's Tune is pressed (`MapPanel.tsx`, `tune`), before `onTune` runs. With no receiver list yet nothing is tuned (the drawer opens and says the list is still loading), and a Pick best run can fail to start, but a screen reader has already heard "Tuned to". Word it by outcome: "Tuning to …" while a run starts, or let `onTune` report whether anything started and say nothing (or the page's own message) when it didn't. Add a test for the no-list case.
-
-**Why:** A false confirmation for screen-reader users. DD11 approved the "Tuned to" line; the no-list case wasn't covered. Found by the World map /gstack-ship final review; the owner chose a TODO.
-
-**Context:** `apps/web/src/components/MapPanel.tsx` (`tune`, the `tuned` status line), `apps/web/src/app/page.tsx` (`tuneStation`), DD11.
-
-**Effort:** S
-**Priority:** P2
-**Depends on:** None
 
 ### World map: keep the on-air list still while the dial moves
 
@@ -850,6 +814,58 @@ Which station a version 15 run was judged by isn't stored, and unlike 14 a share
 **Depends on:** #225 deployed
 
 ## Completed
+
+### After the World map deploy: count pick version 16 in #61 (#61)
+
+**What:** Once the World map deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 16 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 16 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 16. Version 16 adds source `map` (a World map station's Tune with nothing playing, ranked by the path from the row's transmitter or map site, which for a catalog station may be a country's centre); read a `map` run's ranked order by its source. The `apps/web/prisma/schema.prisma` comments already say "2 to 16" and "map".
+
+**Why:** Every Pick best answer from a current tab carries version 16 after the deploy, whatever button started the run; a filter that stops at 15 silently drops them all, and without the cutoff they're labelled by the wrong rules (v8 and v9 were each nearly missed this way).
+
+**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, outside this worktree.
+
+**Effort:** XS
+**Priority:** P1
+**Depends on:** The World map deploy
+**Completed:** 2026-12-03. v16 live 2026-12-04 03:01:08 UTC per Vercel "Deployment has completed" for e707ca6 (PR #235); v15 (missed earlier) live 2026-12-03 22:38:48 UTC for d54ac17 (PR #234). Both posted on #61; SQL IN list and block 1 cutoffs updated.
+
+### World map: offer Reload when the map's worker is gone after an upgrade
+
+**What:** the worker URL carries the maplibre-gl version and the route 404s any other version. A page open across a deploy that upgrades maplibre-gl, with its map code already loaded, never starts the worker; the map fails through `onFail`, which offers Retry only, and Retry asks for the same 404. Have the route answer 410 for an old version and let ReceiverMap report that as code gone, so the overlay offers Reload page (`gstack-shortcut(dec-3318f2fa)` in `MapPanel.tsx`). Found by the feat/web-follow-ups /ship red team.
+
+**Why:** The World map now loads for most visitors (D13/D33), so a deploy that bumps maplibre-gl would strand more open tabs on "Retry map". Codex rated it High in the World map /gstack-ship final review; it predates that branch (commit 6263b49). The owner raised it from P3 to P2 rather than fixing it there.
+
+**Context:** `apps/web/src/components/MapPanel.tsx` (`onFail`, `MapBoundary`, `gstack-shortcut(dec-3318f2fa)`), `apps/web/src/components/ReceiverMap.tsx`, `apps/web/src/app/vendor/maplibre/`. Do it before (or with) the next maplibre-gl upgrade.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+**Completed:** v0.73.1.0 (2026-12-03). The worker route answers 410 (uncached) for another maplibre-gl version, with HEAD beside GET; after a failed start ReceiverMap hands MapPanel one HEAD check of the worker URL (`workerGone`) with its failure report; on 410 MapPanel adds Reload page to that same failure, unless Retry or a newer failure came first. Retry always stays (owner, Step 11 final pass, 2026-12-03: "Never hide Retry", since the browser may still hold the old worker, which the server can't see). HEAD answers 404 like GET when the file is missing. A missing chunk, which may be a flaky link, still gets both (owner: "Keep both", 2026-12-03). The `gstack-shortcut(dec-3318f2fa)` marker is gone.
+
+### World map: hold the toolbar's second row on phones
+
+**What:** At ≤520px, hold two 44px toolbar rows plus the gap (`.map-tools`), as DD3 asked, so the map never moves when the toolbar wraps. Today `.map-tools` holds only `min-height: 44px` with no phone rule, so where Flat/Globe and Show my location fit on one row but Center doesn't, Center's arrival (once a receiver plays) adds a row and pushes the map down about 52px mid-listen. Check in a browser at 320, 375, 414 and 520px which widths wrap before and after Center appears, then hold the second row (or keep Center's slot from the start). Add a CSS test beside `globals.test.ts`, and put DESIGN.md's "Map height" line back to "two held rows".
+
+**Why:** DD3 (owner-approved) says both rows are reserved at ≤520px so nothing jumps; the shipped CSS doesn't, and DESIGN.md's "Do reserve space for content that arrives late" rule is broken mid-listen on some phones. Found during the World map /gstack-ship; the owner chose to fix it later.
+
+**Context:** `apps/web/src/app/globals.css` (`.map-tools`, `.map-tools-end`), `apps/web/src/components/MapPanel.tsx` (Center renders only while `playing`), DESIGN.md "Map height". Holding two rows leaves ~52px of empty space on phones where everything fits on one row; weigh that against the jump.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+**Completed:** v0.73.1.0 (2026-12-03). At ≤520px `.map-tools` holds `calc(2 * 44px + 8px)`; the owner accepted the empty band on phones where everything fits on one row. DESIGN.md "Map height" says so. Not yet checked in a browser at 320 to 520px.
+
+### World map: say "Tuned to" only once something is tuned
+
+**What:** The map's hidden polite status line says "Tuned to 9,535 kHz, Deutsche Welle" as soon as a row's Tune is pressed (`MapPanel.tsx`, `tune`), before `onTune` runs. With no receiver list yet nothing is tuned (the drawer opens and says the list is still loading), and a Pick best run can fail to start, but a screen reader has already heard "Tuned to". Word it by outcome: "Tuning to …" while a run starts, or let `onTune` report whether anything started and say nothing (or the page's own message) when it didn't. Add a test for the no-list case.
+
+**Why:** A false confirmation for screen-reader users. DD11 approved the "Tuned to" line; the no-list case wasn't covered. Found by the World map /gstack-ship final review; the owner chose a TODO.
+
+**Context:** `apps/web/src/components/MapPanel.tsx` (`tune`, the `tuned` status line), `apps/web/src/app/page.tsx` (`tuneStation`), DD11.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+**Completed:** v0.73.1.0 (2026-12-03). `onTune` returns what it started (`MapTuneResult`): "Tuned to …" when the dial moved while listening, "Tuning to …" when it moved while a receiver is still connecting (owner, Step 11, 2026-12-03), "Finding a receiver for …" when Pick best started, and nothing when nothing started (no receiver list: the page's status row speaks). Tests for each in MapPanel and page tests.
 
 ### Check the seen-stations list fills after the #129 deploy
 
@@ -1150,7 +1166,6 @@ Which rule ranked a version 14 run isn't stored (owner, 2026-12-03: infer it rat
 **Priority:** -
 **Depends on:** -
 
-
 ### Revert the web dial when the service refuses a retune
 
 **What:** When a same-receiver retune fails (the service answers with the current "listening" or "connecting" status), move the web app's dial back to the frequency still playing.
@@ -1192,7 +1207,6 @@ Which rule ranked a version 14 run isn't stored (owner, 2026-12-03: infer it rat
 **Depends on:** None
 
 **Completed:** chore/round-3c-tidies (2026-10-25). All five items, plus owner decisions from that branch's reviews: D1 a dial that outlives `_dial` drops its socket on arrival and (D9) is cancelled at once; D2 shutdown also waits on running socket handlers, re-checked as each ends (D10), and (D8) on this loop's scan tasks that outlived their stop; D3 every case of those nets tested; D4/D5 a cleanup's failure is logged by whoever would otherwise miss it (an unawaited cleanup itself, or `_await_cleanup` when its handler is cancelled again); D6 a 10 s cleanup wait with a 40 s container stop period, held by a budget test; D10 refused sockets get a bounded close; D11 the idle waterfall reader stops when a cancel comes back as an error; D12 the docs say the exit after the wait is uncapped. Also: hosts over 253 characters are refused, task names carry and escape their receiver, warnings carry tracebacks.
-
 
 ### Finish the session-end follow-ups from round 2's review
 
