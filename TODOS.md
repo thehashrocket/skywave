@@ -504,7 +504,7 @@ RBN live goes through #69's single connection in the radio service once its logi
 - **Worker cache key:** the worker URL is keyed on the maplibre-gl version; a patched or rebuilt package of the same version would pair a cached worker with new page code. Key on a content hash if packages are ever patched.
 - **Tile-loading colour:** before tiles arrive the frame is land colour (the design says sea); OpenMapTiles has no land layer, so this needs a land polygon source or a sea background with land drawn from tiles.
 - **"Zoom into this area"** doesn't switch follow to stay, so the next listening change pulls the camera away; decide whether it counts as a user move.
-- **Stale worker after a MapLibre upgrade:** the worker URL carries the maplibre-gl version and the route 404s any other version. A page open across a deploy that upgrades maplibre-gl, with its map code already loaded, never starts the worker; the map fails through `onFail`, which offers Retry only, and Retry asks for the same 404. Have the route answer 410 for an old version and let ReceiverMap report that as code gone, so the overlay offers Reload page (`gstack-shortcut(dec-3318f2fa)` in `MapPanel.tsx`). Found by the feat/web-follow-ups /ship red team.
+- **Stale worker after a MapLibre upgrade:** moved to its own P2 entry, "World map: offer Reload when the map's worker is gone after an upgrade".
 - **Slow links:** the worker's shared chunk (~150 KB gzipped) is a second download inside the 30 s budget, alongside live audio; check it's served compressed.
 
 **Why:** Found by the PR 2b /ship review rounds (2026-10-21) and left for after merge; none blocks using the map.
@@ -702,6 +702,30 @@ Which station a version 15 run was judged by isn't stored, and unlike 14 a share
 **Effort:** XS
 **Priority:** P1
 **Depends on:** The World map deploy
+
+### World map: offer Reload when the map's worker is gone after an upgrade
+
+**What:** the worker URL carries the maplibre-gl version and the route 404s any other version. A page open across a deploy that upgrades maplibre-gl, with its map code already loaded, never starts the worker; the map fails through `onFail`, which offers Retry only, and Retry asks for the same 404. Have the route answer 410 for an old version and let ReceiverMap report that as code gone, so the overlay offers Reload page (`gstack-shortcut(dec-3318f2fa)` in `MapPanel.tsx`). Found by the feat/web-follow-ups /ship red team.
+
+**Why:** The World map now loads for most visitors (D13/D33), so a deploy that bumps maplibre-gl would strand more open tabs on "Retry map". Codex rated it High in the World map /gstack-ship final review; it predates that branch (commit 6263b49). The owner raised it from P3 to P2 rather than fixing it there.
+
+**Context:** `apps/web/src/components/MapPanel.tsx` (`onFail`, `MapBoundary`, `gstack-shortcut(dec-3318f2fa)`), `apps/web/src/components/ReceiverMap.tsx`, `apps/web/src/app/vendor/maplibre/`. Do it before (or with) the next maplibre-gl upgrade.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
+### World map: refresh the EiBi site table on a schedule, never from page loads
+
+**What:** The page schedule reads transmitter sites with `getSites.peek()` (`stations.ts`), which never starts a fetch, so the World map's station marks and path ranking use whatever copy the server has: the bundled snapshot, or what a report submission last fetched. Keep page loads fetch-free (owner, 2026-12-03), but refresh the table on a timer (for example from an existing Vercel cron) so a new EiBi season or README change reaches the map. Ask the owner before adding any EiBi fetch (volunteer-load rule).
+
+**Why:** Codex rated it High in the World map /gstack-ship final review: with sites now drawn on the map, a stale table is visible to every listener. It predates that branch; the owner kept the peek-only read and chose this TODO.
+
+**Context:** `apps/web/src/server/routers/stations.ts` (`peek`, `get`, `sitesOrNone`), `apps/web/src/lib/eibi-sites.ts`. See also "Harden the EiBi site table refresh (#72 follow-up)".
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** Owner OK for the fetch cadence
 
 ### World map: hold the toolbar's second row on phones
 
