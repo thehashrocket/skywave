@@ -21,7 +21,7 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
-    version: "0.75.0.0",
+    version: "0.76.0.0",
     date: "2026-12-03",
     issue: 236,
     title: "IBP beacons and GhostNet have their own section",
