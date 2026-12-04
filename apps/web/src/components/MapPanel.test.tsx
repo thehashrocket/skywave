@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Receiver } from "@/lib/kiwi-list";
 import { keepsArrowKeys, keepsLetterKeys } from "@/lib/tuning-keys";
@@ -367,6 +369,64 @@ describe("MapPanel world map", () => {
     expect(w.setStationsShown).toHaveBeenCalledWith(false);
   });
 
+  // Value: protects=DD22 with the location choice remembered from an earlier visit, the note's line is there from the start, so a restored location fills it instead of pushing the map down; and a press the map handled is passed back to it, so a Retry's map doesn't move for it again; fails_when=the line appears only once the restored fix arrives, or MapPanel drops the handled press; why_new=/review cycle 3 (design: layout shift; adversarial: Retry re-pans); seam=world prop, adapter mocked; no_claim=the camera move (adapter tests)
+  it("keeps the note's line for a remembered location and remembers a handled press", async () => {
+    localStorage.setItem("skywave.showLocation", "on");
+    try {
+      setup();
+      await screen.findByTestId("adapter");
+      expect(document.querySelector(".map-location-note")).not.toBeNull();
+      act(() => adapter.props.at(-1)!.onLocateHandled!(3));
+      expect(adapter.props.at(-1)!.locateHandled).toBe(3);
+    } finally {
+      localStorage.removeItem("skywave.showLocation");
+    }
+  });
+
+  // Value: protects=DD22 the server's render and a returning listener's first client render agree (no hydration mismatch) when the location choice is remembered, and the note's line is still there before the map loads; fails_when=the remembered choice is read during render, so the client's first render differs from the server's; why_new=/gstack-ship pass 1 (testing specialist: hydration mismatch); seam=none; no_claim=the page's own hydration (one component here)
+  it("hydrates a remembered location's note line without a mismatch", async () => {
+    const props = {
+      admitted: false,
+      list: okList,
+      freqKhz: 9_535,
+      sun: { declination: 0, subsolarLon: 0, at: Date.parse("2026-10-21T03:12:30Z") },
+      playing: null,
+      last: null,
+      onListen: vi.fn(),
+      onBrowse: vi.fn(),
+      world: world(),
+      schedule: { failed: false, retrying: false, retry: vi.fn() },
+      onTune: vi.fn(),
+    };
+    // The server has no storage: its render never holds the line.
+    const html = renderToString(<MapPanel {...props} />);
+    localStorage.setItem("skywave.showLocation", "on");
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    document.body.append(host);
+    const onRecoverableError = vi.fn();
+    try {
+      let root!: ReturnType<typeof hydrateRoot>;
+      await act(async () => {
+        root = hydrateRoot(host, <MapPanel {...props} />, { onRecoverableError });
+      });
+      expect(onRecoverableError).not.toHaveBeenCalled();
+      expect(host.querySelector(".map-location-note")).not.toBeNull();
+      act(() => root.unmount());
+    } finally {
+      localStorage.removeItem("skywave.showLocation");
+      host.remove();
+    }
+  });
+
+  // Value: protects=A4/D14 a location restored on a later visit (D18, no press) shows the same privacy note as a pressed one, naming OpenFreeMap; fails_when=the note is tied to a press and a restored location shows with no disclosure; why_new=/review cycle 2 (Codex + adversarial: restore without the note); seam=world prop, adapter mocked; no_claim=the restore itself (hook tests)
+  it("shows the privacy note for a restored location too", async () => {
+    const fix = { lat: 40, lon: -75, accuracy: 3000 };
+    setup({ world: world({ location: { state: { status: "shown", fix }, on: true, toggle: vi.fn() } }) });
+    await screen.findByTestId("adapter");
+    expect(document.querySelector(".map-location-note")!.textContent).toContain("Map tiles come from OpenFreeMap");
+  });
+
   // Value: protects=DD9/DD22 Show my location asks, its note line appears on the first press with the state's words and the privacy line once shown, and the press arms the adapter's one camera move (D9); fails_when=the note shows before any press, a state's words are wrong, or the camera isn't armed; why_new=DD9, DD22, D9; seam=world prop, adapter mocked; no_claim=geolocation
   it("asks for the location and says what happened", async () => {
     const w = world();
@@ -464,7 +524,25 @@ describe("MapPanel world map", () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(screen.queryByTestId("adapter")).toBeNull();
-    expect(screen.getByText("Loading the map…")).toBeTruthy();
+    // Parked by the tune, it says why (D41), not that it's loading.
+    expect(screen.getByText("The map opens once the radio is playing.")).toBeTruthy();
+    rerender(<MapPanel {...props} busy={false} />);
+    expect(await screen.findByTestId("adapter")).toBeTruthy();
+  });
+
+  // Value: protects=X2 a tune that starts again as the gate opens (Pick best's next candidate, a Listen) holds the map's code again, so the map is never created mid-connect; fails_when=the gate is checked once and the code goes on after it opens whatever busy says by then; why_new=/review cycle 2 (red team: busy not re-checked); seam=adapter mocked; no_claim=network timing
+  it("holds the map's code again if a tune starts as the gate opens", async () => {
+    const { rerender, props } = setup({ busy: true });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    // Each rerender commits (the first opens the gate); the second lands before the opened gate's promise resumes.
+    rerender(<MapPanel {...props} busy={false} />);
+    rerender(<MapPanel {...props} busy />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByTestId("adapter")).toBeNull();
     rerender(<MapPanel {...props} busy={false} />);
     expect(await screen.findByTestId("adapter")).toBeTruthy();
   });

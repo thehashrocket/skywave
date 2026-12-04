@@ -38,7 +38,10 @@ function fakeGeolocation() {
 
 function fakePermissions(state: PermissionState | "none") {
   const query = vi.fn(async () => ({ state }) as PermissionStatus);
-  Object.defineProperty(navigator, "permissions", { value: state === "none" ? undefined : { query }, configurable: true });
+  Object.defineProperty(navigator, "permissions", {
+    value: state === "none" ? undefined : { query },
+    configurable: true,
+  });
   return query;
 }
 
@@ -132,6 +135,51 @@ describe("useListenerLocation", () => {
     expect(result.current.state).toEqual(asks ? { status: "asking" } : { status: "idle" });
   });
 
+  // Value: protects=D18's re-ask waits until the map can show the point (unfolded and scrolled to), then happens once: a folded or unseen map never lights the browser's location indicator; fails_when=the hook asks on page load whatever the map's state, or asks again each time the map unfolds; why_new=/review (location ask waits for the map); seam=fake permissions.query; no_claim=how the page decides the map is showing (layers hook)
+  it("waits for the map before asking again, then asks once", async () => {
+    const geo = fakeGeolocation();
+    const query = fakePermissions("granted");
+    localStorage.setItem(LOCATION_PREF_KEY, "on");
+    const { rerender } = renderHook(({ ready }) => useListenerLocation(ready), { initialProps: { ready: false } });
+    await settle();
+    expect(query).not.toHaveBeenCalled();
+    expect(geo.getCurrentPosition).not.toHaveBeenCalled();
+    rerender({ ready: true });
+    await settle();
+    expect(geo.getCurrentPosition).toHaveBeenCalledTimes(1);
+    rerender({ ready: false });
+    rerender({ ready: true });
+    await settle();
+    expect(geo.getCurrentPosition).toHaveBeenCalledTimes(1);
+  });
+
+  // Value: protects=a press, or a press and then Hide, made while the restore's permission query is on its way wins: the late "granted" doesn't ask over the press, nor show the location after Hide; fails_when=the restore asks whatever the listener did meanwhile; why_new=/review pass 2 (idle guard untested; Hide lost to a late restore); seam=held permissions.query; no_claim=browser timing of the real query
+  it("lets the listener's own press and Hide beat a late restore", async () => {
+    const geo = fakeGeolocation();
+    let grant!: () => void;
+    const held = () =>
+      vi.fn(() => new Promise<PermissionStatus>((r) => (grant = () => r({ state: "granted" } as PermissionStatus))));
+    Object.defineProperty(navigator, "permissions", { value: { query: held() }, configurable: true });
+    localStorage.setItem(LOCATION_PREF_KEY, "on");
+    const pressed = renderHook(() => useListenerLocation());
+    act(() => pressed.result.current.toggle());
+    expect(geo.getCurrentPosition).toHaveBeenCalledTimes(1);
+    grant();
+    await settle();
+    expect(geo.getCurrentPosition).toHaveBeenCalledTimes(1);
+    pressed.unmount();
+
+    Object.defineProperty(navigator, "permissions", { value: { query: held() }, configurable: true });
+    localStorage.setItem(LOCATION_PREF_KEY, "on");
+    const hidden = renderHook(() => useListenerLocation());
+    act(() => hidden.result.current.toggle());
+    act(() => hidden.result.current.toggle());
+    grant();
+    await settle();
+    expect(geo.getCurrentPosition).toHaveBeenCalledTimes(2);
+    expect(hidden.result.current.state.status).toBe("idle");
+  });
+
   // Value: protects=D18 with the choice off, a visit doesn't even query the permission, let alone ask; fails_when=the hook queries or asks on every load; why_new=D18; seam=fake permissions.query; no_claim=none beyond protects
   it("never asks on a visit with the choice off", async () => {
     const geo = fakeGeolocation();
@@ -176,10 +224,41 @@ describe("useListenerLocation", () => {
     const seen = [...stored, window.location.href, ...fetchSpy.mock.calls.map((c: unknown[]) => JSON.stringify(c))];
     for (const text of seen) for (const d of digits) expect(text).not.toContain(d);
   });
+
+  // Value: protects=after a refusal or a failed fix the button still works: a new press asks the browser again (and remembers the choice), and Hide after a shown fix clears the stored choice; fails_when=toggle from denied/error treats the press as a Hide (button dead until reload) or Hide leaves the choice "on" so the next visit re-asks; why_new=/ship coverage audit (toggle from denied/error untested); seam=fake geolocation; no_claim=the browser's own prompt after a block
+  it("asks again on a press after a refusal, and Hide forgets the choice", () => {
+    const geo = fakeGeolocation();
+    const { result } = renderHook(() => useListenerLocation());
+    act(() => result.current.toggle());
+    act(() => geo.fail(1));
+    expect(result.current.state).toEqual({ status: "denied" });
+    act(() => result.current.toggle());
+    expect(geo.getCurrentPosition).toHaveBeenCalledTimes(2);
+    expect(result.current.state).toEqual({ status: "asking" });
+    expect(loadLocationPref()).toBe(true);
+    act(() => geo.answer());
+    act(() => result.current.toggle());
+    expect(result.current.state).toEqual({ status: "idle" });
+    expect(loadLocationPref()).toBe(false);
+  });
+
+  // Value: protects=D18 a browser whose permission query rejects leaves the map's location off on a later visit, with no prompt and no error note; fails_when=a rejected query escapes as an unhandled rejection or falls through to asking; why_new=/ship coverage audit (catch branch untested); seam=rejecting permissions.query; no_claim=none beyond protects
+  it("stays off when the permission query rejects", async () => {
+    const geo = fakeGeolocation();
+    Object.defineProperty(navigator, "permissions", {
+      value: { query: vi.fn(async () => Promise.reject(new Error("no"))) },
+      configurable: true,
+    });
+    localStorage.setItem(LOCATION_PREF_KEY, "on");
+    const { result } = renderHook(() => useListenerLocation());
+    await settle();
+    expect(geo.getCurrentPosition).not.toHaveBeenCalled();
+    expect(result.current.state).toEqual({ status: "idle" });
+  });
 });
 
 describe("accuracyRing", () => {
-  const ring = (lat: number, lon: number, m: number) => accuracyRing(lat, lon, m).geometry.coordinates[0]!;
+  const ring = (lat: number, lon: number, m: number) => accuracyRing(lat, lon, m)!.geometry.coordinates[0]!;
 
   // Value: protects=D28 the ring is a closed 64-point polygon whose every point lies `meters` from the listener, at the equator, near a pole and across the antimeridian; fails_when=the radius is in degrees (squashed away from the equator), the ring isn't closed, or it has the wrong point count; why_new=D28 A, E4; seam=distanceKm (haversine) as the yardstick; no_claim=how MapLibre fills it
   it.each([
@@ -200,6 +279,14 @@ describe("accuracyRing", () => {
     const points = ring(-17.7, 179.98, 5000);
     expect(points.some(([lon]) => lon! > 180)).toBe(true);
     for (let i = 1; i < points.length; i++) expect(Math.abs(points[i]![0]! - points[i - 1]![0]!)).toBeLessThan(1);
+  });
+
+  // Value: protects=a coarse fix (an IP-based one can be thousands of km) whose ring would hold a pole draws no ring rather than a band or an inside-out fill; fails_when=the ring is built anyway and wraps 360° on the flat map; why_new=/review (polar ring guard); seam=none; no_claim=the point itself (still drawn)
+  it("draws no ring that would hold a pole", () => {
+    // 70°N is 20° (about 2,224 km) from the pole.
+    expect(accuracyRing(70, 10, 2_500_000)).toBeNull();
+    expect(accuracyRing(-70, 10, 2_500_000)).toBeNull();
+    expect(accuracyRing(70, 10, 2_000_000)).not.toBeNull();
   });
 });
 

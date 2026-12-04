@@ -7,7 +7,6 @@ import {
   cameraTarget,
   changedStates,
   dotStates,
-  hitGroup,
   hitMarks,
   LOCATION_MAX_ZOOM,
   locationCamera,
@@ -119,12 +118,14 @@ describe("changedStates", () => {
   });
 });
 
-describe("hitGroup", () => {
-  const dots = [
-    { key: "far:8073", x: 30, y: 0 },
-    { key: "b:8074", x: 2, y: 0 },
-    { key: "a:8073", x: 0, y: 0 },
+describe("hitMarks for receivers", () => {
+  const dots: ScreenMark[] = [
+    { key: "far:8073", kind: "receiver", x: 30, y: 0 },
+    { key: "b:8074", kind: "receiver", x: 2, y: 0 },
+    { key: "a:8073", kind: "receiver", x: 0, y: 0 },
   ];
+  const hitGroup = (marks: ScreenMark[], at: { x: number; y: number }, radius: number) =>
+    hitMarks(marks, at, radius).receiver;
 
   // Value: protects=a click on a multi-port site lists every receiver there, nearest first; fails_when=only the top feature is returned or the radius is ignored; why_new=no clustering, overlapping dots (design D4/T3); seam=none; no_claim=how MapLibre projects points
   it("lists every dot within the radius, nearest first", () => {
@@ -135,16 +136,16 @@ describe("hitGroup", () => {
 
   // Value: protects=a crowded spot shows at most 10 and says there are more; fails_when=the card lists hundreds of rows in central Europe at world zoom; why_new=design decision 13; seam=none; no_claim=the zoom-in action
   it("stops at the limit and says there are more", () => {
-    const crowd = Array.from({ length: 12 }, (_, i) => ({ key: `r${i}:8073`, x: i, y: 0 }));
+    const crowd: ScreenMark[] = Array.from({ length: 12 }, (_, i) => ({
+      key: `r${i}:8073`,
+      kind: "receiver",
+      x: i,
+      y: 0,
+    }));
     const { keys, more } = hitGroup(crowd, { x: 0, y: 0 }, 22);
     expect(keys).toHaveLength(10);
     expect(keys[0]).toBe("r0:8073");
     expect(more).toBe(true);
-  });
-
-  // Value: protects=X1 a receiver-only caller can still drop far-side points before grouping; fails_when=hitGroup ignores `keep`; why_new=X1 (globe); seam=occlusion predicate; no_claim=the adapter's occlusion test
-  it("drops what `keep` rejects before grouping", () => {
-    expect(hitGroup(dots, { x: 0, y: 0 }, 10, 10, (m) => m.key !== "a:8073").keys).toEqual(["b:8074"]);
   });
 });
 
@@ -164,7 +165,13 @@ describe("hitMarks", () => {
       receiver: { keys: ["a:8073", "b:8073"], more: false },
       station: { keys: ["eibi:D-n", "eibi:F-i"], more: false },
     });
-    expect(hitMarks(marks.filter((m) => m.kind === "receiver"), { x: 0, y: 0 }, 2)).toEqual({
+    expect(
+      hitMarks(
+        marks.filter((m) => m.kind === "receiver"),
+        { x: 0, y: 0 },
+        2,
+      ),
+    ).toEqual({
       ...none,
       receiver: { keys: ["a:8073"], more: false },
     });
@@ -221,22 +228,19 @@ describe("locationCamera", () => {
   const london = { lat: 51.5, lon: -0.1 };
   const view = (zoom: number, visible: boolean) => ({ zoom, inView: () => visible });
 
-  // Value: protects=D9 the first fix after Show my location moves the map only when the dot is off-screen, and a move stops follow until Center; fails_when=the camera jumps when the dot is already visible, moves on a later fix (or a reload's granted fix), or keeps following the receiver after; why_new=D9 A; seam=inView stands in for the adapter's bounds test; no_claim=easing or reduced motion
+  // Value: protects=D9 a location fix moves the map only when the dot is off-screen; fails_when=the camera jumps when the dot is already visible; why_new=D9 A; seam=inView stands in for the adapter's bounds test; no_claim=easing or reduced motion
   it("moves once, only to bring an off-screen dot into view", () => {
-    expect(locationCamera(true, london, view(2, true))).toBeNull();
-    expect(locationCamera(false, london, view(2, false))).toBeNull();
-    expect(locationCamera(true, null, view(2, false))).toBeNull();
-    const move = locationCamera(true, london, view(2, false));
-    expect(move).toEqual({ center: [-0.1, 51.5], zoom: 2, follow: "stay" });
-    // After the move, following is off: the receiver playing no longer pulls the camera.
-    expect(cameraTarget(move!.follow, { host: "a.example", port: 8073, phase: "listening" }, [rx("a.example")])).toBeNull();
+    expect(locationCamera(london, view(2, true))).toBeNull();
+    expect(locationCamera(null, view(2, false))).toBeNull();
+    const move = locationCamera(london, view(2, false));
+    expect(move).toEqual({ center: [-0.1, 51.5], zoom: 2 });
   });
 
   // Value: protects=D14/CX1 a location move pans only: never zooms in, and never leaves the camera closer than zoom 4, so the tiles it fetches never show the listener's neighbourhood; fails_when=the move zooms in to the dot, or a close view stays close around it; why_new=D14 A (OpenFreeMap tiles); seam=none; no_claim=what the tile server logs
   it("never zooms in, and never closer than zoom 4", () => {
-    expect(locationCamera(true, london, view(1.5, false))!.zoom).toBe(1.5);
-    expect(locationCamera(true, london, view(4, false))!.zoom).toBe(4);
-    expect(locationCamera(true, london, view(7, false))!.zoom).toBe(LOCATION_MAX_ZOOM);
+    expect(locationCamera(london, view(1.5, false))!.zoom).toBe(1.5);
+    expect(locationCamera(london, view(4, false))!.zoom).toBe(4);
+    expect(locationCamera(london, view(7, false))!.zoom).toBe(LOCATION_MAX_ZOOM);
   });
 });
 
@@ -338,7 +342,14 @@ describe("beacon layer", () => {
         { khz: 518, b1: "K" },
       ],
     };
-    const ak: NavtexStation = { name: "B", country: "USA", areas: [12], lat: 57.8, lon: -152.5, freqs: [{ khz: 518, b1: "K" }] };
+    const ak: NavtexStation = {
+      name: "B",
+      country: "USA",
+      areas: [12],
+      lat: 57.8,
+      lon: -152.5,
+      freqs: [{ khz: 518, b1: "K" }],
+    };
     const fr: NavtexStation = {
       name: "C",
       country: "France",
@@ -371,12 +382,16 @@ describe("beacon layer", () => {
       { onTuned: false, heard: false, label: "" },
     ]);
     // A 518 message after the dial moved to 490 rings the 518 sender, not a 490 station with that letter.
-    expect(props({ khz: 490, heard: "E", heardKhz: 518, place: london }).map((p) => p.heard)).toEqual([true, false, false]);
+    expect(props({ khz: 490, heard: "E", heardKhz: 518, place: london }).map((p) => p.heard)).toEqual([
+      true,
+      false,
+      false,
+    ]);
     // A message that came in off the three frequencies, or a letter no station there uses, rings none.
     expect(props({ khz: 518, heard: "K", heardKhz: null }).map((p) => p.heard)).toEqual([false, false, false]);
     expect(navtexSenders({ khz: 518, heard: "Z", heardKhz: 518 }, stations)).toEqual([]);
-    expect(navtexFeatures({ khz: null, heard: null, heardKhz: null }, stations).features[0]!.geometry.coordinates).toEqual([
-      -1.3, 50.6,
-    ]);
+    expect(
+      navtexFeatures({ khz: null, heard: null, heardKhz: null }, stations).features[0]!.geometry.coordinates,
+    ).toEqual([-1.3, 50.6]);
   });
 });

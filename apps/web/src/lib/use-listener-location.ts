@@ -5,7 +5,9 @@
  *
  * Privacy contract (A4, required proof of D4): the position never leaves the
  * page. It's never written to the URL or its fragment, to localStorage, to a
- * fetch or tRPC body, or to analytics. Only the on/off preference is stored
+ * fetch or tRPC body, or to analytics. The map tiles around it do come from
+ * OpenFreeMap (D14: the camera only pans there, never past zoom 4, and the
+ * shown note names OpenFreeMap). Only the on/off preference is stored
  * (A6-style guarded storage, like section-folds.ts). On a later visit with the
  * preference on, the browser is asked again only when its permission is already
  * "granted" (D18): no prompt without a press, and no note when it isn't.
@@ -20,7 +22,7 @@ import { EARTH_RADIUS_KM } from "./great-circle";
 /** The listener's position and the browser's accuracy radius, in metres. */
 export type ListenerFix = { lat: number; lon: number; accuracy: number };
 
-/** Why no position came (DD9's notes): unavailable and timeout read "Couldn't find your location." */
+/** Why no position came (DD9's notes). Every reason reads "Couldn't find your location." for now. */
 export type LocationError = "unavailable" | "timeout" | "insecure" | "unsupported";
 
 /**
@@ -66,8 +68,12 @@ const OFF: LocationState = { status: "idle" };
  * The listener's location for the map. `toggle` is the button: off (or after
  * a refusal or error) it asks the browser; while asking or shown it hides the
  * dot and drops the position. `on` is the button's pressed state.
+ *
+ * `ready`: the map section is unfolded and in view. D18's re-ask on a later
+ * visit waits for it, so a folded or unseen map never lights the browser's
+ * location indicator, and then happens once.
  */
-export function useListenerLocation(): { state: LocationState; on: boolean; toggle: () => void } {
+export function useListenerLocation(ready = true): { state: LocationState; on: boolean; toggle: () => void } {
   const [state, setState] = useState<LocationState>(OFF);
   // Each request's number: a hide, a new press or unmounting makes an answer still on its way stale.
   const request = useRef(0);
@@ -87,7 +93,10 @@ export function useListenerLocation(): { state: LocationState; on: boolean; togg
     geo.getCurrentPosition(
       (p) => {
         if (id !== request.current) return;
-        setState({ status: "shown", fix: { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy } });
+        setState({
+          status: "shown",
+          fix: { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy },
+        });
       },
       (e) => {
         if (id !== request.current) return;
@@ -114,16 +123,22 @@ export function useListenerLocation(): { state: LocationState; on: boolean; togg
     ask();
   }, [ask]);
 
-  // A later visit with the preference on: ask only if the browser already allows it (D18).
+  // A later visit with the preference on: ask only if the browser already allows it (D18),
+  // once the map can show the point, and once.
+  const restored = useRef(false);
   useEffect(() => {
-    if (!loadLocationPref()) return;
+    if (!ready || restored.current || !loadLocationPref()) return;
     let live = true;
     const permissions = typeof navigator !== "undefined" ? navigator.permissions : undefined;
     if (!permissions?.query) return;
     permissions
       .query({ name: "geolocation" })
       .then((p) => {
-        if (live && p.state === "granted") ask();
+        if (!live || restored.current || p.state !== "granted") return;
+        restored.current = true;
+        // Not over the listener's own press made while the answer was on its way,
+        // nor after a Hide that turned the preference off.
+        if (current.current.status === "idle" && loadLocationPref()) ask();
       })
       .catch(() => {
         /* the browser won't say: stay off, no prompt */
@@ -131,7 +146,7 @@ export function useListenerLocation(): { state: LocationState; on: boolean; togg
     return () => {
       live = false;
     };
-  }, [ask]);
+  }, [ask, ready]);
 
   // Unmounting drops any answer still on its way.
   useEffect(
@@ -156,12 +171,13 @@ const EARTH_RADIUS_M = EARTH_RADIUS_KM * 1000;
  * repeated at the end). Correct on the flat map and the globe at any zoom.
  * Longitudes are continuous with the centre's (E4): a ring around 179.9°E
  * runs past 180° rather than jumping to -180°, so the flat map never draws it
- * across the whole world. A ring large enough to hold a pole isn't handled
- * (no browser reports an accuracy anywhere near that).
+ * across the whole world. A ring that would hold a pole (a coarse, IP-based
+ * fix can be thousands of km) is null: no ring, as the flat map can't draw it.
  */
 export function accuracyRing(lat: number, lon: number, meters: number) {
   const phi1 = lat * RAD;
   const delta = meters / EARTH_RADIUS_M;
+  if (delta >= (90 - Math.abs(lat)) * RAD) return null;
   const ring: [number, number][] = [];
   for (let i = 0; i < RING_POINTS; i++) {
     const theta = (i / RING_POINTS) * 2 * Math.PI;
@@ -188,7 +204,7 @@ export const RING_MIN_PX = 8;
  * Whether the accuracy ring is big enough on screen to draw (DD17, D28, E4).
  * The adapter asks when the location arrives, on a projection switch and
  * after each camera move (moveend), with the metres one CSS pixel spans at the
- * listener (metersPerPixelAt on the flat map, or its own measure on the globe).
+ * listener (metersPerPixelAt, in either projection).
  */
 export function ringShown(meters: number, metersPerPixel: number): boolean {
   return metersPerPixel > 0 && meters / metersPerPixel >= RING_MIN_PX;

@@ -6,6 +6,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -33,7 +34,7 @@ import {
   type StationSite,
 } from "@/lib/station-map-model";
 import { khzText } from "@/lib/station-pages";
-import type { LocationState } from "@/lib/use-listener-location";
+import { loadLocationPref, type LocationState } from "@/lib/use-listener-location";
 import type { SolarClock } from "@/lib/use-solar-clock";
 import type { useWorldMapLayers } from "@/lib/use-world-map-layers";
 import { MapStationRows } from "./MapStationRows";
@@ -200,18 +201,21 @@ export function MapPanel({
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const gate = useRef<{ wait: Promise<void>; open: () => void } | null>(null);
+  // After every commit, not only when busy changes: a busy render React threw away can still
+  // have built a gate, and nothing else would open it.
   useEffect(() => {
-    if (busy) return;
-    gate.current?.open();
+    if (busy || !gate.current) return;
+    gate.current.open();
     gate.current = null;
-  }, [busy]);
+  });
   // A new lazy component per attempt: React.lazy keeps a failed import's
   // error, so Retry must ask for the code again.
   const ReceiverMap = useMemo(
     () =>
       lazy(async () => {
         const code = await withTimeout(import("./ReceiverMap"), CODE_TIMEOUT_MS);
-        if (busyRef.current) {
+        // Checked again each time the gate opens: a tune that starts as it opens holds it again.
+        while (busyRef.current) {
           if (!gate.current) {
             let open!: () => void;
             const wait = new Promise<void>((resolve) => (open = resolve));
@@ -240,6 +244,11 @@ export function MapPanel({
   const location = world.location;
   const [locatePressed, setLocatePressed] = useState(false);
   const [locateRequest, setLocateRequest] = useState(0);
+  const [locateHandled, setLocateHandled] = useState(0);
+  // A location remembered from an earlier visit may come back on its own (D18): keep its note's line from
+  // the first paint. Read after the server's render, as the page's folds are, so hydration matches.
+  const [locateRemembered, setLocateRemembered] = useState(false);
+  useLayoutEffect(() => setLocateRemembered(loadLocationPref()), []);
   const note = locationNote(location.state);
 
   // Caption (DD4, DD8): names pan the map; "+N more" opens the list. Held while focus is on one of its buttons (D40).
@@ -248,7 +257,6 @@ export function MapPanel({
   const parts = useMemo(() => captionParts(world.dial, heardVia), [world.dial, heardVia]);
   const captionRef = useRef<HTMLParagraphElement>(null);
   const [heldParts, setHeldParts] = useState<CaptionPart[] | null>(null);
-  const captionHasFocus = () => !!captionRef.current?.contains(document.activeElement);
   const shownParts = heldParts ?? parts;
   const holdCaption = () => {
     if (!heldParts) setHeldParts(parts);
@@ -294,6 +302,17 @@ export function MapPanel({
       onTune(row, site);
     },
     [onTune],
+  );
+
+  // Kept across the page's S-meter renders: an open list of a few hundred sites
+  // rebuilds only when its sites, the dial or Tune change.
+  const listRows = useMemo(
+    () =>
+      listOpen &&
+      listSites.map((s) => (
+        <MapStationRows key={s.key} site={s} rows={s.rows} khz={freqKhz} onTune={(row) => tune(row, s)} />
+      )),
+    [listOpen, listSites, freqKhz, tune],
   );
 
   const dial = world.dial;
@@ -352,7 +371,7 @@ export function MapPanel({
         </div>
       </div>
 
-      {locatePressed && (
+      {(locatePressed || locateRemembered || location.state.status === "shown") && (
         <p className="map-location-note" role="status">
           {note}
         </p>
@@ -378,7 +397,7 @@ export function MapPanel({
       <div className="map-frame" ref={frameRef} tabIndex={-1} data-map-region>
         {admitted && !failure ? (
           <MapBoundary key={attempt} onError={onBoundaryError}>
-            <Suspense fallback={<p className="map-shell">Loading the map…</p>}>
+            <Suspense fallback={<p className="map-shell">{busy ? waitingLine : "Loading the map…"}</p>}>
               <ReceiverMap
                 receivers={receivers ?? NO_RECEIVERS}
                 freqKhz={freqKhz}
@@ -399,6 +418,8 @@ export function MapPanel({
                 you={world.you}
                 projection={world.projection}
                 locateRequest={locateRequest}
+                locateHandled={locateHandled}
+                onLocateHandled={setLocateHandled}
                 panRequest={panRequest}
                 onTune={tune}
               />
@@ -597,10 +618,7 @@ export function MapPanel({
           <summary>
             {`Scheduled now, by transmitter site (${!dial.loaded ? "loading" : `${siteCount} ${siteCount === 1 ? "site" : "sites"}`})`}
           </summary>
-          {listOpen &&
-            listSites.map((s) => (
-              <MapStationRows key={s.key} site={s} rows={s.rows} khz={freqKhz} onTune={(row) => tune(row, s)} />
-            ))}
+          {listRows}
         </details>
         <button type="button" className="link-button inline map-browse" onClick={onBrowse}>
           Browse receivers

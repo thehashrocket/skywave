@@ -2348,7 +2348,7 @@ html:has(.tuning-bar:not([hidden])) {
   color: var(--text-strong);
   background: transparent;
   border: 1px solid var(--rule);
-  border-radius: 999px;
+  border-radius: var(--radius-knob);
   cursor: pointer;
 }
 

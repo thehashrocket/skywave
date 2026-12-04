@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Receiver } from "@/lib/kiwi-list";
 import { stationFeatures, type StationRow, type StationSite } from "@/lib/station-map-model";
-import ReceiverMap, { type ReceiverMapProps } from "./ReceiverMap";
+import ReceiverMap, { globeFillZoom, type ReceiverMapProps } from "./ReceiverMap";
 
 const fake = vi.hoisted(() => {
   type Handler = (e: Record<string, unknown>) => void;
@@ -65,6 +65,9 @@ const fake = vi.hoisted(() => {
       return { x: lon, y: lat };
     }
     canvas = {
+      // The same 200 × 200 view as getBounds.
+      clientWidth: 200,
+      clientHeight: 200,
       style: {} as Record<string, string>,
       tabIndex: 0,
       attrs: {} as Record<string, string>,
@@ -768,6 +771,33 @@ describe("ReceiverMap world map layers", () => {
     expect(screen.getByRole("dialog").textContent).toContain("6,000 kHz · German · Ended");
   });
 
+  // Value: protects=DD23 the first globe view turns to the receiver playing at a zoom where the sphere fills the frame, a later switch keeps the centre; D5 the night shading reaches the poles on the globe and stops at Web Mercator's edge on the flat map; fails_when=the globe opens on the wrong place or as a speck, every switch recentres, or the polar night stops at ±85° on the sphere; why_new=/review (globe switch untested); seam=mocked map (jsdom height 0, so the 300 px fallback); no_claim=how MapLibre renders the globe
+  it("turns the first globe view to the receiver playing, and shades to the poles there", () => {
+    // June solstice: the south pole is in night all day.
+    const { rerender } = setup({
+      playing: { host: "a.example", port: 8073, phase: "listening" },
+      sun: { declination: 23.44, subsolarLon: 0 },
+    });
+    load();
+    map().getZoom = () => 0;
+    const night = () => map().sources.get("night")!.setData.mock.lastCall![0].geometry.coordinates as number[][][][];
+    const maxLat = () =>
+      Math.max(
+        ...night()
+          .flat(2)
+          .map(([, lat]) => Math.abs(lat!)),
+      );
+    expect(maxLat()).toBeLessThan(85.06);
+
+    rerender({ projection: "globe" });
+    expect(map().jumpTo).toHaveBeenLastCalledWith({ center: [100, 100], zoom: globeFillZoom(300) });
+    expect(maxLat()).toBe(90);
+
+    rerender({ projection: "flat" });
+    rerender({ projection: "globe" });
+    expect(map().jumpTo).toHaveBeenLastCalledWith({ zoom: globeFillZoom(300) });
+  });
+
   // Value: protects=DD26/E5/X1 the Stations box hides ordinary stations (layout visibility) and they can't be clicked, while a site on the dial stays clickable; on the globe, marks behind the horizon can't be hit; fails_when=hidden stations still open cards, a lit site becomes unreachable, or a click hits the far side of the globe; why_new=DD25, DD26, E5, X1; seam=mocked map; no_claim=MapLibre's own occlusion
   it("keeps hidden stations and far-side marks out of clicks", () => {
     const { rerender } = setup({ stationLayer: LAYER, stationSites: SITES_NOW, stationsShown: false });
@@ -787,7 +817,7 @@ describe("ReceiverMap world map layers", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  // Value: protects=D9/D14 the first fix after Show my location brings an out-of-view point into view by panning, never zooming in past 4, and counts as the listener's move; a later fix or an in-view one doesn't move the camera; DD17/D28 the point and ring are drawn, the ring only at 8px or more; fails_when=every fix recentres the map, the move zooms in to street level, or a tiny ring is drawn; why_new=D9, D14, D28, E4; seam=mocked map; no_claim=geolocation (use-listener-location tests)
+  // Value: protects=D9/D14 the first fix after Show my location brings an out-of-view point into view by panning, never zooming in past 4, and counts as the listener's move; a later fix or an in-view one doesn't move the camera; DD17/D28 the point and ring are drawn, the ring only at 8px or more, and none at all for a fix with no ring (one that would hold a pole); fails_when=every fix recentres the map, the move zooms in to street level, a tiny ring is drawn, or a null ring reaches setData or shows the layer; why_new=D9, D14, D28, E4; seam=mocked map; no_claim=geolocation (use-listener-location tests)
   it("draws the listener and brings the first fix into view without zooming in", () => {
     const fix = { lat: 300, lon: 300, accuracy: 20 };
     const you = (f: typeof fix) => ({
@@ -809,6 +839,71 @@ describe("ReceiverMap world map layers", () => {
     expect(map().easeTo).not.toHaveBeenCalled();
     rerender({ you: you({ lat: 300, lon: 300, accuracy: 2_000_000 }) });
     expect(map().layout.get("you-ring.visibility")).toBe("visible");
+
+    // A coarse fix whose ring would hold a pole has none: nothing drawn, the layer hidden.
+    rerender({ you: { ...you({ lat: 75, lon: 0, accuracy: 3_000_000 }), ring: null } });
+    expect(map().getSource("you-ring")!.setData).toHaveBeenLastCalledWith({
+      type: "FeatureCollection",
+      features: [],
+    });
+    expect(map().layout.get("you-ring.visibility")).toBe("none");
+  });
+
+  // Value: protects=D9 on the globe, Show my location brings a fix on the far side into view (the globe's horizon, since its bounds span every longitude once a pole shows); and a press made before the map loaded still arms the first fix's move; fails_when=the globe uses getBounds and a far-side fix counts as in view, or a press before mount is treated as already handled; why_new=/review cycle 2 (red team: globe far side; adversarial: press before load); seam=mocked map; no_claim=MapLibre's real globe bounds
+  it("brings a far-side fix into view on the globe, after a press made before the map loaded", () => {
+    const you = (lat: number, lon: number) => ({
+      point: { type: "FeatureCollection" as const, features: [] },
+      ring: null,
+      fix: { lat, lon, accuracy: 20 },
+    });
+    const { rerender } = setup({ projection: "globe", locateRequest: 1 });
+    load();
+    map().easeTo.mockClear();
+    map().jumpTo.mockClear();
+    // Inside the fake map's bounds, but more than 90° of arc from the globe's centre.
+    map().center = { lng: 0, lat: 0 };
+    rerender({ you: you(10, 150) });
+    const moved = [...map().easeTo.mock.calls, ...map().jumpTo.mock.calls];
+    expect(moved).toContainEqual([expect.objectContaining({ center: [150, 10] })]);
+  });
+
+  // Value: protects=D9 on a zoomed globe, a fix on the near side but off the canvas still counts as out of view, so Show my location brings it in; fails_when=the globe's in-view test is the horizon alone and the camera never moves; why_new=/review cycle 3 (red team, adversarial, Codex: zoomed globe); seam=mocked map (screen pixels are lon/lat); no_claim=MapLibre's real projection
+  it("brings a near-side fix that's off the canvas into view on the globe", () => {
+    const { rerender } = setup({ projection: "globe", locateRequest: 1 });
+    load();
+    map().easeTo.mockClear();
+    map().jumpTo.mockClear();
+    map().center = { lng: 0, lat: 0 };
+    rerender({
+      you: { point: { type: "FeatureCollection", features: [] }, ring: null, fix: { lat: 10, lon: -30, accuracy: 20 } },
+    });
+    const moved = [...map().easeTo.mock.calls, ...map().jumpTo.mock.calls];
+    expect(moved).toContainEqual([expect.objectContaining({ center: [-30, 10] })]);
+  });
+
+  // Value: protects=D9 a Retry's new map doesn't move the camera again for a press an earlier map already handled, while that earlier handling is reported up; fails_when=every mount re-arms from 0 and a Retry pans to the listener unasked; why_new=/review cycle 3 (adversarial: Retry re-pans); seam=mocked map; no_claim=MapPanel's own state (MapPanel tests)
+  it("moves only once per press, across a Retry", () => {
+    const onLocateHandled = vi.fn();
+    const fix = {
+      point: { type: "FeatureCollection" as const, features: [] },
+      ring: null,
+      fix: { lat: 300, lon: 300, accuracy: 20 },
+    };
+    const first = setup({ locateRequest: 1, onLocateHandled });
+    load();
+    first.rerender({ you: fix });
+    expect(onLocateHandled).toHaveBeenLastCalledWith(1);
+    first.view.unmount();
+
+    const again = setup({ locateRequest: 1, locateHandled: 1, you: fix });
+    load();
+    again.rerender({ you: { ...fix, fix: { ...fix.fix, lat: 301 } } });
+    // No camera call ever heads for the listener (the initial view may move the camera elsewhere).
+    const moves = [...map().easeTo.mock.calls, ...map().jumpTo.mock.calls].map(
+      ([o]) => (o as { center?: unknown }).center,
+    );
+    expect(moves).not.toContainEqual([300, 300]);
+    expect(moves).not.toContainEqual([300, 301]);
   });
 
   // Value: protects=DD4/D14 a caption name pans to its mark without zooming and stops following; fails_when=the pan zooms in or the camera snaps back to the playing receiver; why_new=DD4, D14; seam=mocked map; no_claim=none

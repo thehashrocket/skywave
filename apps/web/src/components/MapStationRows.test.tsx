@@ -39,6 +39,23 @@ describe("MapStationRows", () => {
     expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 
+  // Value: protects=a double-click on Tune starts one run, not two (a second run would report the first as left in #61); fails_when=every click of a double-click calls onTune; why_new=/review cycle 2 (adversarial: no double-click guard); seam=none; no_claim=the run itself (page tests)
+  it("tunes once on a double-click", () => {
+    const onTune = vi.fn();
+    render(
+      <MapStationRows
+        site={{ key: "eibi:x", label: "Nauen, Germany", confidence: "known" }}
+        rows={[row(1)]}
+        khz={6_000}
+        onTune={onTune}
+      />,
+    );
+    const tune = screen.getByRole("button", { name: /^Tune to Station 1/ });
+    fireEvent.click(tune, { detail: 1 });
+    fireEvent.click(tune, { detail: 2 });
+    expect(onTune).toHaveBeenCalledTimes(1);
+  });
+
   // Value: protects=a keyboard user who presses Show all lands on the first row it revealed, not the page top (the button goes away); fails_when=focus is left on the removed button and falls to body; why_new=feature-dev review (focus lost on Show all); seam=none; no_claim=screen reader announcement of the new rows
   it("moves focus to the first revealed row on Show all", () => {
     const rows = Array.from({ length: 11 }, (_, i) => row(i));

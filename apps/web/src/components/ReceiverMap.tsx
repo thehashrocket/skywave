@@ -94,6 +94,10 @@ export type ReceiverMapProps = {
   projection?: Projection;
   /** Changes each time Show my location is pressed: the first fix after it may move the camera (D9, D14). */
   locateRequest?: number;
+  /** The last press a map already moved for, so a Retry's new map doesn't move again for it. */
+  locateHandled?: number;
+  /** The first fix after a press was handled (moved for, or already in view). */
+  onLocateHandled?: (request: number) => void;
   /** A caption name pressed: pan there, never zoom (DD4, D14). */
   panRequest?: { lon: number; lat: number; n: number } | null;
   /** Tune on a station row (D8). */
@@ -153,6 +157,8 @@ export default memo(function ReceiverMap({
   you = null,
   projection = "flat",
   locateRequest = 0,
+  locateHandled = 0,
+  onLocateHandled,
   panRequest = null,
   onTune,
 }: ReceiverMapProps) {
@@ -164,8 +170,8 @@ export default memo(function ReceiverMap({
   // Bumped on camera moves while a card is open, so the card follows its dot.
   const [, setMoved] = useState(0);
   const applied = useRef<Map<string, DotState> | null>(null);
-  const callbacks = useRef({ onUserMove, onFail });
-  callbacks.current = { onUserMove, onFail };
+  const callbacks = useRef({ onUserMove, onFail, onLocateHandled });
+  callbacks.current = { onUserMove, onFail, onLocateHandled };
   const siteByKey = useMemo(() => new Map(stationSites.map((s) => [s.key, s])), [stationSites]);
   // What the click and hover handlers (set up once) read.
   const marksRef = useRef({ sites: stationSites, siteByKey, dialKeys, stationsShown, projection });
@@ -425,13 +431,13 @@ export default memo(function ReceiverMap({
   useEffect(() => {
     if (!map) return;
     ringCheck.current = () => {
-      const fix = youRef.current?.fix;
+      const fix = youRef.current?.ring && youRef.current.fix;
       const shown = !!fix && ringShown(fix.accuracy, metersPerPixelAt(fix.lat, map.getZoom()));
       map.setLayoutProperty(LAYERS.youRing, "visibility", shown ? "visible" : "none");
     };
     (map.getSource(SOURCES.you) as GeoJSONSource).setData(you?.point ?? NO_FEATURES);
     (map.getSource(SOURCES.youRing) as GeoJSONSource).setData(
-      you ? { type: "FeatureCollection", features: [you.ring] } : NO_FEATURES,
+      you?.ring ? { type: "FeatureCollection", features: [you.ring] } : NO_FEATURES,
     );
     ringCheck.current();
   }, [map, you]);
@@ -439,7 +445,9 @@ export default memo(function ReceiverMap({
   // The first fix after Show my location: if the point is out of view, bring it in,
   // panning without zooming in (D9, D14); that's the listener's move, so following stops.
   const locateArmed = useRef(false);
-  const lastLocate = useRef(locateRequest);
+  // From the last press handled, so a press made before the map loaded still arms the first fix
+  // but a Retry's new map doesn't move again for one already handled.
+  const lastLocate = useRef(locateHandled);
   if (locateRequest !== lastLocate.current) {
     lastLocate.current = locateRequest;
     locateArmed.current = true;
@@ -448,9 +456,19 @@ export default memo(function ReceiverMap({
   useEffect(() => {
     if (!map || !fix || !locateArmed.current) return;
     locateArmed.current = false;
-    const move = locationCamera(true, fix, {
+    callbacks.current.onLocateHandled?.(lastLocate.current);
+    const move = locationCamera(fix, {
       zoom: map.getZoom(),
-      inView: (p) => map.getBounds().contains([p.lon, p.lat]),
+      // The globe's bounds span every longitude once a pole shows, so there a point is in view
+      // when it's on the near side (X1) and lands on the canvas.
+      inView: (p) => {
+        if (marksRef.current.projection !== "globe") return map.getBounds().contains([p.lon, p.lat]);
+        const c = map.getCenter();
+        if (distanceKm({ lat: c.lat, lon: c.lng }, p) > HORIZON_KM) return false;
+        const { x, y } = map.project([p.lon, p.lat]);
+        const canvas = map.getCanvas();
+        return x >= 0 && y >= 0 && x <= canvas.clientWidth && y <= canvas.clientHeight;
+      },
     });
     if (!move) return;
     callbacks.current.onUserMove();
