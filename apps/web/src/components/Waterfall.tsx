@@ -229,7 +229,7 @@ export function Waterfall({ mode, sampleRate, active, expanded, connecting, subs
               <span>{connecting ? "Tuning in…" : "Nothing is playing. Press Listen to resume."}</span>
             ) : connecting || active
                 ? "Tuning in…"
-                : "A blank receiver picks the best one."}
+                : "Signals show up here as they're heard, often with station names on them."}
           </p>
         )}
       </div>

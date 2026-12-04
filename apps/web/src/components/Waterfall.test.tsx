@@ -59,11 +59,13 @@ describe("Waterfall", () => {
     }
   });
 
-  // Value: protects=before the visit's first audio the waterfall is a short strip saying a blank receiver picks the best one (the intro above the dial says "Press Listen", #177), and opens on the flag (its open text is the next test, #178); fails_when=the strip text or the open flag is dropped, or the strip goes back to repeating "Press Listen"; why_new=Waterfall had no test; seam=none; no_claim=the strip's height (CSS, browser check)
+  // Value: protects=before the visit's first audio the waterfall strip says what will appear there and doesn't repeat "Press Listen" (#177), and opens on the flag (its open text is the next test, #178); fails_when=the strip refers to controls that are hidden, or repeats the intro; why_new=the old text pointed into the closed drawer (#238); seam=none; no_claim=the strip's height (CSS, browser check)
   it("is a short strip until it has opened", () => {
     const view = show();
     expect(view.container.querySelector(".waterfall")!.hasAttribute("data-open")).toBe(false);
-    expect(view.container.querySelector(".waterfall-empty")!.textContent).toBe("A blank receiver picks the best one.");
+    expect(view.container.querySelector(".waterfall-empty")!.textContent).toBe(
+      "Signals show up here as they're heard, often with station names on them.",
+    );
     cleanup();
     // A tune under way says so instead of asking for Listen (review finding).
     show({ connecting: true });
