@@ -2496,8 +2496,23 @@ export default function ListenPage() {
         />
       )}
 
-      {/* Above Find a station and Strong signals now (#89): a listener working from saved
-          frequencies reaches them without scrolling past both. */}
+      {/* Right under the waterfall and any decoded text (#237): the scan of the receiver playing now
+          pairs with the waterfall, so it comes before the sections the listener browses. */}
+      <SignalList
+        fold={foldOf("signals")}
+        scan={scan}
+        canScan={canScan}
+        listening={status.state === "listening"}
+        freqKhz={freqKhz}
+        scanDelayMs={pickBest.settled ? AUTO_SCAN_MS : WATCH_MS + AUTO_SCAN_MS}
+        checking={!pickBest.settled}
+        onTune={(khz) => changeFreq(khz, modeAt(khz) ?? "am")}
+        onScanAgain={() => startScan(true)}
+        stationAt={stationAt}
+      />
+
+      {/* Above Find a station (#89): a listener working from saved frequencies reaches them
+          without scrolling past it. */}
       <Presets
         fold={foldOf("presets")}
         freqKhz={freqKhz}
@@ -2566,19 +2581,6 @@ export default function ListenPage() {
         connecting={busy && !playingAudio}
         playing={playingAudio}
         onListen={listenToSignal}
-      />
-
-      <SignalList
-        fold={foldOf("signals")}
-        scan={scan}
-        canScan={canScan}
-        listening={status.state === "listening"}
-        freqKhz={freqKhz}
-        scanDelayMs={pickBest.settled ? AUTO_SCAN_MS : WATCH_MS + AUTO_SCAN_MS}
-        checking={!pickBest.settled}
-        onTune={(khz) => changeFreq(khz, modeAt(khz) ?? "am")}
-        onScanAgain={() => startScan(true)}
-        stationAt={stationAt}
       />
 
       <SiteFooter onPlayer />

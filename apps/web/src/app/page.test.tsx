@@ -1948,17 +1948,33 @@ describe("ListenPage", () => {
     }
   });
 
-  // Value: protects=Saved frequencies comes before Find a station and Strong signals now, so a listener working from saved stations reaches them without scrolling past both (#89); fails_when=<Presets> moves back below StationSearch or SignalList; why_new=the order changed; seam=presets mocked; no_claim=visual spacing
-  it("puts Saved frequencies above Find a station and Strong signals now", () => {
-    radio.canScan = true;
-    radio.status = { state: "listening", host: listed.host, port: listed.port };
+  // Value: protects=Saved frequencies comes before Find a station, so a listener working from saved stations reaches them without scrolling past it (#89); fails_when=<Presets> moves back below StationSearch; why_new=the order changed; seam=presets mocked; no_claim=visual spacing
+  it("puts Saved frequencies above Find a station", () => {
     render(<ListenPage />);
     const presets = screen.getByLabelText("presets");
-    for (const later of [
-      screen.getByLabelText("Station name"),
+    expect(presets.compareDocumentPosition(screen.getByLabelText("Station name")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  // Value: protects=Strong signals now follows the waterfall in the DOM, under the decode panel while a decoder is on and above Saved frequencies and the World map (#237); fails_when=the section moves back to the end, or between the waterfall and the decoded text; why_new=page order wasn't checked; seam=page render, waterfall and presets mocked; no_claim=scan behavior
+  it("puts Strong signals now under the waterfall and decoded text, above Saved frequencies", () => {
+    radio.canScan = true;
+    radio.decodeModes = ["rtty", "navtex"];
+    radio.decodeState = { mode: "navtex", state: "searching", reverse: false };
+    radio.status = { state: "listening", host: listed.host, port: listed.port };
+    render(<ListenPage />);
+    const order = [
+      screen.getByLabelText("waterfall"),
+      document.querySelector(".decode-panel")!,
       screen.getByRole("heading", { name: "Strong signals now" }),
-    ])
-      expect(presets.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      screen.getByLabelText("presets"),
+      screen.getByRole("region", { name: "World map" }),
+      screen.getByLabelText("Station name"),
+    ];
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    // Before the first scan the section still says when it will run.
+    expect(screen.getByText(/about 10 seconds after a receiver starts playing/)).toBeTruthy();
   });
 
   describe("page-wide keys (#89)", () => {
@@ -4717,8 +4733,8 @@ describe("ListenPage", () => {
       }
     });
 
-    // Value: protects=Find a station sits above Strong signals, searches the page's schedule with its target names, marks "Strong here" from the playing receiver's finished scan, tunes a row in its own mode, and its Pick best button starts a run with source "search" (with no receiver list it says to press that button again); fails_when=the section is mounted elsewhere or unwired, another receiver's scan marks rows, every row tunes AM, or the no-list message tells a search user to press Listen; why_new=station search D2, D3, D11, design 6B/6bA, eng re-check C5; seam=useRadio, useSchedule and both waterfalls mocked; no_claim=the search rules (station-search tests)
-    it("wires Find a station above Strong signals", () => {
+    // Value: protects=Find a station searches the page's schedule with its target names, marks "Strong here" from the playing receiver's finished scan, tunes a row in its own mode, and its Pick best button starts a run with source "search" (with no receiver list it says to press that button again); fails_when=the section is unwired, another receiver's scan marks rows, every row tunes AM, or the no-list message tells a search user to press Listen; why_new=station search D2, D3, D11, design 6B/6bA, eng re-check C5; seam=useRadio, useSchedule and both waterfalls mocked; no_claim=the search rules (station-search tests)
+    it("wires Find a station", () => {
       localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 9_650, mode: "am" }));
       const daily = (khz: number, station: string, target = "Eu") => ({
         khz,
@@ -4748,9 +4764,6 @@ describe("ListenPage", () => {
       };
       const view = render(<ListenPage />);
       playing(view);
-      const search = screen.getByRole("heading", { name: "Find a station" });
-      const signals = screen.getByRole("heading", { name: "Strong signals now" });
-      expect(search.compareDocumentPosition(signals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "bbc" } });
       expect(screen.getByRole("button", { name: /^12,095 kHz/ }).getAttribute("aria-label")).toBe(
         "12,095 kHz, BBC, English, on now, to South Asia, strong here",
