@@ -28,6 +28,13 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     body: "Beacons and nets, after the World map, holds the IBP beacon and GhostNet schedules, so you no longer open the receiver drawer to reach them. It folds like the other sections. A beacon question shows under the beacon’s row, and the page brings it into view when you’re not busy.",
   },
   {
+    version: "0.74.0.0",
+    date: "2026-12-03",
+    issue: 241,
+    title: "Small text is easier to read",
+    body: "Hints, labels and notes are a little larger, and text across skywave now comes in a few fixed sizes, so the same kind of text looks the same everywhere.",
+  },
+  {
     version: "0.73.1.0",
     date: "2026-12-03",
     title: "Get the World map back after an update",
