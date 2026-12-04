@@ -30,6 +30,11 @@ const khz = (f: number) => f.toLocaleString("en-US", { maximumFractionDigits: 2 
 /** Rows a phone shows before "Show all"; wider screens show every row (CSS). */
 export const PHONE_ROWS = 8;
 
+/** The most a scan lists: MAX_SIGNALS in apps/radio/skywave_radio/scan.py. */
+export const MAX_ROWS = 20;
+
+type DoneScan = Extract<ScanState, { state: "done" }>;
+
 /**
  * Strong broadcast signals on the receiver being listened to, from the radio
  * service's band scan. Ranked by how far each stands above the noise, which
@@ -49,6 +54,9 @@ export function SignalList({
 }: Props) {
   // The scan whose whole list a phone asked for; a new scan starts short again.
   const [allFor, setAllFor] = useState<ScanState | null>(null);
+  // The last finished scan shown, whichever receiver it was on: its list keeps its room (#237).
+  const [lastDone, setLastDone] = useState<DoneScan | null>(null);
+  if (scan?.state === "done" && scan !== lastDone) setLastDone(scan);
   // "Show all" goes away when pressed; focus moves to the first row it revealed.
   const listRef = useRef<HTMLUListElement>(null);
   const revealing = useRef(false);
@@ -61,6 +69,14 @@ export function SignalList({
   // aria-disabled, not disabled: a disabled button drops keyboard focus, and
   // this one is pressed, then waits while its own scan runs.
   const busy = scan?.state === "scanning" || !listening;
+  // Rows arriving above the page's other sections would move a Listen under a finger (#237), so
+  // until a scan has results the list keeps the room of the last one shown (a full scan's at
+  // first); Scan again keeps that receiver's old rows up meanwhile. A finished list takes its own size.
+  const sameReceiver = lastDone !== null && scan !== null && scan.host === lastDone.host && scan.port === lastDone.port;
+  const signals =
+    scan?.state === "done" ? scan.signals : scan?.state === "scanning" && sameReceiver ? lastDone.signals : [];
+  const held = scan?.state === "done" || signals.length > 0 ? 0 : (lastDone?.signals.length ?? MAX_ROWS);
+  const showAll = allFor !== null && allFor === scan;
 
   // While folded: where the scan stands (collapsible sections).
   let foldTail: string | null = null;
@@ -76,7 +92,7 @@ export function SignalList({
       </SectionHeading>
       <SectionBody section="signals" fold={fold}>
         {/* Only the text is announced; the button sits outside the live region. */}
-        <div role="status">
+        <div role="status" className="signals-status" data-waiting={scan?.state !== "done" || undefined}>
           {!scan && (
             <p className="presets-note">
               {checking
@@ -101,7 +117,8 @@ export function SignalList({
             </p>
           )}
         </div>
-        {scan && (
+        {/* Held before the first scan too, so the button arriving doesn't move the rows (#237). */}
+        {scan ? (
           <button
             type="button"
             className="link-button signals-again"
@@ -112,14 +129,19 @@ export function SignalList({
           >
             Scan again
           </button>
+        ) : (
+          <span className="link-button signals-again" data-held aria-hidden="true">
+            Scan again
+          </span>
         )}
 
-        {scan?.state === "done" && scan.signals.length > 0 && (
+        {(signals.length > 0 || held > 0) && (
           <ul
             ref={listRef}
-            className={allFor === scan ? "presets-list signals-list signals-list-all" : "presets-list signals-list"}
+            className={showAll ? "presets-list signals-list signals-list-all" : "presets-list signals-list"}
+            aria-hidden={signals.length === 0 || undefined}
           >
-            {scan.signals.map((s, i) => {
+            {signals.map((s, i) => {
               const station = stationAt?.(s.freqKhz);
               const others = station?.all.split("\n");
               const current = Math.abs(s.freqKhz - freqKhz) < 0.005;
@@ -147,9 +169,15 @@ export function SignalList({
                 </li>
               );
             })}
+            {/* Empty rows a row tall (CSS), hidden past PHONE_ROWS on a phone like real ones. */}
+            {Array.from({ length: held }, (_, i) => (
+              <li key={`held-${i}`} className="signal-held" aria-hidden="true" data-beyond={i >= PHONE_ROWS || undefined}>
+                <span className="preset-tune" />
+              </li>
+            ))}
           </ul>
         )}
-        {scan?.state === "done" && scan.signals.length > PHONE_ROWS && allFor !== scan && (
+        {scan?.state === "done" && signals.length > PHONE_ROWS && !showAll && (
           // Shown on phones only, where the list is one long column.
           <button
             type="button"
@@ -159,8 +187,14 @@ export function SignalList({
               setAllFor(scan);
             }}
           >
-            Show all {scan.signals.length}
+            Show all {signals.length}
           </button>
+        )}
+        {/* A rescan keeps the old rows, so it keeps their button's room too. */}
+        {scan?.state !== "done" && signals.length > PHONE_ROWS && (
+          <span className="link-button signals-more" data-held aria-hidden="true">
+            Show all
+          </span>
         )}
       </SectionBody>
     </section>

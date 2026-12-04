@@ -257,6 +257,16 @@ describe("globals.css", () => {
     expect(ruleBody(".signals-list li")).toMatch(/break-inside:\s*avoid/);
   });
 
+  // Value: protects=Strong signals now's held room is invisible but takes space: held rows a two-line row tall, the held buttons hidden, and the waiting note's height held only on narrow screens while waiting (#237); fails_when=held rows lose their height or show their rule lines, the held room uses display:none, or the note's hold applies after results; why_new=#237 held the room; seam=none; no_claim=real browser heights (source text only)
+  it("holds Strong signals now's room with invisible rows of a row's height", () => {
+    expect(ruleBody(".signal-held")).toMatch(/visibility:\s*hidden/);
+    expect(ruleBody(".signal-held")).not.toMatch(/display:\s*none/);
+    expect(ruleBody(".signal-held .preset-tune")).toMatch(/min-height:\s*calc\(1\.85lh \+ 18px\)/);
+    expect(mediaBlock("(max-width: 860px)")).toMatch(/\.signals-status\[data-waiting\]\s*\{\s*min-height:\s*calc\(2lh \+ 12px\)/);
+    expect(mediaBlock("(max-width: 520px)")).toMatch(/\.signals-status\[data-waiting\]\s*\{\s*min-height:\s*calc\(3lh \+ 12px\)/);
+    expect(css).not.toMatch(/(^|\})\s*\.signals-status\s*\{[^}]*min-height/);
+  });
+
   // Value: protects=on phones a browser without field-sizing keeps the readout's 9.4ch box instead of the input's default width (wider than the screen); fails_when=width:auto on .readout-input moves outside @supports (field-sizing: content); why_new=review found this exact bug; seam=none; no_claim=how any browser renders it (source text only)
   it("only lets the readout shrink to its digits where field-sizing is supported", () => {
     const text = css.replace(/\/\*[\s\S]*?\*\//g, "");

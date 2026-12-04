@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ScanState } from "@/lib/use-radio";
-import { PHONE_ROWS, SignalList } from "./SignalList";
+import { MAX_ROWS, PHONE_ROWS, SignalList } from "./SignalList";
 
 afterEach(cleanup);
 
@@ -217,6 +217,54 @@ describe("SignalList", () => {
     expect(shared!.querySelector(".signal-station-name")!.textContent).toBe("CFRX · English");
     expect(shared!.querySelector(".signal-station-more")!.textContent).toBe(" +2 more");
     expect(shared!.querySelector<HTMLElement>(".signal-station")!.title).toContain("Channel 292 · German");
+  });
+
+  // Value: protects=until a scan has results the list keeps its room (a full scan's first, then the last list's), Scan again keeps that receiver's rows up, and a finished list takes its own size (#237); fails_when=held rows go, are announced, outlive results, or a rescan clears the rows; why_new=#237 put the section above the page's Listens; seam=none; no_claim=real browser heights (globals.test)
+  it("holds the list's room until a scan has results", () => {
+    const signals = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ freqKhz: 5_900 + i * 5, snrDb: 40 - i, band: "49m" }));
+    const done = (n: number, where = at): ScanState => ({
+      state: "done",
+      ...where,
+      signals: signals(n),
+      hidden: 0,
+      bandsDone: 15,
+      bandsTotal: 15,
+      partial: false,
+    });
+    const props = { canScan: true, listening: true, freqKhz: 9_420, scanDelayMs: 10_000, checking: false };
+    const view = render(<SignalList scan={null} {...props} onTune={() => {}} onScanAgain={() => {}} />);
+    const held = () => view.container.querySelectorAll(".signal-held").length;
+    const status = () => screen.getByRole("status");
+    // Waiting: a full scan's room, out of the accessibility tree, the button's slot held too.
+    expect(held()).toBe(MAX_ROWS);
+    expect(view.container.querySelector(".signals-list")!.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+    expect(view.container.querySelector(".signals-again[data-held]")).not.toBeNull();
+    expect(status().hasAttribute("data-waiting")).toBe(true);
+    // Scanning: still held.
+    view.rerender(<SignalList scan={{ state: "scanning", ...at }} {...props} onTune={() => {}} onScanAgain={() => {}} />);
+    expect(held()).toBe(MAX_ROWS);
+    // Results: the list's own size, nothing held.
+    view.rerender(<SignalList scan={done(3)} {...props} onTune={() => {}} onScanAgain={() => {}} />);
+    expect(held()).toBe(0);
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(status().hasAttribute("data-waiting")).toBe(false);
+    // Scan again on the same receiver: the old rows stay up while it runs.
+    view.rerender(<SignalList scan={{ state: "scanning", ...at }} {...props} onTune={() => {}} onScanAgain={() => {}} />);
+    expect(screen.getAllByRole("button", { name: /dB above noise/ })).toHaveLength(3);
+    expect(held()).toBe(0);
+    // Another receiver: its rows aren't this one's, but their room is kept until results.
+    view.rerender(<SignalList scan={null} {...props} onTune={() => {}} onScanAgain={() => {}} />);
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+    expect(held()).toBe(3);
+    view.rerender(
+      <SignalList scan={{ state: "scanning", host: "other.example", port: 8073 }} {...props} onTune={() => {}} onScanAgain={() => {}} />,
+    );
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+    expect(held()).toBe(3);
+    view.rerender(<SignalList scan={done(0, { host: "other.example", port: 8073 })} {...props} onTune={() => {}} onScanAgain={() => {}} />);
+    expect(view.container.querySelector(".signals-list")).toBeNull();
   });
 
   // Value: protects=while folded the heading says where the scan stands: scanning, how many were found, that the receiver covers no broadcast bands (not a misleading "0 found"), or that the scan failed (not a blank that looks idle); fails_when=a converter receiver reads "0 found" or a failed scan shows nothing; why_new=collapsible sections review (PR #126); seam=none; no_claim=none

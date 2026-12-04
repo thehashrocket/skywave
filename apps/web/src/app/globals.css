@@ -1967,6 +1967,20 @@ html:has(.tuning-bar:not([hidden])) {
   display: none;
 }
 
+/* Until a scan has results, the room it will need is held (#237): the section sits above the
+   page's other sections, so rows arriving mustn't move a Listen under a finger. Held rows are
+   as tall as a row with a station line; the waiting note keeps the height of its longest
+   wording (narrow screens, below). A finished list takes its own size. */
+.signals-again[data-held],
+.signals-more[data-held],
+.signal-held {
+  visibility: hidden;
+}
+
+.signal-held .preset-tune {
+  min-height: calc(1.85lh + 18px);
+}
+
 /* The scheduled station over the strength, both cut short rather than wrapping the row. */
 .signal-what {
   display: flex;
@@ -3066,6 +3080,10 @@ html:has(.tuning-bar:not([hidden])) {
   :root {
     --map-height: 300px;
   }
+  /* The waiting note wraps here; "Scanning…" after it is one line (#237). */
+  .signals-status[data-waiting] {
+    min-height: calc(2lh + 12px);
+  }
   .controls {
     grid-template-columns: 1fr 1fr;
   }
@@ -3278,6 +3296,9 @@ html:has(.tuning-bar:not([hidden])) {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .signals-status[data-waiting] {
+    min-height: calc(3lh + 12px);
   }
   /* SignalList marks the rows past PHONE_ROWS; Show all reveals them. */
   .signals-list:not(.signals-list-all) li[data-beyond] {
