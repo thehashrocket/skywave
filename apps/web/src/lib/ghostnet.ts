@@ -208,6 +208,18 @@ export function stripRows(ms: number): { onNow: Occurrence[]; next: Occurrence[]
   return { onNow, next };
 }
 
+/**
+ * The one-line status a folded GhostNet shows (D6): the first net on the air
+ * ("Sunday Net on now"), else how long until the next opens ("next in 1d 3h").
+ * The strip's summary and the Beacons and nets heading (#236) both use it.
+ */
+export function ghostNetTail(ms: number): string | null {
+  const { onNow, next } = stripRows(ms);
+  if (onNow[0]) return `${onNow[0].event.name} on now`;
+  if (next[0]) return `next in ${formatWait(next[0].startMs - ms, false)}`;
+  return null;
+}
+
 /** Listen shows this long before a window opens, and while it's on (owner D9): no slot held for days of silence. */
 export const GHOSTNET_LISTEN_LEAD_MS = 15 * MINUTE;
 

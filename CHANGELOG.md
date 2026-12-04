@@ -2,6 +2,19 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.76.0.0] - 2026-12-03
+
+### Added
+- **IBP beacons and GhostNet have their own section, Beacons and nets,** after the World map. Both schedules are on the page without opening the receiver drawer, which now holds only the receiver controls. The section folds like the others and is remembered; folded, its heading still shows GhostNet's next net.
+
+### Changed
+- **The beacon question follows the section.** It is asked under the beacon's row while Beacons and nets is open, and on the status line while it's folded. When it appears in the strip the page scrolls it into view, but only once you're not typing, dragging the volume or the dial, or pressing anything.
+- **Opening or closing the receiver drawer no longer cancels a beacon Listen** that is waiting on the server clock. Folding Beacons and nets does cancel it, since the line saying which beacon you're waiting for would be hidden.
+- **A beacon or GhostNet Listen opens the receiver drawer if the receiver list couldn't load,** so "try again below" points at something on screen. If you close it yourself, it stays closed.
+
+### Fixed
+- **When a GhostNet net you followed ends, the prompt to free the volunteer's receiver now shows** even while a "couldn't load the receiver list" message is up.
+
 ## [0.75.2.0] - 2026-12-03
 
 ### Changed

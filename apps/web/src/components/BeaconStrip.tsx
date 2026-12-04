@@ -1,8 +1,9 @@
 "use client";
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { beaconOnBand, IBP_BANDS_KHZ, msLeftInSlot } from "@/lib/ibp";
 import { utcDay } from "@/lib/rbn";
+import { prefersReducedMotion } from "@/lib/reduced-motion";
 import type { RbnQuiet } from "@/lib/use-beacon-status";
 import { beaconWatch, formatCountdown, noQuestionReason, type BeaconPick, type BeaconWatch } from "@/lib/reception";
 import { useServerTick } from "@/lib/use-server-tick";
@@ -88,6 +89,63 @@ export function watchText(w: BeaconWatch): { text: string; countdown?: string; a
     : { text: `Listening for ${w.call}: next on ${(w.bandKhz / 1000).toFixed(3)} in `, countdown };
 }
 
+// A mouse button, finger or pen is down somewhere on the page, and when the listener last
+// pressed, released, typed or moved a control (tracked from the first strip render, so a
+// press already under way when a question appears is known). A release the page never
+// sees (a context menu that takes it, leaving the window mid-press) also ends the press.
+let pointerPressed = false;
+let lastInputAt = -Infinity;
+let trackingPointer = false;
+function trackPointer() {
+  if (trackingPointer || typeof document === "undefined") return;
+  trackingPointer = true;
+  const touched = () => {
+    lastInputAt = Date.now();
+  };
+  const up = () => {
+    pointerPressed = false;
+    touched();
+  };
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      pointerPressed = true;
+      touched();
+    },
+    true,
+  );
+  for (const type of ["pointerup", "pointercancel", "contextmenu", "dragstart"]) document.addEventListener(type, up, true);
+  for (const type of ["keydown", "input"]) document.addEventListener(type, touched, true);
+  window.addEventListener("blur", () => (pointerPressed = false));
+}
+
+/** How long a slider counts as in use after the listener last pressed, dragged or keyed it. */
+const SLIDER_QUIET_MS = 1_500;
+
+/**
+ * The listener is busy, so a scroll now would move the page away from their typing, or
+ * under a pressed pointer (a click would be lost, a Stop included; a drag on the volume or
+ * the dial would change what they hear): a pointer is down, focus is on a text field, a
+ * dropdown or anything editable, or they used a slider (the volume's range input, the
+ * dial's SVG) within the last 1.5 s. A slider keeps focus after a drag, so its focus alone
+ * doesn't count: a listener who set the volume and sat back is free (owner, #236).
+ */
+function listenerBusy(): boolean {
+  if (pointerPressed) return true;
+  const el = document.activeElement;
+  if (!el) return false;
+  if (el.getAttribute("role") === "slider" || (el instanceof HTMLInputElement && el.type === "range"))
+    return Date.now() - lastInputAt < SLIDER_QUIET_MS;
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
+  return (
+    el instanceof HTMLInputElement &&
+    !["button", "checkbox", "radio", "submit", "reset", "color", "file", "image"].includes(el.type)
+  );
+}
+/** How often a question waiting for the listener to be free checks again. */
+const IDLE_CHECK_MS = 500;
+
 /**
  * The row under a band's row: the reception prompt about that band (or its
  * thanks), else the line about the picked beacon. The prompt's region is
@@ -108,6 +166,27 @@ function PromptRow({
 }) {
   const line = !prompt && watch ? watchText(watch) : null;
   const note = why && NO_QUESTION[why];
+  // The strip sits below the World map (#236), often scrolled away by the time the
+  // question comes: bring it into view when it appears, only as far as needed (owner).
+  // Not while the listener is busy (typing, a dropdown, a slider in use, a pointer pressed):
+  // then at the first check that finds them free, if the question is still up, so never
+  // mid-click or mid-drag (owner, review rounds 3-5; a slider left focused is free, #236).
+  const promptRef = useRef<HTMLDivElement>(null);
+  const asking = Boolean(prompt);
+  useEffect(trackPointer, []);
+  useEffect(() => {
+    if (!asking) return;
+    const tryScroll = () => {
+      if (listenerBusy()) return false;
+      promptRef.current?.scrollIntoView?.({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      return true;
+    };
+    if (tryScroll()) return;
+    const timer = setInterval(() => {
+      if (tryScroll()) clearInterval(timer);
+    }, IDLE_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [asking]);
   // For the hidden live line, as a sentence.
   const spoken = note && `${note[0]!.toUpperCase()}${note.slice(1)}${note.endsWith("…") ? "" : "."}`;
   return (
@@ -121,7 +200,7 @@ function PromptRow({
             {line.after}
           </p>
         )}
-        <div className="beacons-prompt-line" role="status">
+        <div className="beacons-prompt-line" role="status" ref={promptRef}>
           {prompt}
           {line && (
             <span className="visually-hidden">
