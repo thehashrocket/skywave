@@ -57,6 +57,10 @@ export function SignalList({
   // The last finished scan shown, whichever receiver it was on: its list keeps its room (#237).
   const [lastDone, setLastDone] = useState<DoneScan | null>(null);
   if (scan?.state === "done" && scan !== lastDone) setLastDone(scan);
+  // Once shown, the section stays through a switch, a reconnect or Stop, holding its room: it sits
+  // above the page's Listens, so its going and coming back would move them (#237, owner 2026-12-03).
+  const [shown, setShown] = useState(false);
+  if (canScan && (scan || listening) && !shown) setShown(true);
   // "Show all" goes away when pressed; focus moves to the first row it revealed.
   const listRef = useRef<HTMLUListElement>(null);
   const revealing = useRef(false);
@@ -65,7 +69,7 @@ export function SignalList({
     revealing.current = false;
     listRef.current?.querySelectorAll<HTMLButtonElement>(".preset-tune")[PHONE_ROWS]?.focus();
   }, [allFor]);
-  if (!canScan || (!scan && !listening)) return null;
+  if (!canScan || (!scan && !listening && !shown)) return null;
   // aria-disabled, not disabled: a disabled button drops keyboard focus, and
   // this one is pressed, then waits while its own scan runs.
   const busy = scan?.state === "scanning" || !listening;
@@ -77,8 +81,11 @@ export function SignalList({
   const sameReceiver = lastDone !== null && scan !== null && scan.host === lastDone.host && scan.port === lastDone.port;
   const signals =
     scan?.state === "done" ? scan.signals : scan?.state === "scanning" && sameReceiver ? lastDone.signals : [];
-  const held = !waiting || signals.length > 0 ? 0 : (lastDone?.signals.length ?? MAX_ROWS);
-  const showAll = allFor !== null && allFor === scan;
+  // After an empty list the next wait, on any receiver, holds a full scan's room: an empty list
+  // says nothing about the next one (owner, 2026-12-03).
+  const held = !waiting || signals.length > 0 ? 0 : lastDone?.signals.length || MAX_ROWS;
+  // A phone's whole list stays open while the same receiver is scanned again (owner, 2026-12-03).
+  const showAll = allFor !== null && (allFor === scan || (scan?.state === "scanning" && sameReceiver && allFor === lastDone));
 
   // While folded: where the scan stands (collapsible sections).
   let foldTail: string | null = null;
@@ -192,8 +199,8 @@ export function SignalList({
             Show all {signals.length}
           </button>
         )}
-        {/* A rescan keeps the old rows, so it keeps their button's room too. */}
-        {waiting && signals.length > PHONE_ROWS && (
+        {/* While waiting, the room of the Show all a list that long would bring. */}
+        {waiting && ((signals.length > PHONE_ROWS && !showAll) || held > PHONE_ROWS) && (
           <span className="link-button signals-more" data-held aria-hidden="true">
             Show all
           </span>

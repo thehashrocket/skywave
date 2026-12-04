@@ -257,7 +257,7 @@ describe("globals.css", () => {
     expect(ruleBody(".signals-list li")).toMatch(/break-inside:\s*avoid/);
   });
 
-  // Value: protects=Strong signals now's held room is invisible but takes space: held rows a two-line row tall, the held buttons hidden, and the waiting note's height held only on narrow screens while waiting (#237); fails_when=held rows lose their height or show their rule lines, the held room uses display:none, or the note's hold applies after results; why_new=#237 held the room; seam=none; no_claim=real browser heights (source text only)
+  // Value: protects=Strong signals now's held room is invisible but takes space: held rows a two-line row tall, the held buttons hidden, and the waiting note's height held only on narrow screens while waiting, em fallbacks before lh, and the held Scan again boxed like the button (#237); fails_when=a fallback goes, .signals-again loses its box, held rows lose their height or show their rule lines, the held room uses display:none, or the note's hold applies after results; why_new=#237 held the room; seam=none; no_claim=real browser heights (source text only)
   it("holds Strong signals now's room with invisible rows of a row's height", () => {
     expect(ruleBody(".signal-held")).toMatch(/visibility:\s*hidden/);
     expect(ruleBody(".signal-held")).not.toMatch(/display:\s*none/);
@@ -266,8 +266,16 @@ describe("globals.css", () => {
     expect(declares(plain, ".signals-again[data-held]", /visibility:\s*hidden/)).toBe(true);
     expect(declares(plain, ".signals-more[data-held]", /visibility:\s*hidden/)).toBe(true);
     expect(ruleBody(".signal-held .preset-tune")).toMatch(/min-height:\s*calc\(1\.85lh \+ 18px\)/);
-    expect(mediaBlock("(max-width: 860px)")).toMatch(/\.signals-status\[data-waiting\]\s*\{\s*min-height:\s*calc\(2lh \+ 12px\)/);
-    expect(mediaBlock("(max-width: 520px)")).toMatch(/\.signals-status\[data-waiting\]\s*\{\s*min-height:\s*calc\(3lh \+ 12px\)/);
+    // An em fallback comes first wherever lh is used, for browsers without it.
+    expect(ruleBody(".signal-held .preset-tune")).toMatch(/min-height:\s*calc\(2\.775em \+ 18px\);\s*min-height:\s*calc\(1\.85lh/);
+    expect(mediaBlock("(max-width: 860px)")).toMatch(
+      /\.signals-status\[data-waiting\]\s*\{\s*min-height:\s*calc\(3em \+ 12px\);\s*min-height:\s*calc\(2lh \+ 12px\)/,
+    );
+    expect(mediaBlock("(max-width: 520px)")).toMatch(
+      /\.signals-status\[data-waiting\]\s*\{\s*min-height:\s*calc\(4\.5em \+ 12px\);\s*min-height:\s*calc\(3lh \+ 12px\)/,
+    );
+    // The held Scan again (a span) gets the button's box, so its padding and margins count.
+    expect(ruleBody(".signals-again")).toMatch(/display:\s*inline-block/);
     expect(css).not.toMatch(/(^|\})\s*\.signals-status\s*\{[^}]*min-height/);
   });
 

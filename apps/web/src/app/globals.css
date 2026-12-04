@@ -1959,6 +1959,8 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .signals-again {
+  /* A box, so its held stand-in (a span) is as tall as the button it holds room for (#237). */
+  display: inline-block;
   margin-bottom: 12px;
 }
 
@@ -1978,6 +1980,8 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .signal-held .preset-tune {
+  /* 1.5em first for browsers without lh (as .signals-heard). */
+  min-height: calc(2.775em + 18px);
   min-height: calc(1.85lh + 18px);
 }
 
@@ -3082,6 +3086,7 @@ html:has(.tuning-bar:not([hidden])) {
   }
   /* The waiting note wraps here; "Scanning…" after it is one line (#237). */
   .signals-status[data-waiting] {
+    min-height: calc(3em + 12px);
     min-height: calc(2lh + 12px);
   }
   .controls {
@@ -3298,6 +3303,7 @@ html:has(.tuning-bar:not([hidden])) {
     text-overflow: ellipsis;
   }
   .signals-status[data-waiting] {
+    min-height: calc(4.5em + 12px);
     min-height: calc(3lh + 12px);
   }
   /* SignalList marks the rows past PHONE_ROWS; Show all reveals them. */
