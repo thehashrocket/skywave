@@ -13,6 +13,10 @@ dependencies = [
   "websockets>=17",
   "numpy>=2.2",
   "scipy>=1.15",
+  # FastAPI 0.165.1's telemetry calls get_logger(name, version, provider, schema_url=...);
+  # opentelemetry-api 1.46.0 (2026-12-04) takes one argument, so every request raised a
+  # TypeError. Lift once FastAPI supports the new signature.
+  "opentelemetry-api<1.46",
 ]
 
 [project.optional-dependencies]
