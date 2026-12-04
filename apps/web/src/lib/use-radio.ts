@@ -363,7 +363,16 @@ export function useRadio() {
   // Band scan. canScan: the service said it can ("features" on its statuses);
   // an older one would answer a scan request with an error status.
   const [canScan, setCanScan] = useState(false);
-  const [scan, setScan] = useState<ScanState | null>(null);
+  const [scan, setScanState] = useState<ScanState | null>(null);
+  const scanValueRef = useRef<ScanState | null>(null);
+  const setScan = useCallback((s: ScanState | null) => {
+    scanValueRef.current = s;
+    setScanState(s);
+  }, []);
+  // The scan a switch cleared, with its request, until that switch is answered: a
+  // switch refused while the old receiver plays on gets it back, so the page doesn't
+  // ask that volunteer's Kiwi for a second scan (#243).
+  const setAsideRef = useRef<{ asked: { id: number; host: string; port: number }; scan: ScanState } | null>(null);
   // The receiver being listened to, for scan requests and replies.
   const listeningRef = useRef<{ host: string; port: number } | null>(null);
   // The newest scan request; replies for any other are late and ignored.
@@ -580,6 +589,10 @@ export function useRadio() {
         // "Scanning…" (or an old list) and never scan again.
         const asked = scanRef.current;
         if (asked && (state !== "listening" || host !== asked.host || port !== asked.port)) clearScan();
+        // Another receiver playing: the switch went through, and the set-aside scan is moot.
+        const aside = setAsideRef.current;
+        if (aside && state === "listening" && (host !== aside.asked.host || port !== aside.asked.port))
+          setAsideRef.current = null;
         setStatus({
           state,
           message: typeof msg.message === "string" ? msg.message : undefined,
@@ -611,6 +624,18 @@ export function useRadio() {
           return;
         const pending = pendingRef.current;
         if (pending && pending.host.toLowerCase() === host.toLowerCase() && pending.port === port) setTuningBoth(false);
+        // The receiver still playing gets back the scan the switch cleared.
+        const aside = setAsideRef.current;
+        setAsideRef.current = null;
+        if (
+          aside &&
+          !scanRef.current &&
+          aside.asked.host.toLowerCase() === still.host.toLowerCase() &&
+          aside.asked.port === still.port
+        ) {
+          scanRef.current = aside.asked;
+          setScan(aside.scan);
+        }
         setRefusal({
           seq: ++refusalSeq.current,
           host,
@@ -664,14 +689,24 @@ export function useRadio() {
       } else if (msg.type === "meter") {
         setMeter({ rssi: Number(msg.rssi), overflow: Boolean(msg.overflow) });
       } else if (msg.type === "scan") {
-        const asked = scanRef.current;
+        const current = scanRef.current;
+        const aside = setAsideRef.current;
+        const matches = (a: { id: number; host: string; port: number } | null | undefined) =>
+          !!a && msg.id === a.id && msg.host === a.host && msg.port === a.port;
         // A reply for an older request or another receiver arrives after a
-        // switch or Scan again; it must not fill the current list.
-        if (!asked || msg.id !== asked.id || msg.host !== asked.host || msg.port !== asked.port) return;
+        // switch or Scan again; it must not fill the current list. One for the
+        // scan a switch set aside updates that copy, in case the switch is refused.
+        const intoAside = !matches(current) && matches(aside?.asked);
+        if (!matches(current) && !intoAside) return;
+        const asked = intoAside ? aside!.asked : current!;
+        const put = (s: ScanState) => {
+          if (intoAside) aside!.scan = s;
+          else setScan(s);
+        };
         const { host, port } = asked;
-        if (msg.state === "scanning") setScan({ state: "scanning", host, port });
+        if (msg.state === "scanning") put({ state: "scanning", host, port });
         else if (msg.state === "done" && Array.isArray(msg.signals)) {
-          setScan({
+          put({
             state: "done",
             host,
             port,
@@ -686,7 +721,7 @@ export function useRadio() {
           });
         } else if (msg.state === "error") {
           const message = typeof msg.message === "string" ? msg.message : "Couldn't scan this receiver.";
-          setScan({ state: "error", host, port, message });
+          put({ state: "error", host, port, message });
         }
       }
     },
@@ -809,6 +844,7 @@ export function useRadio() {
         // The next socket is told again (on its first status that lists the mode).
         setDecodeModesBoth(null);
         clearScan();
+        setAsideRef.current = null;
         setMeter(null);
         setTuningBoth(false);
         setHeardAudioBoth(false);
@@ -867,7 +903,12 @@ export function useRadio() {
       latestRef.current = t;
       retunedRef.current = null;
       const asked = scanRef.current;
-      if (asked && (asked.host !== t.host || asked.port !== t.port)) clearScan();
+      const kept = scanValueRef.current;
+      setAsideRef.current = null;
+      if (asked && (asked.host !== t.host || asked.port !== t.port)) {
+        if (kept) setAsideRef.current = { asked, scan: kept };
+        clearScan();
+      }
       setTuningBoth(true);
       setHeardAudioBoth(false);
       try {
@@ -940,6 +981,7 @@ export function useRadio() {
     onAirRef.current = null;
     forgetOwed();
     clearScan();
+    setAsideRef.current = null;
     dropClear();
     // The socket's close is ignored after a Stop, so reset what it would have.
     canViewRef.current = false;
