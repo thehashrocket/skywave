@@ -2755,7 +2755,13 @@ html:has(.tuning-bar:not([hidden])) {
   color: var(--map-you);
 }
 
-/* The schedule strips under the map (BeaconStrip, GhostNetStrip; #91 D10): folded like the
+/* Beacons and nets (#236): the two strips under their section heading, 10px apart. */
+.beacons-nets-strips {
+  display: grid;
+  gap: 10px;
+}
+
+/* The schedule strips in Beacons and nets (BeaconStrip, GhostNetStrip; #91 D10, #236): folded like the
    receiver table, sharing one look. Strip-only rules follow as .beacons-* and .ghostnet-*. */
 .beacons summary,
 .ghostnet summary {

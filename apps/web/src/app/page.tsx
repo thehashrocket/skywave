@@ -16,6 +16,7 @@ import { DecodePanel } from "@/components/DecodePanel";
 import { IdentField } from "@/components/IdentField";
 import { AudioSpectrum } from "@/components/AudioSpectrum";
 import { BeaconStrip, focusBeaconStrip } from "@/components/BeaconStrip";
+import { BeaconsSection } from "@/components/BeaconsSection";
 import { GhostNetStrip, type GhostPick } from "@/components/GhostNetStrip";
 import { focusSignalStations, SignalStations } from "@/components/SignalStations";
 import { onKhz } from "@/lib/signal-panel";
@@ -592,8 +593,8 @@ export default function ListenPage() {
 
   // Goes up on everything the listener does to what's playing: a receiver chosen
   // (by hand, a typed address, Back), Pick best started, Stop, the dial, the mode,
-  // beacon mode, the drawer opened or closed. Not on what a run does by itself
-  // (its next receiver, a retry). A beacon Listen waiting on the clock goes ahead
+  // beacon mode. Not on the drawer opened or closed (#236), nor on what a run does
+  // by itself (its next receiver, a retry). A beacon Listen waiting on the clock goes ahead
   // only if it hasn't moved since the click, so it can never reopen a volunteer's
   // receiver after Stop or replace what the listener chose meanwhile.
   const acted = useRef(0);
@@ -988,6 +989,9 @@ export default function ListenPage() {
         forgetPick();
         // The status row names the control to press again: a map Tune's says Tune.
         setPageMessage({ from: source === "map" ? "map" : "listen" });
+        // A failed list's message points at the Receiver field and Try again, in the
+        // drawer. The beacon and GhostNet strips are outside it now (#236), so open it.
+        if (listGone && (source === "beacon" || source === "ghostnet")) setDrawerOpen(true);
       }
       // Nothing to try (no list, nothing covers it, or every one just refused):
       // whatever plays moves to the new frequency instead. A GhostNet Listen
@@ -997,7 +1001,7 @@ export default function ListenPage() {
       if (!started) sendRetune({ freqKhz: khz, mode: m });
       return started;
     },
-    [receivers, pickFrom, sendRetune, forgetPick],
+    [receivers, listGone, pickFrom, sendRetune, forgetPick],
   );
   /**
    * Listen on a strip row: the beacon on that band now, tuned in CW, through
@@ -1883,9 +1887,9 @@ export default function ListenPage() {
     const listed = p ? findReceiver(receivers, p.host, p.port) : undefined;
     return listed ? placeName(listed.location) : "";
   }, [reception.prompt, receivers]);
-  // A question about a beacon, with the beacon strip open and in view (the
-  // drawer open: shut, it's hidden and inert), is asked in the strip under its
-  // band's row instead of on the status line; its thanks follow it.
+  // A question about a beacon, with the beacon strip shown (beacon mode on and
+  // Beacons and nets unfolded, #236), is asked in the strip under its band's row
+  // instead of on the status line; its thanks follow it.
   // How Pick best chose this receiver (issue #61), read when the question
   // appears, not when it's answered: a run started in between (or one that
   // failed and moved the dial) must not lend its choice to this answer. Only
@@ -1899,7 +1903,9 @@ export default function ListenPage() {
     return pick && pick.freqKhz === p?.freqKhz ? { pick, drops: dropCount() } : undefined;
   }, [reception.prompt, pickedFor, dropCount]);
   const promptBand = reception.prompt?.tx.kind === "beacon" ? ibpBandIndex(reception.prompt.freqKhz) : -1;
-  const stripShown = beaconMode && drawerOpen;
+  // The beacon strip shows while beacon mode is on and its section is open (#236; it was the drawer).
+  const beaconsFold = foldOf("beacons");
+  const stripShown = beaconMode && !beaconsFold.folded;
   const promptInStrip = stripShown && promptBand >= 0;
   const [thanksBand, setThanksBand] = useState<number | null>(null);
   if (thanksBand !== null && !reception.thanked) setThanksBand(null);
@@ -1965,13 +1971,12 @@ export default function ListenPage() {
   }, [status.state, starting, pickBest.settled]);
   /**
    * The tuning bar's receiver button (#90): what "change" does, but it only
-   * opens. It's a listener action, so a beacon Listen waiting on the clock is
-   * dropped (D15); the page goes to the top and focus to the drawer once it
-   * has rendered open.
+   * opens. Like "change", it leaves a beacon Listen waiting on the clock alone
+   * (#236); the page goes to the top and focus to the drawer once it has
+   * rendered open.
    */
   const [drawerFocus, setDrawerFocus] = useState(0);
   const openDrawerFromBar = () => {
-    acted.current++;
     setDrawerOpen(true);
     window.scrollTo?.({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
     setDrawerFocus((n) => n + 1);
@@ -2005,10 +2010,9 @@ export default function ListenPage() {
             aria-label="Change receiver"
             aria-expanded={drawerOpen}
             aria-controls="receiver-drawer"
-            onClick={() => {
-              acted.current++;
-              setDrawerOpen((o) => !o);
-            }}
+            // Not a listener action (#236): with the strips out of the drawer, opening or closing it
+            // leaves a beacon Listen waiting on the clock alone.
+            onClick={() => setDrawerOpen((o) => !o)}
           >
             change
           </button>
@@ -2153,39 +2157,6 @@ export default function ListenPage() {
           picking={pickBest.running}
           onStopPicking={stopPicking}
           held={held}
-          // The beacon and GhostNet strips stay in the drawer (D15); the map has its own section below.
-          strips={
-            <>
-              <BeaconStrip
-                open={beaconMode}
-                onOpenChange={changeBeaconMode}
-                tunedBand={ibpBandIndex(freqKhz)}
-                pick={beaconPick}
-                off={offBeacons}
-                rbn={rbnQuiet}
-                audioStartMs={reception.beaconAudioStartMs}
-                askSlotMs={reception.beaconAskSlotMs}
-                questionsOff={reception.questionsOff}
-                // Busy with no audio on the picked channel yet: the hook's own record, set in the
-                // same pass as its plan, so the note never flashes "no question" in between.
-                connecting={busy && reception.beaconAudioStartMs === null}
-                onListen={listenToBeacon}
-                prompt={promptInStrip ? receptionPrompt : thanksBand !== null ? thanks : null}
-                promptBand={promptInStrip ? promptBand : (thanksBand ?? -1)}
-              />
-              <GhostNetStrip
-                open={ghostNetOpen}
-                onOpenChange={changeGhostNet}
-                freqKhz={freqKhz}
-                mode={mode}
-                pick={ghostPick}
-                // Busy with no audio heard yet (owner D8).
-                connecting={busy && !playingAudio}
-                playing={playingAudio}
-                onListen={listenToGhostNet}
-              />
-            </>
-          }
         >
           <p className="receiver-help">
             Let skywave pick a receiver, choose one from the list, or paste any address from{" "}
@@ -2532,6 +2503,38 @@ export default function ListenPage() {
           />
         </SectionBody>
       </section>
+
+      {/* Beacons and nets (#236): out of the receiver drawer (reversing D15), after the World map. */}
+      <BeaconsSection fold={beaconsFold}>
+        <BeaconStrip
+          open={beaconMode}
+          onOpenChange={changeBeaconMode}
+          tunedBand={ibpBandIndex(freqKhz)}
+          pick={beaconPick}
+          off={offBeacons}
+          rbn={rbnQuiet}
+          audioStartMs={reception.beaconAudioStartMs}
+          askSlotMs={reception.beaconAskSlotMs}
+          questionsOff={reception.questionsOff}
+          // Busy with no audio on the picked channel yet: the hook's own record, set in the
+          // same pass as its plan, so the note never flashes "no question" in between.
+          connecting={busy && reception.beaconAudioStartMs === null}
+          onListen={listenToBeacon}
+          prompt={promptInStrip ? receptionPrompt : thanksBand !== null ? thanks : null}
+          promptBand={promptInStrip ? promptBand : (thanksBand ?? -1)}
+        />
+        <GhostNetStrip
+          open={ghostNetOpen}
+          onOpenChange={changeGhostNet}
+          freqKhz={freqKhz}
+          mode={mode}
+          pick={ghostPick}
+          // Busy with no audio heard yet (owner D8).
+          connecting={busy && !playingAudio}
+          playing={playingAudio}
+          onListen={listenToGhostNet}
+        />
+      </BeaconsSection>
 
       <StationSearch
         fold={foldOf("station-search")}

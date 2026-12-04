@@ -272,7 +272,6 @@ vi.mock("@/components/ReceiverPicker", () => ({
     onPickBest,
     onStopPicking,
     children,
-    strips,
     held: heldKeys,
   }: {
     held?: ReadonlySet<string>;
@@ -283,7 +282,6 @@ vi.mock("@/components/ReceiverPicker", () => ({
     onChoose: (r: Receiver) => void;
     onPickBest: (r: Receiver[]) => void;
     onStopPicking: () => void;
-    strips?: React.ReactNode;
   }) => (
     <>
       <output aria-label="browse">{open ? "open" : "closed"}</output>
@@ -301,7 +299,6 @@ vi.mock("@/components/ReceiverPicker", () => ({
         stop picking
       </button>
       {children}
-      {strips}
     </>
   ),
 }));
@@ -357,13 +354,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 /**
- * The way to the beacon and GhostNet strips since #175: "change" opens the drawer (unless it's
- * open already), then the strip's summary unfolds it. The toggle is fired by hand, as jsdom's own
- * summary activation is asynchronous.
+ * Unfolds the beacon or GhostNet strip in the Beacons and nets section (#236; open unless folded).
+ * The toggle is fired by hand, as jsdom's own summary activation is asynchronous.
  */
-function openDrawerStrip(strip: "beacons" | "ghostnet") {
-  const change = screen.getByRole("button", { name: "Change receiver" });
-  if (change.getAttribute("aria-expanded") !== "true") act(() => fireEvent.click(change));
+function openSectionStrip(strip: "beacons" | "ghostnet") {
   const details = document.querySelector<HTMLDetailsElement>(`details.${strip}`)!;
   if (details.open) return;
   details.open = true;
@@ -3565,7 +3559,7 @@ describe("ListenPage", () => {
       };
       receiverList.data = { receivers: [{ ...listed, lat: 44.3, lon: -72.6 }] };
       const view = render(<ListenPage />);
-      openDrawerStrip("ghostnet");
+      openSectionStrip("ghostnet");
       act(() =>
         fireEvent.click(screen.getByRole("button", { name: "Listen to North America net, JS8Call on 7.107 MHz USB" })),
       );
@@ -3660,7 +3654,7 @@ describe("ListenPage", () => {
       // Now the list has nothing that covers 7,107 kHz, so GhostNet Listen can't start a run.
       receiverList.data = { receivers: [{ ...listed, lat: 44.3, lon: -72.6, maxKhz: 7_000 }] };
       view.rerender(<ListenPage />);
-      openDrawerStrip("ghostnet");
+      openSectionStrip("ghostnet");
       radio.tune.mockClear();
       act(() =>
         fireEvent.click(screen.getByRole("button", { name: "Listen to North America net, JS8Call on 7.107 MHz USB" })),
@@ -4999,7 +4993,7 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    const openGhostNet = () => openDrawerStrip("ghostnet");
+    const openGhostNet = () => openSectionStrip("ghostnet");
 
     // Value: protects=Listen on the RTTY slot turns the RTTY decoder on (and a JS8 Listen doesn't), switching from NAVTEX if that's on, so the strip's "text shows under the waterfall" holds; fails_when=listenToGhostNet stops calling setDecode for RTTY, calls it for other slots, or leaves NAVTEX decoding an RTTY net (#216 review); why_new=RTTY decoding (#92); seam=useRadio mocked, real GhostNetStrip; no_claim=whether the 7.077 dial reading is right (TODOS.md)
     it("turns the decoder on for the RTTY slot only", () => {
@@ -5079,7 +5073,7 @@ describe("ListenPage", () => {
     // Value: protects=unfolding the GhostNet strip leaves beacon mode and a beacon pick alone (owner D14, D15); fails_when=changeGhostNet toggles beacon mode or ends the pick; why_new=kept from the header link's test when the link went (#175); seam=MapPanel/picker/radio mocked; no_claim=focus (the strip is unfolded from its own summary now)
     it("opens the strip without touching beacons", () => {
       render(<ListenPage />);
-      openDrawerStrip("beacons");
+      openSectionStrip("beacons");
       act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to \S+ on 14\.100 MHz$/ })));
       const selected = screen.getByLabelText("map beacons").textContent;
       expect(selected).toMatch(/^on, selected \S+$/);
@@ -5139,7 +5133,7 @@ describe("ListenPage", () => {
         );
         render(<ListenPage />);
         if (openFirst) openGhostNet();
-        openDrawerStrip("beacons");
+        openSectionStrip("beacons");
         act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to \S+ on 14\.100 MHz$/ })));
         expect(screen.getByText("Checking the time with the server…")).toBeTruthy();
         if (!openFirst) openGhostNet();
@@ -5312,7 +5306,7 @@ describe("ListenPage", () => {
       render(<ListenPage />);
       // Opened first, so only listenAt's own bumps can drop the wait.
       openGhostNet();
-      openDrawerStrip("beacons");
+      openSectionStrip("beacons");
       act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to \S+ on 14\.100 MHz$/ })));
       expect(screen.getByText("Checking the time with the server…")).toBeTruthy();
       act(() => fireEvent.click(screen.getByRole("button", { name: NA_JS8 })));
@@ -5332,7 +5326,7 @@ describe("ListenPage", () => {
       slowClock();
       render(<ListenPage />);
       openGhostNet();
-      openDrawerStrip("beacons");
+      openSectionStrip("beacons");
       act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to \S+ on 14\.100 MHz$/ })));
       expect(screen.getByText("Checking the time with the server…")).toBeTruthy();
       const details = document.querySelector<HTMLDetailsElement>("details.ghostnet")!;
@@ -5431,8 +5425,8 @@ describe("ListenPage", () => {
       vi.unstubAllGlobals();
     });
 
-    // Value: protects=the tuning bar's receiver button counts as a listener action, like "change", so a beacon Listen waiting on the clock never tunes after it (D15); fails_when=the bar's handler skips the action count; why_new=new path into the drawer; seam=MapPanel/picker/radio mocked, real server clock with a fetch answering after a delay, IntersectionObserver faked; no_claim=real slot timing
-    it("drops a beacon Listen waiting on the clock once the bar's receiver button is pressed", async () => {
+    // Value: protects=the tuning bar's receiver button only opens the drawer, so a beacon Listen waiting on the clock still tunes after it (#236: the strips left the drawer, owner: opening or closing it no longer cancels); fails_when=the bar's handler counts as a listener action again; why_new=#236 reverses the D15 rule this test used to check; seam=MapPanel/picker/radio mocked, real server clock with a fetch answering after a delay, IntersectionObserver faked; no_claim=real slot timing
+    it("keeps a beacon Listen waiting on the clock when the bar's receiver button is pressed", async () => {
       resetServerClock();
       const report = fakeIntersectionObserver();
       vi.stubGlobal("scrollTo", vi.fn());
@@ -5458,7 +5452,7 @@ describe("ListenPage", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2_000);
       });
-      expect(radio.tune).not.toHaveBeenCalled();
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 14_100, mode: "cw" }));
       vi.unstubAllGlobals();
     });
 
@@ -5520,8 +5514,25 @@ describe("ListenPage", () => {
       vi.unstubAllGlobals();
     });
 
-    // Value: protects=a waiting beacon Listen counts only what the listener does: Pick best moving on to its next receiver by itself doesn't drop it, and closing the drawer does; fails_when=every receiver tune counts (tuneReceiver bumps), or closing the drawer doesn't; why_new=round 4 adversarial review (owner: fix it); seam=MapPanel/picker/radio mocked, real server clock with a fetch that never answers; no_claim=none beyond protects
-    it("lets a run's own next receiver pass, but not closing the drawer", async () => {
+    // Value: protects=a waiting beacon Listen counts only what the listener does: Pick best moving on to its next receiver by itself doesn't drop it, and neither does opening and closing the drawer (#236, owner); fails_when=every receiver tune counts (tuneReceiver bumps), or "change" counts as a listener action again; why_new=round 4 adversarial review (owner: fix it), drawer rule reversed by #236; seam=MapPanel/picker/radio mocked, real server clock with a fetch that never answers; no_claim=none beyond protects
+    // Value: protects=a beacon Listen while the receiver list has failed opens the drawer, so "try again below" points at the Receiver field and Try again on screen (#236 review, owner: open it); a list still loading leaves it shut; fails_when=listenAt stops opening the drawer for beacon/ghostnet, or opens it while the list is only loading; why_new=the strips left the drawer in #236, so the drawer is no longer open when they're pressed; seam=list hook mocked; no_claim=GhostNet's row (same branch, by source), real list outage
+    it("opens the drawer for a beacon Listen once the receiver list has failed", () => {
+      receiverList.data = undefined;
+      receiverList.errorUpdatedAt = 0;
+      const view = render(<ListenPage />);
+      openStrip();
+      const drawer = document.getElementById("receiver-drawer")!;
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
+      // Still loading: the message says to press Listen again, and the drawer stays shut.
+      expect(drawer.hasAttribute("inert")).toBe(true);
+      receiverList.errorUpdatedAt = 1;
+      view.rerender(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to \S+ on 14\.100 MHz$/ })));
+      expect(screen.getByText(/Paste a receiver address, or try again below\./)).toBeTruthy();
+      expect(drawer.hasAttribute("inert")).toBe(false);
+    });
+
+    it("lets a run's own next receiver pass, and opening and closing the drawer", async () => {
       resetServerClock();
       vi.stubGlobal(
         "fetch",
@@ -5540,14 +5551,16 @@ describe("ListenPage", () => {
         await vi.advanceTimersByTimeAsync(2_000);
       });
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 14_100, mode: "cw" }));
-      // Again, closing the drawer while it waits.
+      // Again, opening and closing the drawer while it waits: the wait still tunes.
       const tunes = radio.tune.mock.calls.length;
       act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Change receiver" })));
       act(() => fireEvent.click(screen.getByRole("button", { name: "Change receiver" })));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2_000);
       });
-      expect(radio.tune.mock.calls.length).toBe(tunes);
+      expect(radio.tune.mock.calls.length).toBe(tunes + 1);
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 14_100, mode: "cw" }));
       vi.unstubAllGlobals();
     });
 
@@ -5667,8 +5680,9 @@ describe("ListenPage", () => {
       expect(radio.retune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 14_100, mode: "cw" }));
     });
 
-    // Value: protects=the header strip carries only the receiver and "change", so Listen is the one action in that row, and both schedule strips stay reachable through the drawer; fails_when=a feature link is added back to .tuned-to, or the drawer loses the beacon or GhostNet strip; why_new=design critique 2026-11-27: three equal amber links beside Listen; seam=the strips' own behavior is in GhostNetStrip.test.tsx and the beacon tests; no_claim=does not measure how many listeners find GhostNet afterwards
-    it("keeps the header to the receiver and change, with both strips in the drawer", () => {
+    // Value: protects=the header strip carries only the receiver and "change", so Listen is the one action in that row (#175); fails_when=a feature link is added back to .tuned-to; why_new=design critique 2026-11-27: three equal amber links beside Listen; seam=none; no_claim=does not measure how many listeners find GhostNet afterwards
+    // Value: protects=the beacon and GhostNet strips render outside #receiver-drawer and fold under their own heading; fails_when=either strip is put back in the drawer or the section's fold isn't remembered; why_new=D15 is reversed, nothing checks where the strips live; seam=page render with the drawer shut; no_claim=beacon timing or ranking
+    it("keeps the header to the receiver and change, with both strips in their own section", () => {
       render(<ListenPage />);
       const strip = document.querySelector<HTMLElement>(".tuned-to")!;
       expect(
@@ -5677,19 +5691,38 @@ describe("ListenPage", () => {
           .map((b) => b.getAttribute("aria-label") ?? b.textContent),
       ).toEqual(["Change receiver"]);
       const drawer = document.getElementById("receiver-drawer")!;
-      const beacons = drawer.querySelector<HTMLDetailsElement>("details.beacons")!;
-      const ghostNet = drawer.querySelector<HTMLDetailsElement>("details.ghostnet")!;
       expect(drawer.hasAttribute("inert")).toBe(true);
+      expect(drawer.querySelector("details.beacons, details.ghostnet")).toBeNull();
+      // Below the World map, before Find a station, open by default.
+      const body = document.getElementById("beacons-body")!;
+      const beacons = body.querySelector<HTMLDetailsElement>("details.beacons")!;
+      const ghostNet = body.querySelector<HTMLDetailsElement>("details.ghostnet")!;
+      expect(body.hidden).toBe(false);
       expect([beacons.open, ghostNet.open]).toEqual([false, false]);
+      const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.id);
+      expect(headings.indexOf("beacons-heading")).toBe(headings.indexOf("map-heading") + 1);
+      expect(headings.indexOf("station-search-heading")).toBe(headings.indexOf("beacons-heading") + 1);
 
-      openDrawerStrip("beacons");
-      expect(drawer.hasAttribute("inert")).toBe(false);
+      openSectionStrip("beacons");
+      expect(drawer.hasAttribute("inert")).toBe(true);
       expect(screen.getByLabelText("map beacons").textContent).toBe("on, selected none");
       expect(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })).toBeTruthy();
-      // Folded, GhostNet's summary still carries its status tail, in the drawer.
+      // Folded, GhostNet's summary still carries its status tail.
       expect(ghostNet.querySelector(".ghostnet-tail")!.textContent).toMatch(/on now|next in/);
-      openDrawerStrip("ghostnet");
+      openSectionStrip("ghostnet");
       expect(ghostNet.open).toBe(true);
+
+      // The section folds under its heading, shows the GhostNet tail, and is remembered.
+      const toggle = within(document.getElementById("beacons-heading")!).getByRole("button", {
+        name: "Beacons and nets",
+      });
+      act(() => fireEvent.click(toggle));
+      expect(body.hidden).toBe(true);
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(document.querySelector("#beacons-heading .section-tail")!.textContent).toMatch(/· (.+ on now|next in .+)/);
+      expect(JSON.parse(localStorage.getItem("skywave.folded")!)).toContain("beacons");
+      act(() => fireEvent.click(toggle));
+      expect(localStorage.getItem("skywave.folded")).toBeNull();
     });
 
     /** Listens to 4U1UN on 14.100 through London, then waits for its next full turn (12:03:00) to be asked about. */
@@ -5697,7 +5730,7 @@ describe("ListenPage", () => {
       // The prompt's gap and close counts, which earlier tests' prompts (at real times) would set.
       sessionStorage.clear();
       const view = render(<ListenPage />);
-      openDrawerStrip("beacons");
+      openSectionStrip("beacons");
       act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
       radio.status = { state: "listening", host: london.host, port: london.port, freqKhz: 14_100, mode: "cw" };
       radio.heardAudio = true;
@@ -5709,7 +5742,7 @@ describe("ListenPage", () => {
     const question = () => screen.getByText(/Did you hear 4U1UN/);
     const statusLine = () => document.querySelector(".switch-prompt")!;
 
-    // Value: protects=a beacon question with the strip open is asked inside the strip, in the row right under the band it's about, and not also on the status line; answering it works as before and the thanks and focus stay in the strip, and the beacon Listen's pick context rides along, chosen before the slot asked about (#61); fails_when=the prompt shows in both places, under the wrong row, answers/focus jump back to the status row, or the context is dropped or made after the slot; why_new=beacon prompt placement (owner); seam=submitReport mocked, real prompt hook and BeaconStrip; no_claim=the prompt's own behaviour (hook and component tests), the server's checks of the context (reports.test)
+    // Value: protects=a beacon question with the strip open is asked inside the strip, in the row right under the band it's about, and not also on the status line; answering it works as before and the thanks and focus stay in the strip, and the beacon Listen's pick context rides along, chosen before the slot asked about (#61); fails_when=the prompt shows in both places, under the wrong row, answers/focus jump back to the status row, the context is dropped or made after the slot, or thanks given in the strip vanish when Beacons and nets is folded instead of falling back to the status line (#236); why_new=beacon prompt placement (owner), fold fallback for thanks added in #236; seam=submitReport mocked, real prompt hook and BeaconStrip; no_claim=the prompt's own behaviour (hook and component tests), the server's checks of the context (reports.test)
     it("asks about a beacon under its row in the open strip, not on the status line", () => {
       beaconPrompt();
       const q = question();
@@ -5737,6 +5770,15 @@ describe("ListenPage", () => {
       expect(screen.getByText("Thanks for the report.").closest(".beacons")).not.toBeNull();
       expect(statusLine().textContent).not.toMatch(/Thanks/);
       expect(document.activeElement).toBe(document.querySelector("details.beacons > summary"));
+      // Folding Beacons and nets hides the strip, so its thanks fall back to the status line (#236), and come back on unfold.
+      const toggle = within(document.getElementById("beacons-heading")!).getByRole("button", {
+        name: "Beacons and nets",
+      });
+      act(() => fireEvent.click(toggle));
+      expect(statusLine().textContent).toMatch(/Thanks for the report\./);
+      act(() => fireEvent.click(toggle));
+      expect(statusLine().textContent).not.toMatch(/Thanks/);
+      expect(screen.getByText("Thanks for the report.").closest(".beacons")).not.toBeNull();
     });
 
     // Value: protects=a beacon Listen made while the receiver list is missing (so no run starts) drops the earlier beacon's choice on that band, so the next beacon's answer isn't credited to a ranking made for another beacon; fails_when=listenToBeacon leaves the hook's choice when receivers is undefined; why_new=round-2 edge cases (native adversarial, #74); seam=submitReport and the list hook mocked, real prompt hook and BeaconStrip; no_claim=the server's checks (reports.test)
@@ -5764,15 +5806,21 @@ describe("ListenPage", () => {
       );
     });
 
-    // Value: protects=with the strip out of view (drawer shut, or the strip closed) a beacon question stays on the status line, where it always was; fails_when=it renders into the hidden, inert drawer where no one can see or answer it; why_new=beacon prompt placement; seam=as above; no_claim=none
-    it("keeps a beacon question on the status line when the strip isn't in view", () => {
+    // Value: protects=a folded beacons section sends the beacon reception prompt to the status line; fails_when=the prompt renders inside a hidden section and nobody sees it; why_new=promptInStrip assumed the drawer; seam=useReceptionPrompt + fold state; no_claim=when the prompt is asked
+    it("keeps a beacon question on the status line while the section is folded", () => {
       beaconPrompt();
-      act(() => fireEvent.click(screen.getByRole("button", { name: "Change receiver" })));
+      const toggle = () =>
+        within(document.getElementById("beacons-heading")!).getByRole("button", { name: "Beacons and nets" });
+      act(() => fireEvent.click(toggle()));
       expect(question().closest(".switch-prompt")).not.toBeNull();
       expect(document.querySelector(".beacons")!.textContent).not.toMatch(/Did you hear/);
-      // Back in view, it moves back under its row.
+      // The drawer has no say any more (#236): opening it leaves the question where it is.
       act(() => fireEvent.click(screen.getByRole("button", { name: "Change receiver" })));
+      expect(question().closest(".switch-prompt")).not.toBeNull();
+      // Back in view, it moves back under its row.
+      act(() => fireEvent.click(toggle()));
       expect(question().closest(".beacons")).not.toBeNull();
+      expect(statusLine().textContent).not.toMatch(/Did you hear/);
     });
 
     describe("following the picked beacon", () => {
@@ -5786,7 +5834,7 @@ describe("ListenPage", () => {
       it("says when the picked beacon is on, missed and next, then asks in the same place", () => {
         sessionStorage.clear();
         const view = render(<ListenPage />);
-        openDrawerStrip("beacons");
+        openSectionStrip("beacons");
         act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
         // 12:00:03: its turn is on, but no audio yet, so this turn won't be asked about.
         expect(watchLine()!.textContent).toBe(
@@ -5829,7 +5877,7 @@ describe("ListenPage", () => {
       function listenWithCounts(counts: { lastShownMs: number; dismissals: number }) {
         sessionStorage.setItem("skywave.receptionPrompt", JSON.stringify(counts));
         const view = render(<ListenPage />);
-        openDrawerStrip("beacons");
+        openSectionStrip("beacons");
         act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
         radio.status = { state: "listening", host: london.host, port: london.port, freqKhz: 14_100, mode: "cw" };
         radio.heardAudio = true;
@@ -5863,7 +5911,7 @@ describe("ListenPage", () => {
       it("says Connecting… instead of no question while the receiver connects", () => {
         sessionStorage.clear();
         const view = render(<ListenPage />);
-        openDrawerStrip("beacons");
+        openSectionStrip("beacons");
         act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
         radio.status = { state: "connecting", host: london.host, port: london.port, freqKhz: 14_100, mode: "cw" };
         view.rerender(<ListenPage />);
@@ -5885,7 +5933,7 @@ describe("ListenPage", () => {
       // Value: protects=the pick (and its line and mark) ends when the listener changes receiver themselves, as it does on a retune off the band; fails_when=a stale pick keeps a line or prompt about a beacon the listener walked away from; why_new=beacon watch line (owner: until retune or receiver change); seam=as above; no_claim=none
       it("drops the pick when the listener changes receiver or retunes", () => {
         render(<ListenPage />);
-        openDrawerStrip("beacons");
+        openSectionStrip("beacons");
         act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
         expect(pickedRow()).not.toBeNull();
         act(() => fireEvent.click(screen.getByRole("button", { name: "map listen" })));

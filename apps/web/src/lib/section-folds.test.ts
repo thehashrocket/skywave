@@ -20,6 +20,15 @@ describe("section folds", () => {
     expect(loadFolded()).toEqual(new Set(["map"]));
   });
 
+  // Value: protects=the Beacons and nets fold is remembered, and a value saved before it existed loads with it open (#236); fails_when="beacons" is missing from SECTION_IDS, or an older list without it folds it or throws; why_new=#236 adds the section; seam=localStorage; no_claim=none
+  it("remembers the Beacons and nets fold, and opens it for a value saved before it", () => {
+    saveFolded(new Set(["beacons", "signals"]));
+    expect(localStorage.getItem("skywave.folded")).toBe(JSON.stringify(["beacons", "signals"]));
+    expect(loadFolded()).toEqual(new Set(["beacons", "signals"]));
+    localStorage.setItem("skywave.folded", JSON.stringify(["presets", "map"]));
+    expect(loadFolded()).toEqual(new Set(["presets", "map"]));
+  });
+
   // Value: protects=a damaged or older saved value folds nothing it doesn't know, and never throws, so the page still loads fully open; fails_when=bad JSON or an unknown id crashes the mount effect or folds an arbitrary section; why_new=collapsible sections; seam=localStorage; no_claim=none
   it("ignores unreadable values and unknown ids", () => {
     localStorage.setItem("skywave.folded", "{not json");

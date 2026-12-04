@@ -5,6 +5,7 @@ import {
   ALE_CHANNELS_KHZ,
   followingSlot,
   formatWait,
+  ghostNetTail,
   isTuned,
   KIND_LABELS,
   listenOffered,
@@ -76,19 +77,23 @@ function noteFor(o: Occurrence, tuned: boolean, picked: boolean, connecting: boo
  * and picks a receiver in the net's region; it shows only from 15 minutes
  * before a window opens (owner D9).
  */
-export function GhostNetStrip({ open, onOpenChange, freqKhz, mode, pick, connecting = false, playing = false, onListen }: Props) {
+export function GhostNetStrip({
+  open,
+  onOpenChange,
+  freqKhz,
+  mode,
+  pick,
+  connecting = false,
+  playing = false,
+  onListen,
+}: Props) {
   // The folded summary's status, once a minute (D6); the body's countdowns every second while open.
   const minute = useServerTick(MINUTE);
   const now = useServerTick(SECOND, open);
   const summaryAt = now ?? minute;
   const announce = useAnnouncements(now, pick, connecting, playing);
 
-  let tail: string | null = null;
-  if (summaryAt !== null) {
-    const { onNow, next } = stripRows(summaryAt);
-    if (onNow[0]) tail = `${onNow[0].event.name} on now`;
-    else if (next[0]) tail = `next in ${formatWait(next[0].startMs - summaryAt, false)}`;
-  }
+  const tail = summaryAt === null ? null : ghostNetTail(summaryAt);
 
   return (
     <details className="ghostnet" open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)}>
