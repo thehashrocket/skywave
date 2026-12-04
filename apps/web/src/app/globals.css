@@ -2320,7 +2320,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 /* The toolbar (DD3): Flat|Globe left, location and Center right. Its height is held, so
-   Center appearing doesn't push the map down; on a phone it wraps to two held rows. */
+   Center appearing doesn't push the map down; at ≤520px two rows are held (below). */
 .map-tools {
   display: flex;
   flex-wrap: wrap;
@@ -3255,6 +3255,11 @@ html:has(.tuning-bar:not([hidden])) {
   }
   :root {
     --map-height: 220px;
+  }
+  /* DD3: here the map toolbar can wrap to a second row when Center arrives, so hold
+     both rows (two 44px buttons and the 8px row gap) and the map never moves down. */
+  .map-tools {
+    min-height: calc(2 * 44px + 8px);
   }
   /* Table rows (not the map card, which shares these classes): the name in two lines at
      most, then the place; host and antenna stay on wider screens. */
