@@ -7,9 +7,6 @@ Notable changes to skywave, newest first. Versions come from `VERSION` (four par
 ### Changed
 - **Before you first listen, the waterfall strip says what will show up there:** "Signals show up here as they're heard, often with station names on them." It used to say a blank receiver picks the best one, but that receiver field is in the drawer, which starts shut. It still doesn't repeat "Press Listen", and "Tuning in…" and the line after Stop are unchanged.
 
-### Fixed
-- **On a narrow phone the strip grows to fit its line** instead of cutting off the bottom of it.
-
 ## [0.76.0.0] - 2026-12-03
 
 ### Added
