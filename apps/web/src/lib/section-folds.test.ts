@@ -20,10 +20,18 @@ describe("section folds", () => {
     expect(loadFolded()).toEqual(new Set(["map"]));
   });
 
+  // Value: protects=Strong signals now's fold is remembered, including a save written before #237 moved it first; fails_when="signals" drops out of SECTION_IDS when it is reordered, or loading starts to depend on the saved order; why_new=no test saved or loaded "signals"; seam=localStorage; no_claim=the order saveFolded writes in
+  it("remembers Strong signals now's fold, from a save in the old order too", () => {
+    saveFolded(new Set(["signals"]));
+    expect(loadFolded()).toEqual(new Set(["signals"]));
+    localStorage.setItem("skywave.folded", JSON.stringify(["presets", "map", "signals"]));
+    expect(loadFolded()).toEqual(new Set(["signals", "presets", "map"]));
+  });
+
   // Value: protects=the Beacons and nets fold is remembered, and a value saved before it existed loads with it open (#236); fails_when="beacons" is missing from SECTION_IDS, or an older list without it folds it or throws; why_new=#236 adds the section; seam=localStorage; no_claim=none
   it("remembers the Beacons and nets fold, and opens it for a value saved before it", () => {
     saveFolded(new Set(["beacons", "signals"]));
-    expect(localStorage.getItem("skywave.folded")).toBe(JSON.stringify(["beacons", "signals"]));
+    expect(localStorage.getItem("skywave.folded")).toBe(JSON.stringify(["signals", "beacons"]));
     expect(loadFolded()).toEqual(new Set(["beacons", "signals"]));
     localStorage.setItem("skywave.folded", JSON.stringify(["presets", "map"]));
     expect(loadFolded()).toEqual(new Set(["presets", "map"]));

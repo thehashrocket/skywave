@@ -1818,6 +1818,22 @@ export default function ListenPage() {
   // lit sites, the listener's location and the view choices; it loads once its
   // section nears the screen (D13), never while folded (D32).
   const mapFold = foldOf("map");
+  // Strong signals now starts folded until the visit's first audio (#237, owner 2026-12-03): its
+  // held room would put a blank screen above Saved frequencies on arrival, and opening it with the
+  // first audio joins the page's one deliberate move. A toggle before then is the listener's own.
+  const [signalsTouched, setSignalsTouched] = useState(false);
+  const signalsSaved = foldOf("signals");
+  const signalsFold: Fold =
+    waterfallOpen || signalsTouched
+      ? signalsSaved
+      : {
+          folded: true,
+          onToggle: () => {
+            setSignalsTouched(true);
+            // Open it: a saved fold is cleared as a toggle would; an open one stays open.
+            if (signalsSaved.folded) signalsSaved.onToggle();
+          },
+        };
   const [mapSection, setMapSection] = useState<HTMLElement | null>(null);
   const world = useWorldMapLayers({
     schedule,
@@ -2529,8 +2545,24 @@ export default function ListenPage() {
         />
       )}
 
-      {/* Above Find a station and Strong signals now (#89): a listener working from saved
-          frequencies reaches them without scrolling past both. */}
+      {/* Right under the waterfall and any decoded text (#237): the scan of the receiver playing now
+          pairs with the waterfall, so it comes before the sections the listener browses. */}
+      <SignalList
+        fold={signalsFold}
+        scan={scan}
+        scanOff={radio.scanOff}
+        listening={status.state === "listening"}
+        freqKhz={freqKhz}
+        scanDelayMs={pickBest.settled ? AUTO_SCAN_MS : WATCH_MS + AUTO_SCAN_MS}
+        checking={!pickBest.settled}
+        waitsForOpen={!scanSeen}
+        onTune={(khz) => changeFreq(khz, modeAt(khz) ?? "am")}
+        onScanAgain={() => startScan(true)}
+        stationAt={stationAt}
+      />
+
+      {/* Above Find a station (#89): a listener working from saved frequencies reaches them
+          without scrolling past it. */}
       <Presets
         fold={foldOf("presets")}
         freqKhz={freqKhz}
@@ -2631,20 +2663,6 @@ export default function ListenPage() {
         connecting={busy && !playingAudio}
         playing={playingAudio}
         onListen={listenToSignal}
-      />
-
-      <SignalList
-        fold={foldOf("signals")}
-        scan={scan}
-        canScan={canScan}
-        listening={status.state === "listening"}
-        freqKhz={freqKhz}
-        scanDelayMs={pickBest.settled ? AUTO_SCAN_MS : WATCH_MS + AUTO_SCAN_MS}
-        checking={!pickBest.settled}
-        waitsForOpen={!scanSeen}
-        onTune={(khz) => changeFreq(khz, modeAt(khz) ?? "am")}
-        onScanAgain={() => startScan(true)}
-        stationAt={stationAt}
       />
 
       <SiteFooter onPlayer />
