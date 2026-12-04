@@ -468,6 +468,17 @@ describe("globals.css", () => {
     }
   });
 
+  // Value: protects=DD3 the map toolbar holds one 44px row on wide screens and two (plus the row gap) at ≤520px, so the Center button appearing never pushes the map down on a phone where it wraps; fails_when=the phone rule is dropped or holds one row, or the row gap changes without the held height; why_new=TODOS "World map: hold the toolbar's second row on phones" (DD3 was shipped with one row); seam=globals.css text; no_claim=where the toolbar really wraps (a browser check)
+  it("holds two map toolbar rows on phones", () => {
+    expect(ruleBody(".map-tools")).toMatch(/min-height:\s*44px\s*;/);
+    const gap = /gap:\s*(\d+)px/.exec(ruleBody(".map-tools"))?.[1];
+    expect(gap, "row gap").toBe("8");
+    expect(
+      declares(mediaBlock("(max-width: 520px)"), ".map-tools", /min-height:\s*calc\(2 \* 44px \+ 8px\)\s*;/),
+      "two rows and the gap held at ≤520px",
+    ).toBe(true);
+  });
+
   // Value: protects=the stylesheet's data-theme values and the head script's storage key come from lib/theme.ts; fails_when=either side renames a value or the key; why_new=#227 split the choice between CSS and a script; seam=THEME_SCRIPT is the only writer of data-theme before hydration; no_claim=the script running in a browser (lib/theme tests)
   it("reads the data-theme values lib/theme.ts writes", () => {
     const named = new Set([...css.matchAll(/data-theme="(\w+)"/g)].map((m) => m[1]!));
