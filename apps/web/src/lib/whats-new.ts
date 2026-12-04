@@ -21,7 +21,7 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
-    version: "0.73.2.0",
+    version: "0.74.0.0",
     date: "2026-12-03",
     issue: 241,
     title: "Small text is easier to read",
