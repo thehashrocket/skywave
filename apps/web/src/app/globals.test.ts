@@ -405,6 +405,18 @@ describe("globals.css", () => {
     expect(ruleBody(".console-intro > span[aria-hidden]")).toMatch(/visibility:\s*hidden\s*;/);
   });
 
+  // Value: protects=the idle waterfall strip grows to fit its line when it wraps on a narrow phone, not cutting it off (#238); fails_when=the shut screen stops being a grid, the picture or line leaves the shared cell, or the line goes back to absolute; why_new=nothing read these rules and jsdom applies no CSS; seam=none; no_claim=reads the CSS, does not measure the strip (jsdom has no layout, and 80px at 288px was a browser check)
+  it("lets the idle waterfall strip grow to fit its wrapped line", () => {
+    const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const shut = ".waterfall:not([data-open])";
+    expect(declares(text, `${shut} .waterfall-screen`, /display:\s*grid\s*;/), "shut screen is a grid").toBe(true);
+    for (const child of [".waterfall-picture", ".waterfall-empty"]) {
+      const selector = `${shut} .waterfall-screen > ${child}`;
+      expect(declares(text, selector, /grid-area:\s*1\s*\/\s*1\s*;/), `${child} in the shared cell`).toBe(true);
+    }
+    expect(declares(text, `${shut} .waterfall-empty`, /position:\s*static\s*;/), "line in the flow").toBe(true);
+  });
+
   // Value: protects=the open audio waterfall's "Nothing is playing" / "Tuning in…" line (#178) sits on the same dark chip as the wide view's notes, over the picture left after Stop; fails_when=the data-open selector leaves the chip rule, or the chip loses its --enamel-deep ground; why_new=Waterfall.test checks the span exists but jsdom applies no CSS and nothing read this rule; seam=none; no_claim=jsdom has no layout, so this reads the CSS and does not prove the chip's contrast over every picture
   it("puts the open waterfall's empty line on the wide view's chip", () => {
     for (const selector of [".waterfall[data-wide] .waterfall-empty > span", ".waterfall[data-open] .waterfall-empty > span"]) {

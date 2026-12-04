@@ -1626,6 +1626,20 @@ html:has(.tuning-bar:not([hidden])) {
   height: 56px;
 }
 
+/* The line shares the strip's one grid cell, so on a narrow phone, where it wraps to three lines,
+   the strip grows to fit it instead of cutting it off (#238). */
+.waterfall:not([data-open]) .waterfall-screen {
+  display: grid;
+}
+.waterfall:not([data-open]) .waterfall-screen > .waterfall-picture,
+.waterfall:not([data-open]) .waterfall-screen > .waterfall-empty {
+  grid-area: 1 / 1;
+}
+.waterfall:not([data-open]) .waterfall-empty {
+  position: static;
+  padding-block: 4px;
+}
+
 /* Only a live waterfall can be clicked to tune. */
 .waterfall-screen[data-active] {
   cursor: crosshair;
