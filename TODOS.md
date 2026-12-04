@@ -149,6 +149,18 @@
 
 ## Web app
 
+### Strong signals now: size the finished note for a 3-digit hidden count (#237 follow-up)
+
+**What:** In `apps/web/src/components/SignalList.tsx`, the second `.signals-sizer` copy reads "20 digital or noise signals aren't listed." The radio service doesn't cap `hidden` (`apps/radio/skywave_radio/scan.py` `summarize`), so a noisy or jammed receiver can report 100 or more. That finished note is then a character longer than its size copy, and at some widths its last line is cut by `contain: size; overflow: hidden` with no tooltip. Use a 3-digit count in the sizer (for example "999 …"), and correct the comment over `.signals-note > [role="status"]` in `globals.css`, which says long counts get a title (only the error note has one).
+
+**Why:** Found by three readers in #237's final review (red-team, adversarial, Codex); the owner shipped it as a PR note with this follow-up (2026-12-04). A cut note hides that the list leaves signals out, and the section keeps its height, so the fix can't move the page.
+
+**Context:** Check that the sizer still matches the longest real note at 320px and with large text. Screen readers already hear the whole note.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ### Flaky test: station changes page sometimes sees a third refresh section
 
 **What:** `apps/web/src/app/stations/[slug]/page.test.tsx:347`, "schedule changes (#127) > lists the changes by refresh, and renders without them when the log can't be read", failed once on branch `worktree-issue_200` (2026-11-29):
