@@ -5915,38 +5915,54 @@ describe("ListenPage", () => {
     const question = () => screen.getByText(/Did you hear 4U1UN/);
     const statusLine = () => document.querySelector(".switch-prompt")!;
 
-    // Value: protects=a beacon question that appears while the listener is busy (typing in the frequency field, the volume slider or the dial's SVG slider focused, or a pointer pressed) doesn't scroll the page then, nor in the same instant they let go (a click or drag would be lost or moved, a Stop included), and scrolls into view once at the next check after they're free (owner, #236 review rounds 3-5); fails_when=PromptRow scrolls while something busy has focus or a pointer is down, misses the SVG dial, never scrolls later, or scrolls twice; why_new=the scroll into view is new in #236; seam=scrollIntoView stubbed (jsdom has none), pointer events fired on the document, real prompt hook and BeaconStrip; no_claim=a dropdown (the page's only select can't take focus in this setup; same check as the textarea), a real browser's focus rules on click (Safari doesn't focus range inputs: the pointer check covers that), contenteditable
-    it.each<[string, () => () => void]>([
+    // Value: protects=a beacon question that appears while the listener is busy (typing in the frequency field, using the volume slider or the dial's SVG slider, or a pointer pressed) doesn't scroll the page then, nor in the same instant they stop (a click or drag would be lost or moved, a Stop included), and scrolls into view once soon after they're free; a slider that keeps focus after use counts as free once left alone for 1.5 s, and a press whose release the page never sees (a context menu, leaving the window) stops counting (owner, #236 review rounds 3-5 and the final review); fails_when=PromptRow scrolls while something busy has focus, a slider is in use or a pointer is down, misses the SVG dial, treats a slider's focus alone as busy, keeps a press stuck after a context menu or window blur, never scrolls later, or scrolls twice; why_new=the scroll into view is new in #236; seam=scrollIntoView stubbed (jsdom has none), pointer, input and key events fired on the document, window blur fired, real prompt hook and BeaconStrip; no_claim=a dropdown (the page's only select can't take focus in this setup; same check as the textarea), a real browser's focus rules on click (Safari doesn't focus range inputs: the pointer check covers that), contenteditable, a real drag's event stream
+    it.each<[string, () => { tick?: () => void; release: () => void }]>([
       [
         "typing in the frequency field",
         () => {
           const el = screen.getByLabelText("Frequency in kilohertz") as HTMLInputElement;
           act(() => el.focus());
-          return () => act(() => el.blur());
+          return { release: () => act(() => el.blur()) };
         },
       ],
       [
-        "on the volume slider",
+        "using the volume slider, which keeps focus after",
         () => {
           const el = screen.getByLabelText("Volume") as HTMLInputElement;
           act(() => el.focus());
-          return () => act(() => el.blur());
+          // Stopping use leaves focus on the slider: it counts as free once left alone.
+          return { tick: () => fireEvent.input(el), release: () => {} };
         },
       ],
       [
-        "on the tuning dial",
+        "using the tuning dial, which keeps focus after",
         () => {
           const el = screen.getByRole("slider", { name: "Tuning dial" }) as unknown as SVGElement;
           act(() => el.focus());
           expect(document.activeElement).toBe(el);
-          return () => act(() => el.blur());
+          // A key the dial ignores: a real arrow would retune and end the beacon pick.
+          return { tick: () => fireEvent.keyDown(el, { key: "Shift" }), release: () => {} };
         },
       ],
       [
         "pressing the pointer",
         () => {
           fireEvent.pointerDown(document.body);
-          return () => fireEvent.pointerUp(document.body);
+          return { release: () => fireEvent.pointerUp(document.body) };
+        },
+      ],
+      [
+        "pressing the pointer, released into a context menu",
+        () => {
+          fireEvent.pointerDown(document.body);
+          return { release: () => fireEvent.contextMenu(document.body) };
+        },
+      ],
+      [
+        "pressing the pointer, released in another window",
+        () => {
+          fireEvent.pointerDown(document.body);
+          return { release: () => fireEvent.blur(window) };
         },
       ],
     ])("waits to scroll to a beacon question while the listener is %s", (_, busy) => {
@@ -5960,18 +5976,25 @@ describe("ListenPage", () => {
         radio.status = { state: "listening", host: london.host, port: london.port, freqKhz: 14_100, mode: "cw" };
         radio.heardAudio = true;
         view.rerender(<ListenPage />);
-        const release = busy();
-        act(() => vi.advanceTimersByTime(190_000));
+        const { tick, release } = busy();
+        // Busy throughout, a second at a time (a slider being moved now and then).
+        const busyFor = (ms: number) => {
+          for (let t = 0; t < ms; t += 1_000) {
+            tick?.();
+            act(() => vi.advanceTimersByTime(1_000));
+          }
+        };
+        busyFor(190_000);
         const line = question().closest(".beacons-prompt-line");
         expect(line).not.toBeNull();
         const scrolls = () => scroll.mock.contexts.filter((el) => el === line).length;
         expect(scrolls()).toBe(0);
-        act(() => vi.advanceTimersByTime(2_000));
+        busyFor(2_000);
         expect(scrolls()).toBe(0);
         release();
-        // Not in the instant they let go (mid-click), but at the next check.
+        // Not in the instant they let go (mid-click), but soon after (a slider: 1.5 s after its last use).
         expect(scrolls()).toBe(0);
-        act(() => vi.advanceTimersByTime(600));
+        act(() => vi.advanceTimersByTime(2_100));
         expect(scrolls()).toBe(1);
         act(() => vi.advanceTimersByTime(5_000));
         expect(scrolls()).toBe(1);

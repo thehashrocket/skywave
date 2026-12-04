@@ -89,32 +89,53 @@ export function watchText(w: BeaconWatch): { text: string; countdown?: string; a
     : { text: `Listening for ${w.call}: next on ${(w.bandKhz / 1000).toFixed(3)} in `, countdown };
 }
 
-// A mouse button, finger or pen is down somewhere on the page (tracked from the first
-// strip render, so a press already under way when a question appears is known).
+// A mouse button, finger or pen is down somewhere on the page, and when the listener last
+// pressed, released, typed or moved a control (tracked from the first strip render, so a
+// press already under way when a question appears is known). A release the page never
+// sees (a context menu that takes it, leaving the window mid-press) also ends the press.
 let pointerPressed = false;
+let lastInputAt = -Infinity;
 let trackingPointer = false;
 function trackPointer() {
   if (trackingPointer || typeof document === "undefined") return;
   trackingPointer = true;
+  const touched = () => {
+    lastInputAt = Date.now();
+  };
   const up = () => {
     pointerPressed = false;
+    touched();
   };
-  document.addEventListener("pointerdown", () => (pointerPressed = true), true);
-  document.addEventListener("pointerup", up, true);
-  document.addEventListener("pointercancel", up, true);
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      pointerPressed = true;
+      touched();
+    },
+    true,
+  );
+  for (const type of ["pointerup", "pointercancel", "contextmenu", "dragstart"]) document.addEventListener(type, up, true);
+  for (const type of ["keydown", "input"]) document.addEventListener(type, touched, true);
+  window.addEventListener("blur", () => (pointerPressed = false));
 }
+
+/** How long a slider counts as in use after the listener last pressed, dragged or keyed it. */
+const SLIDER_QUIET_MS = 1_500;
 
 /**
  * The listener is busy, so a scroll now would move the page away from their typing, or
  * under a pressed pointer (a click would be lost, a Stop included; a drag on the volume or
- * the dial would change what they hear): a pointer is down, or focus is on a text field,
- * a dropdown, anything editable, or a slider (the volume's range input, the dial's SVG).
+ * the dial would change what they hear): a pointer is down, focus is on a text field, a
+ * dropdown or anything editable, or they used a slider (the volume's range input, the
+ * dial's SVG) within the last 1.5 s. A slider keeps focus after a drag, so its focus alone
+ * doesn't count: a listener who set the volume and sat back is free (owner, #236).
  */
 function listenerBusy(): boolean {
   if (pointerPressed) return true;
   const el = document.activeElement;
   if (!el) return false;
-  if (el.getAttribute("role") === "slider") return true;
+  if (el.getAttribute("role") === "slider" || (el instanceof HTMLInputElement && el.type === "range"))
+    return Date.now() - lastInputAt < SLIDER_QUIET_MS;
   if (!(el instanceof HTMLElement)) return false;
   if (el.isContentEditable || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
   return (
@@ -147,9 +168,9 @@ function PromptRow({
   const note = why && NO_QUESTION[why];
   // The strip sits below the World map (#236), often scrolled away by the time the
   // question comes: bring it into view when it appears, only as far as needed (owner).
-  // Not while the listener is busy (typing, a dropdown, a slider, a pointer pressed):
+  // Not while the listener is busy (typing, a dropdown, a slider in use, a pointer pressed):
   // then at the first check that finds them free, if the question is still up, so never
-  // mid-click or mid-drag (owner, review rounds 3-5).
+  // mid-click or mid-drag (owner, review rounds 3-5; a slider left focused is free, #236).
   const promptRef = useRef<HTMLDivElement>(null);
   const asking = Boolean(prompt);
   useEffect(trackPointer, []);
