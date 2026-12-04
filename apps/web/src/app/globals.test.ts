@@ -244,8 +244,8 @@ describe("globals.css", () => {
     }
   });
 
-  // Value: protects=Strong signals now's list is a box of one height whatever it holds (#237, owner 2026-12-03: 4 rows, reading across, scrolling inside): every row one fixed height, the box exactly 4 of them with their rule lines, overflow scrolling inside, and the presets' across-filling grid kept; fails_when=a row's height follows its content again, the box loses its height or scroll, or the list goes back to columns that can't scroll; why_new=the fixed-height box replaced held rows; seam=none; no_claim=real heights (measured in Chrome 2026-12-03: 70.2px rows, 281px box at 1250/800/390px wide)
-  it("makes Strong signals now's list a fixed box of 4 rows", () => {
+  // Value: protects=Strong signals now's list is a box of one height whatever it holds (#237, owner 2026-12-03: 4 rows, reading across, scrolling inside; 4½ so a half row shows more is below, owner 2026-12-04): every row one fixed height, its dB line kept to one line, the box 4½ of them with their rule lines, overflow scrolling inside, and the presets' across-filling grid kept; fails_when=a row's height follows its content again, the box loses its height or scroll, or the list goes back to columns that can't scroll; why_new=the fixed-height box replaced held rows; seam=none; no_claim=real heights (measured in Chrome)
+  it("makes Strong signals now's list a fixed box of 4½ rows", () => {
     const signalList = readFileSync(new URL("../components/SignalList.tsx", import.meta.url), "utf8");
     expect(signalList).toMatch(/"presets-list signals-list"/);
     expect(ruleBody(".presets-list")).toMatch(/display:\s*grid/);
@@ -254,15 +254,19 @@ describe("globals.css", () => {
     expect(ruleBody(".signals .preset-tune")).toMatch(/height:\s*var\(--signal-row\)/);
     expect(ruleBody(".signals")).toMatch(/--signal-li:\s*calc\(var\(--signal-row\) \+ 1px\)/);
     expect(ruleBody(".signals-list")).toMatch(/grid-auto-rows:\s*var\(--signal-li\)/);
-    expect(ruleBody(".signals-list")).toMatch(/height:\s*calc\(4 \* var\(--signal-li\)\)/);
+    expect(ruleBody(".signals-list")).toMatch(/height:\s*calc\(4\.5 \* var\(--signal-li\)\)/);
+    expect(ruleBody(".signal-strength")).toMatch(/white-space:\s*nowrap/);
+    expect(ruleBody(".signal-strength")).toMatch(/overflow:\s*hidden/);
     expect(ruleBody(".signals-list")).toMatch(/overflow-y:\s*auto/);
   });
 
-  // Value: protects=the rest of the section can't change height either (#237): the note shares one grid cell with invisible copies of its longest wordings, and the stand-in for Scan again before the first scan is invisible with the button's box; fails_when=the note's grid cell or the sizers' hiding goes, or the Scan again stand-in shows or loses its box; why_new=the fixed-height box; seam=none; no_claim=real heights (source text only)
+  // Value: protects=the rest of the section can't change height either (#237): the note shares one grid cell with invisible copies of its longest wordings and takes no height of its own (contain: size), so a longer one is cut rather than growing the section (owner 2026-12-04), and the stand-in for Scan again before the first scan is invisible with the button's box; fails_when=the note's grid cell or the sizers' hiding goes, or the Scan again stand-in shows or loses its box; why_new=the fixed-height box; seam=none; no_claim=real heights (source text only)
   it("keeps Strong signals now's note and Scan again at one height", () => {
     expect(ruleBody(".signals-note")).toMatch(/display:\s*grid/);
     expect(ruleBody(".signals-note > *")).toMatch(/grid-area:\s*1 \/ 1/);
     expect(ruleBody(".signals-sizer")).toMatch(/visibility:\s*hidden/);
+    expect(ruleBody('.signals-note > [role="status"]')).toMatch(/contain:\s*size/);
+    expect(ruleBody('.signals-note > [role="status"]')).toMatch(/overflow:\s*hidden/);
     expect(ruleBody(".signals-again[data-held]")).toMatch(/visibility:\s*hidden/);
     expect(ruleBody(".signals-again")).toMatch(/display:\s*inline-block/);
     // The held rows, Show all and waiting-note holds they replace are gone.

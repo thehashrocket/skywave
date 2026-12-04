@@ -208,7 +208,7 @@ describe("SignalList", () => {
     expect(view.container.querySelector(".signals")).toBeNull();
   });
 
-  // Value: protects=Scan again on the same receiver keeps its rows up while it runs, another receiver's scan shows none of them, and a failure's rows don't come back on the retry (#237, owner 2026-12-03); fails_when=a rescan blanks the list, another receiver shows this one's rows, or the replaced rows return; why_new=continuity rulings kept with the box; seam=none; no_claim=none beyond protects
+  // Value: protects=Scan again on the same receiver keeps its rows up while it runs, another receiver's scan shows none of them, and a failure's rows don't come back on the retry (#237, owner 2026-12-03); fails_when=a rescan blanks the list, another receiver shows this one's rows, the replaced rows return, or a failure's text loses its title (its note can be cut, owner 2026-12-04); why_new=continuity rulings kept with the box; seam=none; no_claim=none beyond protects
   it("keeps a receiver's rows up while it's scanned again, until a failure replaces them", () => {
     const onScanAgain = vi.fn();
     const props = { scanOff: false, listening: true, freqKhz: 9_420, scanDelayMs: 10_000, checking: false };
@@ -242,6 +242,8 @@ describe("SignalList", () => {
       />,
     );
     expect(screen.getByRole("status").textContent).toContain("Couldn't scan this receiver: full.");
+    // The receiver's text can outrun the note's height and be cut there (CSS): it's whole in the title.
+    expect(screen.getByRole("status").querySelector("p")!.title).toBe("Couldn't scan this receiver: full.");
     expect(rows()).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Scan again" }));
     expect(onScanAgain).toHaveBeenCalledTimes(1);

@@ -1963,8 +1963,9 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 /* Strong signals now sits above the page's Listens (#237), so its list is a box of one height
-   whatever it holds (owner, 2026-12-03): 4 rows tall at every width, scrolling inside when
-   longer. It keeps the presets' grid, filling across: strongest top-left, then right. */
+   whatever it holds (owner, 2026-12-03): 4½ rows tall at every width, scrolling inside when
+   longer; the half row shows there's more below where scrollbars are hidden (Mac, phones).
+   It keeps the presets' grid, filling across: strongest top-left, then right. */
 .signals {
   --signal-row: calc(18px + 3.2rem);
   /* A row and its rule line. */
@@ -1974,7 +1975,7 @@ html:has(.tuning-bar:not([hidden])) {
 .signals-list {
   grid-auto-rows: var(--signal-li);
   align-content: start;
-  height: calc(4 * var(--signal-li));
+  height: calc(4.5 * var(--signal-li));
   /* No overscroll-behavior: a swipe that reaches the box's end carries on down the page. */
   overflow-y: auto;
 }
@@ -1998,6 +1999,14 @@ html:has(.tuning-bar:not([hidden])) {
 
 .signals-note > * {
   grid-area: 1 / 1;
+}
+
+/* The shown note takes no height of its own (contain: size), so the sizers alone set it; a longer
+   one (a receiver's refusal text, a long count) is cut at that height, its whole text in its
+   title (owner, 2026-12-04). */
+.signals-note > [role="status"] {
+  contain: size;
+  overflow: hidden;
 }
 
 .signals-sizer {
@@ -2031,6 +2040,10 @@ html:has(.tuning-bar:not([hidden])) {
 .signal-strength {
   font-size: var(--fs-sm);
   color: var(--muted);
+  /* One line: rows are a fixed height (#237), so a wrapped line would draw over the next row. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .signals .preset-tune:hover .signal-strength {
