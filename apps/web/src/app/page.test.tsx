@@ -1096,13 +1096,13 @@ describe("ListenPage", () => {
     ];
     try {
       render(<ListenPage />);
-      // Its row shows Priyom's frequency, then the dial, in two pieces a phone cell may wrap between (owner, #148).
+      // Its row shows Priyom's frequency, then the dial, in two pieces a phone cell may wrap between (owner, #148), in kHz like the rest of the page (#239).
       const cell = document.querySelector('tr[data-slug="f06"] .sched-freq')!;
-      expect(cell.textContent).toBe("17532 kHz RTTY · dial 17529.875 USB");
+      expect(cell.textContent).toBe("17,532 kHz RTTY · dial 17,529.875 USB");
       expect(cell.classList.contains("sched-freq-split")).toBe(true);
       expect([...cell.querySelectorAll(".sched-freq-parts > span")].map((e) => e.textContent)).toEqual([
-        "17532 kHz RTTY",
-        "· dial 17529.875 USB",
+        "17,532 kHz RTTY",
+        "· dial 17,529.875 USB",
       ]);
       act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to F06 on/ })));
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 17_529.875, mode: "usb" }));

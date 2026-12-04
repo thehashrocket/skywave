@@ -35,12 +35,36 @@ export function channelText(ch: SignalChannel): string {
 
 /**
  * channelText in its pieces: one for an ordinary channel; for a Priyom RTTY slot
- * the listed frequency and "· dial ...", which a narrow cell may put on two lines.
+ * the listed frequency and "· dial ...". The main page's rows use channelKhzParts.
  */
-export function channelParts(ch: SignalChannel): [string] | [string, string] {
+function channelParts(ch: SignalChannel): [string] | [string, string] {
   if (ch.listedKhz !== undefined) return [`${ch.listedKhz} kHz RTTY`, `· dial ${ch.khz} ${MODE_LABELS[ch.mode]}`];
   const decimals = Number.isInteger(ch.khz) ? 0 : Math.min(3, (String(ch.khz).split(".")[1] ?? "").length);
   return [`${mhz(ch.khz, 3 + decimals)} ${MODE_LABELS[ch.mode]}`];
+}
+
+/** kHz as Find a station prints it: comma grouping, only the decimals the channel has (up to three). */
+const khzDigits = (khz: number) => khz.toLocaleString("en-US", { maximumFractionDigits: 3 });
+
+/**
+ * channelParts in kHz, for the main page's Signal stations rows, where every other
+ * frequency is kHz (#239): "7,850 USB", "3,363.5 USB", and for a Priyom RTTY slot
+ * "11,046 kHz RTTY" and "· dial 11,043.875 USB". The station pages keep MHz (owner, #239).
+ */
+export function channelKhzParts(ch: SignalChannel): [string] | [string, string] {
+  const mode = MODE_LABELS[ch.mode];
+  if (ch.listedKhz !== undefined) return [`${khzDigits(ch.listedKhz)} kHz RTTY`, `· dial ${khzDigits(ch.khz)} ${mode}`];
+  return [`${khzDigits(ch.khz)} ${mode}`];
+}
+
+/**
+ * channelKhzParts as a screen reader should say it, with kHz on every number (#239):
+ * "4,625 kHz USB", "11,046 kHz RTTY, dial 11,043.875 kHz USB".
+ */
+export function channelKhzSpoken(ch: SignalChannel): string {
+  const mode = MODE_LABELS[ch.mode];
+  if (ch.listedKhz !== undefined) return `${khzDigits(ch.listedKhz)} kHz RTTY, dial ${khzDigits(ch.khz)} kHz ${mode}`;
+  return `${khzDigits(ch.khz)} kHz ${mode}`;
 }
 
 /**
