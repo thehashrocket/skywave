@@ -140,8 +140,8 @@ type Props = {
   schedule: MapSchedule;
   /** The receiver playing, for the caption's "heard via" (D27). */
   heardVia?: HeardVia;
-  /** Tune on a station row (D8, D17). */
-  onTune: (row: StationRow, site: StationSite) => void;
+  /** Tune on a station row (D8, D17); says what it started, for the status line. */
+  onTune: (row: StationRow, site: StationSite) => MapTuneResult;
 };
 
 /** The location note's words for each state (DD9); null keeps the line's height, empty. */
@@ -168,6 +168,9 @@ function locationNote(state: LocationState): string | null {
  * toolbar (DD3), the location note (DD22) and the caption (DD4); under it the
  * legend (DD16) and the on-air list (DD5).
  */
+/** What a map Tune started: the dial moved while listening, or while a receiver is still connecting; a search; nothing. */
+export type MapTuneResult = "tuned" | "tuning" | "finding" | null;
+
 export function MapPanel({
   admitted,
   busy = false,
@@ -191,7 +194,7 @@ export function MapPanel({
   const senders = useMemo(() => (navtex ? navtexSenders(navtex).length : 0), [navtex]);
   const [centerRequest, setCenterRequest] = useState(0);
   // Why the map can't show, and whether its code may be gone (a deploy
-  // replaced it), which a reload fixes and Retry can't.
+  // replaced it), which a reload fixes and Retry may not.
   const [failure, setFailure] = useState<{ reason: string; codeGone: boolean } | null>(null);
   // Retry remounts the adapter, which removes the old map first.
   const [attempt, setAttempt] = useState(0);
@@ -228,8 +231,17 @@ export function MapPanel({
     [attempt],
   );
   const onUserMove = useCallback(() => setFollow("stay"), []);
-  // gstack-shortcut(dec-3318f2fa): a stale MapLibre worker (404 after an upgrade deploy) fails here with Retry only, upgrade when maplibre-gl is bumped
-  const onFail = useCallback((reason: string) => setFailure({ reason, codeGone: false }), []);
+  // Shown at once with Retry. If the check then says the map's worker is from before an
+  // upgrade deploy (the route said 410), this same failure adds Reload page. Retry stays:
+  // the browser may still hold the old worker, which the server can't see (owner, Step 11).
+  // A late answer after Retry, or after a newer failure, changes nothing.
+  const onFail = useCallback((reason: string, workerCheck?: Promise<boolean>) => {
+    const shown = { reason, codeGone: false };
+    setFailure(shown);
+    void workerCheck?.then((gone) => {
+      if (gone) setFailure((f) => (f === shown ? { ...shown, codeGone: true } : f));
+    });
+  }, []);
   const onBoundaryError = useCallback((reason: string, codeGone: boolean) => setFailure({ reason, codeGone }), []);
   const frameRef = useRef<HTMLDivElement>(null);
 
@@ -294,12 +306,23 @@ export function MapPanel({
     summary?.scrollIntoView?.({ block: "nearest" });
   };
 
-  // DD11: Tune never scrolls; a polite status line says what was tuned.
+  // DD11: Tune never scrolls; a polite status line says what Tune started: the dial
+  // moved, or a receiver search. Nothing started (no receiver list yet): it stays
+  // quiet, and the page's status row says why.
   const [tuned, setTuned] = useState("");
   const tune = useCallback(
     (row: StationRow, site: StationSite) => {
-      setTuned(`Tuned to ${khzText(row.khz)}, ${row.station}`);
-      onTune(row, site);
+      const result = onTune(row, site);
+      const what = `${khzText(row.khz)}, ${row.station}`;
+      setTuned(
+        result === "tuned"
+          ? `Tuned to ${what}`
+          : result === "tuning"
+            ? `Tuning to ${what}`
+            : result === "finding"
+              ? `Finding a receiver for ${what}`
+              : "",
+      );
     },
     [onTune],
   );

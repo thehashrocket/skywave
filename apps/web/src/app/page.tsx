@@ -3,7 +3,7 @@
 import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Dial } from "@/components/Dial";
 import { FrequencyReadout } from "@/components/FrequencyReadout";
-import { MapPanel } from "@/components/MapPanel";
+import { MapPanel, type MapTuneResult } from "@/components/MapPanel";
 import { Presets } from "@/components/Presets";
 import { SectionBody, SectionHeading } from "@/components/SectionHeading";
 import { ReceiverPicker, type Playing } from "@/components/ReceiverPicker";
@@ -929,7 +929,7 @@ export default function ListenPage() {
    * tunes read the dial from here.
    */
   const pickBestAt = useCallback(
-    (khz: number, m: Mode, from: "search" | "browse" | "station" | "map", station?: string) => {
+    (khz: number, m: Mode, from: "search" | "browse" | "station" | "map", station?: string): boolean => {
       const k = clampKhz(khz);
       noteSearchPick(station === undefined ? null : { station, khz: k, mode: m });
       latest.current = { freqKhz: k, mode: m };
@@ -937,7 +937,9 @@ export default function ListenPage() {
       setMode(m);
       // Nothing to try (no list, or nothing covers it): whatever plays is asked for
       // the frequency instead, so the dial settles on what really plays, as beacon Listen does.
-      if (!startPickBest(from)) sendRetune({ freqKhz: k, mode: m });
+      const started = startPickBest(from);
+      if (!started) sendRetune({ freqKhz: k, mode: m });
+      return started;
     },
     [startPickBest, sendRetune, noteSearchPick],
   );
@@ -1786,7 +1788,7 @@ export default function ListenPage() {
    * run favours the broadcaster the listener chose.
    */
   const tuneStation = useCallback(
-    (row: StationRow, site?: StationSite | null) => {
+    (row: StationRow, site?: StationSite | null): MapTuneResult => {
       const k = clampKhz(row.khz);
       const m = row.mode ?? guessMode(k);
       const station = row.slug ? findStation(row.slug) : undefined;
@@ -1797,22 +1799,31 @@ export default function ListenPage() {
         // ranks, but not a Listen (owner 2026-12-03): no "Did you hear it?" and no
         // signal-pick row, only the map Tune's own "map" run (#61 tells it from a station page's).
         noteSearchPick({ station: row.listed, khz: k, mode: m });
-        listenAt(k, m, (list) => rankForSignal(list, tx, k, sunPosition(serverNow()), noiseRef.current), "map");
+        const started = listenAt(
+          k,
+          m,
+          (list) => rankForSignal(list, tx, k, sunPosition(serverNow()), noiseRef.current),
+          "map",
+        );
         // With no list, the page message points at the drawer's Receiver field and Try again.
         if (receivers === undefined) setDrawerOpen(true);
         // After the run starts, which ends any earlier pick.
         setSignalPick(station?.tx ? { slug: station.slug, khzs: stationKhzs(station, k), listened: false } : null);
-        return;
+        return started ? "finding" : null;
       }
+      let result: MapTuneResult;
       if (busy) {
         noteSearchPick({ station: row.listed, khz: k, mode: m });
         notePick(k);
         changeFreq(k, m);
-      } else pickBestAt(k, m, "map", row.listed);
+        // Not "Tuned to" until a receiver plays: a connecting one may still fail.
+        result = status.state === "listening" ? "tuned" : "tuning";
+      } else result = pickBestAt(k, m, "map", row.listed) ? "finding" : null;
       if (station?.tx) setSignalPick({ slug: station.slug, khzs: stationKhzs(station, k), listened: false });
       else setSignalPick(null);
+      return result;
     },
-    [busy, noteSearchPick, notePick, changeFreq, pickBestAt, listenAt, receivers],
+    [busy, status.state, noteSearchPick, notePick, changeFreq, pickBestAt, listenAt, receivers],
   );
   // The offered receiver first, then the rest that cover the dial, minus the
   // one playing and any it would leave out; the whole list names the way back.
