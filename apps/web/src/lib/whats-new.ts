@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.73.1.0",
+    date: "2026-12-03",
+    title: "Get the World map back after an update",
+    body: "If a tab left open across an update can’t draw the World map, it now offers Reload page beside Retry. A screen reader also hears what a map Tune did: tuned, still tuning, or finding a receiver. On phones the map’s toolbar no longer jumps.",
+  },
+  {
     version: "0.73.0.0",
     date: "2026-12-03",
     title: "See the receivers and transmitters on a world map",
