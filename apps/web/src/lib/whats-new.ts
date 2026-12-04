@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.77.2.0",
+    date: "2026-12-04",
+    issue: 240,
+    title: "Signal stations fills the page",
+    body: "On a wide screen Signal stations now spans the page instead of stopping halfway, and the station names line up from one group to the next. Phones look as before.",
+  },
+  {
     version: "0.77.1.0",
     date: "2026-12-04",
     issue: 238,

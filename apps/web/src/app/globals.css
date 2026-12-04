@@ -2863,6 +2863,18 @@ html:has(.tuning-bar:not([hidden])) {
   background: var(--enamel-raised);
   border-radius: var(--radius-panel);
 }
+/* Signal stations' tables span the column like the sections around them (#240, owner:
+   full-width tables, not groups as columns); the beacon and GhostNet strips keep 34rem. */
+.signals .sched-strip {
+  max-width: none;
+}
+/* One frequency column width for every group's table, so the names start at one x down the
+   section (#240 review: owner approved 8rem, then confirmed 9rem). Border-box 9rem holds a Priyom RTTY slot's longer part
+   ("· dial 17,529.875 USB") once it wraps between its two parts (.sched-freq-split), so no
+   table widens its own column. The phone grid resets it. */
+.signals .sched-strip tr > th {
+  width: 9rem;
+}
 
 .sched-strip th,
 .sched-strip td {
@@ -3302,6 +3314,10 @@ html:has(.tuning-bar:not([hidden])) {
   .ghostnet .sched-strip tr > th,
   .signals .sched-strip tr > th {
     grid-row: span 2;
+  }
+  /* The desktop 9rem frequency column (#240) would fix the grid's auto column. */
+  .signals .sched-strip tr > th {
+    width: auto;
   }
   /* Lets the one-line "heard" line end in an ellipsis instead of widening the row past
      the panel (#102 review). */
