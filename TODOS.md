@@ -2,6 +2,18 @@
 
 ## Radio service
 
+### Lift the opentelemetry-api pin
+
+**What:** Remove `"opentelemetry-api<1.46"` from `apps/radio/pyproject.toml` once a FastAPI release calls opentelemetry-api 1.46's `get_logger()` correctly, then run `pnpm test:radio` against the newest of both.
+
+**Why:** opentelemetry-api 1.46.0 (2026-12-04) changed `get_logger()` to one argument, and FastAPI 0.165.1's telemetry (`fastapi/telemetry/_asgi.py`) still passes four, so every request raised a TypeError (#253). The pin holds the service back from later opentelemetry fixes, and nothing else will flag when it can go.
+
+**Context:** `apps/radio/pyproject.toml` (the pin and its comment), `apps/radio/Dockerfile` (unpinned `pip install .`, so production follows the pin). Check FastAPI's release notes for the telemetry change.
+
+**Effort:** XS
+**Priority:** P3
+**Depends on:** A FastAPI release that supports opentelemetry-api 1.46
+
 ### Echo a tune id so the dial settles on the newest answer
 
 **What:** Have the service echo an id the page puts on each tune, so the page can settle the dial on the answer to its newest tune exactly: today it counts answers, and a dial move sent while the receiver was still connecting (not counted, since the service may or may not answer it) can be answered late and settle the dial on that older tuning until the next move (fix/web-dial-revert review; owner D4). The other half of this item, dial retunes carrying `"retune": true` so they never open a Kiwi channel, shipped in feat/listener-caps.
