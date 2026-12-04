@@ -2816,7 +2816,7 @@ html:has(.tuning-bar:not([hidden])) {
   max-width: none;
 }
 /* One frequency column width for every group's table, so the names start at one x down the
-   section (#240 review, owner). Border-box 9rem holds a Priyom RTTY slot's longer part
+   section (#240 review: owner approved 8rem, then confirmed 9rem). Border-box 9rem holds a Priyom RTTY slot's longer part
    ("· dial 17,529.875 USB") once it wraps between its two parts (.sched-freq-split), so no
    table widens its own column. The phone grid resets it. */
 .signals .sched-strip tr > th {
