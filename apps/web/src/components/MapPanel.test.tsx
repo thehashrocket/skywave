@@ -7,7 +7,7 @@ import type { Receiver } from "@/lib/kiwi-list";
 import { keepsArrowKeys, keepsLetterKeys } from "@/lib/tuning-keys";
 import type { OnAirRow } from "@/lib/on-air";
 import { dialSummary, onAirSites, stationFeatures, type SiteTable } from "@/lib/station-map-model";
-import { CODE_TIMEOUT_MS, MapPanel, withTimeout, type MapList, type WorldMap } from "./MapPanel";
+import { CODE_TIMEOUT_MS, MapPanel, withTimeout, type MapList, type MapTuneResult, type WorldMap } from "./MapPanel";
 import type { ReceiverMapProps } from "./ReceiverMap";
 
 // The adapter needs WebGL; stand in for it and keep what it was given.
@@ -230,6 +230,49 @@ describe("MapPanel", () => {
       vi.doMock("./ReceiverMap", fakeModule);
       vi.mocked(console.error).mockRestore();
     }
+  });
+
+  // Value: protects=a map whose worker the server says is gone (an upgrade deploy) adds Reload page beside Retry, even though the failure has already removed the map; Retry always stays (the browser may still hold the old worker, which the server can't see, and keeping Retry never costs audio: owner, Step 11); a late answer after Retry, or a "not gone" answer, changes nothing; fails_when=the answer is tied to the removed map's lifetime (review round 1: Reload never showed), a 410 hides Retry, or a late answer touches the new attempt; why_new=TODOS "offer Reload when the map's worker is gone after an upgrade"; seam=adapter mocked (unmounted by the failure, as the real one is), the check is a promise settled by hand; no_claim=the check itself (ReceiverMap tests)
+  it("adds Reload page beside Retry when the map's worker is gone", async () => {
+    const pending = () => {
+      let settle!: (gone: boolean) => void;
+      return { check: new Promise<boolean>((resolve) => (settle = resolve)), settle: (g: boolean) => settle(g) };
+    };
+    setup();
+    await screen.findByTestId("adapter");
+    const first = pending();
+    act(() => lastProps().onFail("the map style didn't load", first.check));
+    expect(screen.queryByTestId("adapter")).toBeNull();
+    expect(screen.getByRole("button", { name: "Retry map" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reload page (stops the radio)" })).toBeNull();
+    await act(async () => first.settle(true));
+    expect(screen.getByText("Map unavailable: the map style didn't load.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reload page (stops the radio)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry map" })).toBeTruthy();
+    const overlay = document.querySelector<HTMLElement>(".map-overlay")!;
+    expect(within(overlay).getByRole("button", { name: "Browse receivers" })).toBeTruthy();
+    cleanup();
+
+    // Not gone: Retry stays and no reload is offered.
+    setup();
+    await screen.findByTestId("adapter");
+    const notGone = pending();
+    act(() => lastProps().onFail("the map style didn't load", notGone.check));
+    await act(async () => notGone.settle(false));
+    expect(screen.getByRole("button", { name: "Retry map" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reload page (stops the radio)" })).toBeNull();
+    cleanup();
+
+    // Retry before the answer: the old map's "gone" doesn't speak for the new attempt.
+    setup();
+    await screen.findByTestId("adapter");
+    const late = pending();
+    act(() => lastProps().onFail("the map style didn't load", late.check));
+    fireEvent.click(screen.getByRole("button", { name: "Retry map" }));
+    await screen.findByTestId("adapter");
+    await act(async () => late.settle(true));
+    expect(screen.getByTestId("adapter")).toBeTruthy();
+    expect(screen.queryByText(/Map unavailable/)).toBeNull();
   });
 
   // Value: protects=a map that breaks after loading is reported as such, not as a failed download, and doesn't offer a reload that stops the radio for nothing; fails_when=every caught error says "its code didn't load", or Reload page shows for any failure that isn't a stalled download; why_new=Claude adversarial (PR 2b ship); Reload case by ship coverage audit (feat/web-follow-ups); seam=the mocked adapter throws a plain error; no_claim=which errors React surfaces
@@ -481,7 +524,7 @@ describe("MapPanel world map", () => {
 
   // Value: protects=DD5/D30/D37/DD11/DD19 the on-air list is folded with a count ("loading" before the schedule), builds rows only while open, puts the dial's sites first, Tune hands the row on and announces it politely, and Browse receivers sits beside it; fails_when=the folded list renders hundreds of rows, the dial's site isn't first, Tune is silent for screen readers, or the keyboard route to receivers is missing; why_new=DD5, D30, D37, DD11, DD19; seam=world prop; no_claim=focus hold (mergeEndedRows tests)
   it("lists what's on the air by site, dial first, and tunes from it", () => {
-    const onTune = vi.fn();
+    const onTune = vi.fn((): MapTuneResult => "tuned");
     const { rerender, props } = setup({ world: world({}, null), onTune });
     expect(screen.getByText("Scheduled now, by transmitter site (loading)")).toBeTruthy();
     rerender(<MapPanel {...props} world={world()} />);
@@ -500,6 +543,26 @@ describe("MapPanel world map", () => {
     expect(screen.getByText("Tuned to 9,535 kHz, Deutsche Welle")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Browse receivers" }));
     expect(props.onBrowse).toHaveBeenCalled();
+  });
+
+  // Value: protects=DD11 the polite status line says what a map Tune started: a receiver search when nothing plays, "Tuning to" while a receiver is still connecting (Step 11 ruling), and nothing when nothing started (no receiver list), so a screen reader never hears "Tuned to" for a tune that didn't happen; fails_when=the line says "Tuned to" whatever happened, or keeps an earlier announcement after a Tune that started nothing; why_new=TODOS "say Tuned to only once something is tuned"; seam=onTune's result; no_claim=which result the page returns (page test)
+  it("announces what a Tune started, and nothing when it started nothing", () => {
+    let result: MapTuneResult = "finding";
+    const onTune = vi.fn(() => result);
+    setup({ world: world(), onTune });
+    const details = screen.getByText("Scheduled now, by transmitter site (2 sites)").closest("details")!;
+    details.open = true;
+    act(() => fireEvent(details, new Event("toggle")));
+    const tuneDw = () => fireEvent.click(screen.getByRole("button", { name: "Tune to Deutsche Welle, 9,535 kHz" }));
+    tuneDw();
+    expect(screen.getByText("Finding a receiver for 9,535 kHz, Deutsche Welle")).toBeTruthy();
+    expect(screen.queryByText(/Tuned to/)).toBeNull();
+    result = "tuning";
+    tuneDw();
+    expect(screen.getByText("Tuning to 9,535 kHz, Deutsche Welle")).toBeTruthy();
+    result = null;
+    tuneDw();
+    expect(screen.queryByText(/Finding a receiver for|Tuned to|Tuning to/)).toBeNull();
   });
 
   // Value: protects=DD16/D38/DD26 the legend keys stations, the dial's lit sites and the listener only while they're drawn, beside today's keys; fails_when=keys promise marks that aren't on the map, or Stations off still keys ordinary stations; why_new=DD16, D38, DD26; seam=world prop; no_claim=chip colours (globals tests)

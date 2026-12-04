@@ -48,7 +48,22 @@ import { MapStationRows } from "./MapStationRows";
 // maplibre-gl 6 expects its worker beside its own module, which the bundler
 // doesn't copy; the app serves it (app/vendor/maplibre). The version in the
 // path keeps a cached worker from pairing with a newer page after an upgrade.
-setWorkerUrl(`/vendor/maplibre/${getVersion()}/maplibre-gl-worker.mjs`);
+const WORKER_URL = `/vendor/maplibre/${getVersion()}/maplibre-gl-worker.mjs`;
+setWorkerUrl(WORKER_URL);
+
+/**
+ * After a failed start: whether the server says this page's worker is gone (410: an
+ * upgrade deploy replaced maplibre-gl), which a reload fixes and Retry may not. Any
+ * other answer, or none (offline), is not "gone".
+ */
+export async function workerGone(): Promise<boolean> {
+  try {
+    const res = await fetch(WORKER_URL, { method: "HEAD", cache: "no-store" });
+    return res.status === 410;
+  } catch {
+    return false;
+  }
+}
 
 /** The first view: the whole inhabited world. */
 const WORLD: [[number, number], [number, number]] = [
@@ -76,8 +91,12 @@ export type ReceiverMapProps = {
   centerRequest: number;
   onUserMove: () => void;
   onListen: (r: Receiver) => void;
-  /** The map can't be drawn; the reason is shown to the user. */
-  onFail: (reason: string) => void;
+  /**
+   * The map can't be drawn; the reason is shown to the user. `workerCheck`: settles true if
+   * the server says its worker is from before a deploy, so only a reload helps. It is handed
+   * up rather than awaited here because the caller removes this map as soon as it fails.
+   */
+  onFail: (reason: string, workerCheck?: Promise<boolean>) => void;
   /** The IBP beacons to draw, while beacon mode is on; a new object each slot. */
   beacons?: BeaconLayer | null;
   /** The NAVTEX stations to draw, while the NAVTEX decoder is on (#217). */
@@ -230,7 +249,8 @@ export default memo(function ReceiverMap({
     const fail = (reason: string) => {
       if (failed) return;
       failed = true;
-      callbacks.current.onFail(reason);
+      // Said at once, with the check of whether the worker is from before a deploy (one HEAD).
+      callbacks.current.onFail(reason, workerGone());
     };
     const stopWatching = watchLoad(created, fail);
     // Dots and the greyline go up as soon as the style (and with it their

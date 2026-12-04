@@ -102,7 +102,7 @@ vi.mock("@/components/MapPanel", () => ({
     children,
   }: {
     busy?: boolean;
-    onTune?: (row: import("@/lib/station-map-model").StationRow, site: unknown) => void;
+    onTune?: (row: import("@/lib/station-map-model").StationRow, site: unknown) => unknown;
     admitted: boolean;
     last: { host: string; port: number } | null;
     onListen: (r: Receiver) => void;
@@ -125,7 +125,12 @@ vi.mock("@/components/MapPanel", () => ({
       <button type="button" onClick={onBrowse}>
         map browse
       </button>
-      <button type="button" onClick={() => onTune?.(mapTuneRow.current, mapTuneSite.current)}>
+      <button
+        type="button"
+        onClick={() => {
+          mapTuneResult.current = onTune?.(mapTuneRow.current, mapTuneSite.current);
+        }}
+      >
         map tune
       </button>
     </>
@@ -149,6 +154,8 @@ const mapRow: import("@/lib/station-map-model").StationRow = {
 const mapTuneRow: { current: import("@/lib/station-map-model").StationRow } = { current: mapRow };
 // The site that row is drawn at (null: none given).
 const mapTuneSite: { current: import("@/lib/station-map-model").StationSite | null } = { current: null };
+// What the last "map tune" said it started (MapPanel announces it).
+const mapTuneResult: { current: unknown } = { current: undefined };
 
 const listed: Receiver = {
   id: "k1vl",
@@ -313,6 +320,7 @@ beforeEach(() => {
   localStorage.clear();
   mapTuneRow.current = mapRow;
   mapTuneSite.current = null;
+  mapTuneResult.current = undefined;
   receiverList.data = { receivers: [listed, backup] };
   receiverList.errorUpdatedAt = 0;
   radio.status = { state: "idle" };
@@ -702,11 +710,12 @@ describe("ListenPage", () => {
     expect(document.activeElement).toBe(change);
   });
 
-  // Value: protects=D17/X5 a map row's Tune with nothing playing starts Pick best on the row's frequency and mode; while listening it moves the dial and asks the receiver playing, with no Pick best that could cut the audio; fails_when=Tune always runs Pick best, never does, or tunes the old dial frequency; why_new=D8, D17; seam=MapPanel mocked (its row), use-radio mocked; no_claim=the better-receiver offer that follows (its own tests)
+  // Value: protects=D17/X5 a map row's Tune with nothing playing starts Pick best on the row's frequency and mode; while listening it moves the dial and asks the receiver playing, with no Pick best that could cut the audio; fails_when=Tune always runs Pick best, never does, or tunes the old dial frequency; why_new=D8, D17; seam=MapPanel mocked (its row), use-radio mocked; no_claim=the better-receiver offer that follows (its own tests); also: Tune reports "finding" when idle, "tuned" while listening and "tuning" while connecting (DD11; Step 11 ruling)
   it("tunes a map row: Pick best when idle, the dial alone while listening", () => {
     render(<ListenPage />);
     fireEvent.click(screen.getByRole("button", { name: "map tune" }));
     expect(radio.tune).toHaveBeenCalledWith(expect.objectContaining({ freqKhz: 9535, mode: "am", source: "list" }));
+    expect(mapTuneResult.current).toBe("finding");
     cleanup();
     radio.tune.mockClear();
 
@@ -716,6 +725,15 @@ describe("ListenPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "map tune" }));
     expect(radio.tune).not.toHaveBeenCalled();
     expect(Number(screen.getByRole("slider", { name: "Tuning dial" }).getAttribute("aria-valuenow"))).toBe(9535);
+    expect(mapTuneResult.current).toBe("tuned");
+    cleanup();
+
+    // Still connecting: the dial moves, but it isn't "Tuned to" until a receiver plays.
+    radio.status = { state: "connecting", host: listed.host, port: listed.port };
+    render(<ListenPage />);
+    fireEvent.click(screen.getByRole("button", { name: "map tune" }));
+    expect(radio.tune).not.toHaveBeenCalled();
+    expect(mapTuneResult.current).toBe("tuning");
   });
 
   // Value: protects=a first-time visitor who opens the drawer finds the receiver list already open, a returning one doesn't get it in the way; fails_when=the first-visit setBrowseOpen(!host) is dropped or inverted; why_new=the picker mock ignored `open`; seam=none; no_claim=the details element's own toggle
@@ -832,6 +850,7 @@ describe("ListenPage", () => {
 
   // Value: protects=D17 a map row's Tune on a catalog station with nothing playing ranks Pick best by the path from its transmitter (a European receiver before a stronger Australian one for UVB-76), and the station becomes the pick (not a Listen, owner 2026-12-03); fails_when=Tune runs plain Pick best on the list's order, or the pick is set too late for the run's ranking; why_new=feature-dev review (Tune only tested on a non-catalog row); seam=MapPanel mocked (its row), useRadio and the list hook mocked; no_claim=the ranking rules (signal-rank tests)
   // Value: protects=a map Tune on an EiBi row with nothing playing ranks Pick best by the path from that row's own transmitter site, so on a shared frequency the listener gets a receiver for the broadcaster they chose; it isn't a pick (no sig=); fails_when=the site is dropped and the run ranks by signal and load alone; why_new=/review pass 2 (Codex: Tune drops the row's site); seam=MapPanel mocked with a site, the list hook mocked; no_claim=signal-rank's path model
+  // Value (extension): protects=DD11 a placed row's Tune that starts a run reports "finding", so the map announces it; fails_when=the transmitter branch of tuneStation returns null or drops listenAt's result; why_new=the tx branch's result was only checked with no list (null); seam=MapPanel mocked; no_claim=the announcement wording (MapPanel test)
   it("ranks a map Tune on an EiBi row by the path from its site", () => {
     const sydney = { ...listed, snr: 50, lat: -33.9, lon: 151.2 };
     const berlin = { ...backup, snr: 5, lat: 52.5, lon: 13.4 };
@@ -849,6 +868,7 @@ describe("ListenPage", () => {
     render(<ListenPage />);
     act(() => fireEvent.click(screen.getByRole("button", { name: "map tune" })));
     expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: berlin.host, freqKhz: 9_535 }));
+    expect(mapTuneResult.current).toBe("finding");
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
@@ -1093,7 +1113,7 @@ describe("ListenPage", () => {
     expect(drawer.hasAttribute("inert")).toBe(false);
   });
 
-  // Value: protects=with no receiver list yet, a map Tune on a catalog station opens the drawer (its Receiver field and Try again) and tunes nothing; fails_when=the Tune fails silently behind a closed drawer; why_new=/review (no-list map Tune untested); seam=the list hook and MapPanel mocked; no_claim=the message's wording
+  // Value: protects=with no receiver list yet, a map Tune on a catalog station opens the drawer (its Receiver field and Try again) and tunes nothing; fails_when=the Tune fails silently behind a closed drawer; why_new=/review (no-list map Tune untested); seam=the list hook and MapPanel mocked; no_claim=the message's wording; also: Tune reports nothing started, so the map stays quiet (DD11)
   it("opens the drawer for a map Tune on a catalog station with no receiver list", () => {
     receiverList.data = undefined;
     mapTuneRow.current = {
@@ -1113,6 +1133,17 @@ describe("ListenPage", () => {
     expect(radio.tune).not.toHaveBeenCalled();
     // The status row names the map's own control, Tune, not Listen or a Pick best button the map doesn't have.
     expect(screen.getByText("The receiver list is still loading. Press Tune again in a moment.")).toBeTruthy();
+    // Nothing started, so the map announces nothing (the status row above speaks).
+    expect(mapTuneResult.current).toBeNull();
+  });
+
+  // Value: protects=DD11 a map Tune on a row with no known transmitter and no receiver list reports that nothing started, so the map doesn't announce "Finding a receiver" for a search that never ran; fails_when=tuneStation ignores Pick best's start result; why_new=TODOS "say Tuned to only once something is tuned"; seam=the list hook and MapPanel mocked; no_claim=the status row's wording (test above)
+  it("reports nothing started for a map Tune on an unplaced row with no receiver list", () => {
+    receiverList.data = undefined;
+    render(<ListenPage />);
+    act(() => fireEvent.click(screen.getByRole("button", { name: "map tune" })));
+    expect(radio.tune).not.toHaveBeenCalled();
+    expect(mapTuneResult.current).toBeNull();
   });
 
   it("tunes Pick best's choice", () => {

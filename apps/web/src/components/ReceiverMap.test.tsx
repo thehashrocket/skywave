@@ -372,7 +372,7 @@ describe("ReceiverMap", () => {
     try {
       const hung = setup();
       act(() => vi.advanceTimersByTime(30_000));
-      expect(hung.props.onFail).toHaveBeenCalledWith("the map style didn't load");
+      expect(hung.props.onFail).toHaveBeenCalledWith("the map style didn't load", expect.any(Promise));
       cleanup();
 
       const lost = setup();
@@ -380,7 +380,52 @@ describe("ReceiverMap", () => {
       act(() => vi.advanceTimersByTime(30_000));
       expect(lost.props.onFail).not.toHaveBeenCalled();
       act(() => map().emit("webglcontextlost"));
-      expect(lost.props.onFail).toHaveBeenCalledWith("the browser dropped its graphics context");
+      expect(lost.props.onFail).toHaveBeenCalledWith("the browser dropped its graphics context", expect.any(Promise));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Value: protects=a failed start reports at once and hands up one HEAD check of its worker that settles true only for 410 (an upgrade replaced maplibre-gl), false for any other answer or none; fails_when=the check is skipped, repeated, sent as GET, or calls a 404 or an offline fetch "gone"; why_new=TODOS "offer Reload when the map's worker is gone"; review round 1 (the check was dropped when the failed map unmounted); seam=fetch stubbed, fake timers fire the style watchdog; no_claim=what MapPanel does with the answer (MapPanel tests)
+  it("checks once whether its worker is gone after a failed start", async () => {
+    vi.useFakeTimers();
+    try {
+      const check = (props: { onFail: unknown }) => {
+        const calls = vi.mocked(props.onFail as (r: string, c?: Promise<boolean>) => void).mock.calls;
+        expect(calls).toHaveLength(1);
+        const [reason, workerCheck] = calls[0]!;
+        expect(reason).toBe("the map style didn't load");
+        return workerCheck!;
+      };
+      const fetchMock = vi.fn(async () => new Response(null, { status: 410 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const gone = setup();
+      act(() => vi.advanceTimersByTime(30_000));
+      await expect(check(gone.props)).resolves.toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/\/vendor\/maplibre\/.+\/maplibre-gl-worker\.mjs$/),
+        {
+          method: "HEAD",
+          cache: "no-store",
+        },
+      );
+      cleanup();
+
+      fetchMock.mockImplementation(async () => new Response(null, { status: 404 }));
+      const current = setup();
+      act(() => vi.advanceTimersByTime(30_000));
+      await expect(check(current.props)).resolves.toBe(false);
+      cleanup();
+
+      // No answer at all (offline): not "gone", and the rejection is caught.
+      fetchMock.mockImplementation(async () => {
+        throw new TypeError("Failed to fetch");
+      });
+      const offline = setup();
+      act(() => vi.advanceTimersByTime(30_000));
+      await expect(check(offline.props)).resolves.toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
     }
@@ -429,7 +474,7 @@ describe("ReceiverMap", () => {
       hidden = false;
       act(() => document.dispatchEvent(new Event("visibilitychange")));
       act(() => vi.advanceTimersByTime(10_000));
-      expect(props.onFail).toHaveBeenCalledWith("the map style didn't load");
+      expect(props.onFail).toHaveBeenCalledWith("the map style didn't load", expect.any(Promise));
     } finally {
       delete (document as unknown as { hidden?: boolean }).hidden;
       vi.useRealTimers();
@@ -478,13 +523,13 @@ describe("ReceiverMap", () => {
       const silent = setup();
       act(() => map().emit("style.load"));
       act(() => vi.advanceTimersByTime(30_000));
-      expect(silent.props.onFail).toHaveBeenCalledWith("it couldn't start drawing");
+      expect(silent.props.onFail).toHaveBeenCalledWith("it couldn't start drawing", expect.any(Promise));
       cleanup();
 
       const worker = setup();
       act(() => map().emit("style.load"));
       act(() => map().emit("error", { error: { message: "Worker failed to load." } }));
-      expect(worker.props.onFail).toHaveBeenCalledWith("it couldn't start drawing");
+      expect(worker.props.onFail).toHaveBeenCalledWith("it couldn't start drawing", expect.any(Promise));
     } finally {
       vi.useRealTimers();
     }
@@ -524,19 +569,19 @@ describe("ReceiverMap", () => {
     const lost = setup();
     load();
     act(() => map().emit("webglcontextlost"));
-    expect(lost.props.onFail).toHaveBeenCalledWith("the browser dropped its graphics context");
+    expect(lost.props.onFail).toHaveBeenCalledWith("the browser dropped its graphics context", expect.any(Promise));
     cleanup();
 
     const base = setup();
     load();
     act(() => map().emit("error", { sourceId: "openmaptiles", error: { message: "TileJSON" } }));
-    expect(base.props.onFail).toHaveBeenCalledWith("map tiles aren't loading");
+    expect(base.props.onFail).toHaveBeenCalledWith("map tiles aren't loading", expect.any(Promise));
     cleanup();
 
     const dots = setup();
     load();
     act(() => map().emit("error", { sourceId: "receivers", error: { message: "worker" } }));
-    expect(dots.props.onFail).toHaveBeenCalledWith("it couldn't start drawing");
+    expect(dots.props.onFail).toHaveBeenCalledWith("it couldn't start drawing", expect.any(Promise));
   });
 
   // Value: protects=only the user's own pan or zoom stops the camera following; fails_when=our own easeTo (no originalEvent) counts as a user move and follow switches itself off; why_new=design D8; seam=mocked events; no_claim=MapLibre's event payloads beyond originalEvent
@@ -600,7 +645,7 @@ describe("ReceiverMap", () => {
 
     const style = setup();
     act(() => map().emit("error", { error: { message: "404" } }));
-    expect(style.props.onFail).toHaveBeenCalledWith("the map style didn't load");
+    expect(style.props.onFail).toHaveBeenCalledWith("the map style didn't load", expect.any(Promise));
     cleanup();
 
     vi.useFakeTimers();
@@ -612,7 +657,7 @@ describe("ReceiverMap", () => {
       act(() => map().emit("error", { tile: {}, error: { message: "x" } }));
       expect(tiles.props.onFail).not.toHaveBeenCalled();
       for (let i = 0; i < 4; i++) act(() => map().emit("error", { tile: {}, error: { message: "x" } }));
-      expect(tiles.props.onFail).toHaveBeenCalledWith("map tiles aren't loading");
+      expect(tiles.props.onFail).toHaveBeenCalledWith("map tiles aren't loading", expect.any(Promise));
     } finally {
       vi.useRealTimers();
     }
