@@ -21,11 +21,18 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
-    version: "0.73.3.0",
+    version: "0.75.2.0",
     date: "2026-12-03",
     issue: 239,
     title: "Read Signal stations in kHz",
     body: "Signal stations on the listening page now give frequencies in kHz with a thousands comma, as the dial and Find a station do: 4,625 USB rather than 4.625 USB. Each station’s own page still uses MHz.",
+  },
+  {
+    version: "0.74.0.0",
+    date: "2026-12-03",
+    issue: 241,
+    title: "Small text is easier to read",
+    body: "Hints, labels and notes are a little larger, and text across skywave now comes in a few fixed sizes, so the same kind of text looks the same everywhere.",
   },
   {
     version: "0.73.1.0",

@@ -2,10 +2,17 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
-## [0.73.3.0] - 2026-12-03
+## [0.75.2.0] - 2026-12-03
 
 ### Changed
 - **Signal stations on the listening page now give frequencies in kHz, as the dial and Find a station do.** UVB-76 reads "4,625 USB" instead of "4.625 USB", The Squeaky Wheel "3,363.5 USB", and a Priyom RTTY slot "11,046 kHz RTTY · dial 11,043.875 USB", with the thousands comma it was missing. A screen reader hears kHz with each number, as in "Listen to UVB-76 on 4,625 kHz USB". Each station's own page still gives Priyom's MHz.
+
+## [0.74.0.0] - 2026-12-03 ([#241](https://github.com/thehashrocket/skywave/issues/241))
+
+### Changed
+- **Small text is a little larger and easier to read.** Hints, labels, notes and other fine print that were 0.85rem are now 0.9rem, and the smallest 0.75rem text is now 0.8rem.
+- **Text sizes across skywave now come from seven fixed steps instead of seventeen sizes,** plus the frequency readout and the wordmark, so a heading, a label or a note is the same size wherever it appears. Sizes that sat between two steps moved to the nearer one, so a few lines are slightly smaller or larger than before, and the subheadings on the NAVTEX page and in a station page's Next season section are slightly smaller.
+- **A station's schedule and the filed plans on the next-season page are slightly smaller,** with their column headings still a step under the rows.
 
 ## [0.73.1.0] - 2026-12-03
 
