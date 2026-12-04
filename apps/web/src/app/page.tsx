@@ -16,6 +16,7 @@ import { DecodePanel } from "@/components/DecodePanel";
 import { IdentField } from "@/components/IdentField";
 import { AudioSpectrum } from "@/components/AudioSpectrum";
 import { BeaconStrip, focusBeaconStrip } from "@/components/BeaconStrip";
+import { BeaconsSection } from "@/components/BeaconsSection";
 import { GhostNetStrip, type GhostPick } from "@/components/GhostNetStrip";
 import { focusSignalStations, SignalStations } from "@/components/SignalStations";
 import { onKhz } from "@/lib/signal-panel";
@@ -437,6 +438,10 @@ export default function ListenPage() {
   const [pageMessage, setPageMessage] = useState<{
     from: "listen" | "link" | "search" | "browse" | "station" | "map" | "clock";
   } | null>(null);
+  // A beacon or GhostNet Listen's message, whose strips are outside the drawer (#236):
+  // if the list fails, the drawer opens where the message points. Kept apart from the
+  // message, so dropping it never makes the message newest again on the status row.
+  const [drawerAsk, setDrawerAsk] = useState(false);
   // A broadcaster page's Listen (#129) opened this page with `pick=1`: the status row
   // offers Pick best for that frequency, whatever is pinned, until something plays or
   // the dial moves. A link can't start audio, so it's the listener's click.
@@ -592,8 +597,8 @@ export default function ListenPage() {
 
   // Goes up on everything the listener does to what's playing: a receiver chosen
   // (by hand, a typed address, Back), Pick best started, Stop, the dial, the mode,
-  // beacon mode, the drawer opened or closed. Not on what a run does by itself
-  // (its next receiver, a retry). A beacon Listen waiting on the clock goes ahead
+  // beacon mode. Not on the drawer opened or closed (#236), nor on what a run does
+  // by itself (its next receiver, a retry). A beacon Listen waiting on the clock goes ahead
   // only if it hasn't moved since the click, so it can never reopen a volunteer's
   // receiver after Stop or replace what the listener chose meanwhile.
   const acted = useRef(0);
@@ -774,6 +779,30 @@ export default function ListenPage() {
   const list = useReceiverList();
   const receivers = list.data?.receivers;
   const listGone = listFailed(list);
+  // A failed list's message points at the Receiver field and Try again, in the drawer.
+  // The beacon and GhostNet strips are outside it (#236), so their Listen's message opens
+  // it: when pressed after the list failed, or when a list still loading then fails.
+  // Once per message: closing the drawer while it shows, before or after the failure,
+  // or during the beacon Listen's clock wait before it, leaves it closed (owner, #236
+  // review rounds 3-4); the message itself stays. The opening effect sits by the status
+  // row's message below: it opens only while this message is the one showing (round 5).
+  useEffect(() => {
+    if (pageMessage?.from !== "listen") setDrawerAsk(false);
+  }, [pageMessage]);
+  const drawerWasOpen = useRef(drawerOpen);
+  // The beacon Listen waiting on the clock (its wait ticket, null for none), and whether
+  // the drawer was closed during that wait. A ticket bumped since (the wait was
+  // cancelled) no longer matches, so a later close isn't counted against it.
+  const clockWaitTicket = useRef<number | null>(null);
+  const closedDuringWait = useRef(false);
+  useEffect(() => {
+    if (drawerWasOpen.current && !drawerOpen) {
+      setDrawerAsk(false);
+      if (clockWaitTicket.current !== null && clockWaitTicket.current === beaconWait.current)
+        closedDuringWait.current = true;
+    }
+    drawerWasOpen.current = drawerOpen;
+  }, [drawerOpen]);
   // Each receiver's measured noise floor for the dial's band and this UTC
   // hour (issue #67): Pick best prefers a receiver quieter than its usual.
   const noise = useNoise(receivers, freqKhz);
@@ -988,6 +1017,8 @@ export default function ListenPage() {
         forgetPick();
         // The status row names the control to press again: a map Tune's says Tune.
         setPageMessage({ from: source === "map" ? "map" : "listen" });
+        // A beacon or GhostNet Listen's message asks for the drawer once the list has failed (#236).
+        setDrawerAsk(source === "beacon" || source === "ghostnet");
       }
       // Nothing to try (no list, nothing covers it, or every one just refused):
       // whatever plays moves to the new frequency instead. A GhostNet Listen
@@ -1025,12 +1056,21 @@ export default function ListenPage() {
   const listenToBeacon = useCallback(
     (band: number) => {
       const ticket = ++beaconWait.current;
+      closedDuringWait.current = false;
       if (serverClockSettled()) return listenToBeaconNow(band);
       const at = acted.current;
       setPageMessage({ from: "clock" });
+      clockWaitTicket.current = ticket;
       void settleServerClock().then(() => {
         setPageMessage((m) => (m?.from === "clock" ? null : m));
-        if (beaconWait.current === ticket && acted.current === at) listenToBeaconLatest.current(band);
+        if (clockWaitTicket.current === ticket) clockWaitTicket.current = null;
+        const closed = closedDuringWait.current;
+        if (beaconWait.current !== ticket) return; // cancelled, or a newer Listen owns the wait
+        closedDuringWait.current = false;
+        if (acted.current !== at) return;
+        listenToBeaconLatest.current(band);
+        // The drawer closed during the wait counts as closed on purpose (owner, #236).
+        if (closed) setDrawerAsk(false);
       });
     },
     [listenToBeaconNow],
@@ -1495,8 +1535,19 @@ export default function ListenPage() {
     ghostPick && ghostMinute !== null && ghostMinute >= ghostPick.endMs && status.state === "listening"
       ? `${EVENTS.find((e) => e.id === ghostPick.eventId)?.name ?? "The GhostNet net"} has ended. Stop when you're done: the receiver is a volunteer's.`
       : undefined;
-  // A finished run's note (e.g. "Back on <receiver>.") would otherwise hide it (review D1).
-  const message = ghostEnded && source === "note" && !pickBest.running ? ghostEnded : (messages[source] ?? ghostEnded);
+  // A finished run's note (e.g. "Back on <receiver>.") would otherwise hide it (review D1),
+  // and so would a page message about the list or the clock, which can stay up for
+  // as long as the list is down (#236 review round 5, owner).
+  const message =
+    ghostEnded && (source === "note" || source === "page") && !pickBest.running
+      ? ghostEnded
+      : (messages[source] ?? ghostEnded);
+  // A beacon or GhostNet Listen's failed-list message opens the drawer, where it points,
+  // only while it's the message the status row shows (#236).
+  const pageShown = source === "page" && message === messages.page;
+  useEffect(() => {
+    if (listGone && drawerAsk && pageShown) setDrawerOpen(true);
+  }, [listGone, drawerAsk, pageShown]);
   const messageTone =
     source === "service"
       ? status.state === "error"
@@ -1904,9 +1955,9 @@ export default function ListenPage() {
     const listed = p ? findReceiver(receivers, p.host, p.port) : undefined;
     return listed ? placeName(listed.location) : "";
   }, [reception.prompt, receivers]);
-  // A question about a beacon, with the beacon strip open and in view (the
-  // drawer open: shut, it's hidden and inert), is asked in the strip under its
-  // band's row instead of on the status line; its thanks follow it.
+  // A question about a beacon, with the beacon strip shown (beacon mode on and
+  // Beacons and nets unfolded, #236), is asked in the strip under its band's row
+  // instead of on the status line; its thanks follow it.
   // How Pick best chose this receiver (issue #61), read when the question
   // appears, not when it's answered: a run started in between (or one that
   // failed and moved the dial) must not lend its choice to this answer. Only
@@ -1920,7 +1971,19 @@ export default function ListenPage() {
     return pick && pick.freqKhz === p?.freqKhz ? { pick, drops: dropCount() } : undefined;
   }, [reception.prompt, pickedFor, dropCount]);
   const promptBand = reception.prompt?.tx.kind === "beacon" ? ibpBandIndex(reception.prompt.freqKhz) : -1;
-  const stripShown = beaconMode && drawerOpen;
+  // The beacon strip shows while beacon mode is on and its section is open (#236; it was the drawer).
+  const beaconsSection = foldOf("beacons");
+  // Folding it cancels a beacon Listen still waiting on the clock (owner, #236 review):
+  // its "Listening for" line would be hidden, so the dial would jump with nothing saying why.
+  // Unfolding doesn't, and neither does the drawer (owner): only this "not now".
+  const beaconsFold: Fold = {
+    folded: beaconsSection.folded,
+    onToggle: () => {
+      if (!beaconsSection.folded) beaconWait.current++;
+      beaconsSection.onToggle();
+    },
+  };
+  const stripShown = beaconMode && !beaconsFold.folded;
   const promptInStrip = stripShown && promptBand >= 0;
   const [thanksBand, setThanksBand] = useState<number | null>(null);
   if (thanksBand !== null && !reception.thanked) setThanksBand(null);
@@ -1986,13 +2049,12 @@ export default function ListenPage() {
   }, [status.state, starting, pickBest.settled]);
   /**
    * The tuning bar's receiver button (#90): what "change" does, but it only
-   * opens. It's a listener action, so a beacon Listen waiting on the clock is
-   * dropped (D15); the page goes to the top and focus to the drawer once it
-   * has rendered open.
+   * opens. Like "change", it leaves a beacon Listen waiting on the clock alone
+   * (#236); the page goes to the top and focus to the drawer once it has
+   * rendered open.
    */
   const [drawerFocus, setDrawerFocus] = useState(0);
   const openDrawerFromBar = () => {
-    acted.current++;
     setDrawerOpen(true);
     window.scrollTo?.({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
     setDrawerFocus((n) => n + 1);
@@ -2026,10 +2088,9 @@ export default function ListenPage() {
             aria-label="Change receiver"
             aria-expanded={drawerOpen}
             aria-controls="receiver-drawer"
-            onClick={() => {
-              acted.current++;
-              setDrawerOpen((o) => !o);
-            }}
+            // Not a listener action (#236): with the strips out of the drawer, opening or closing it
+            // leaves a beacon Listen waiting on the clock alone.
+            onClick={() => setDrawerOpen((o) => !o)}
           >
             change
           </button>
@@ -2174,39 +2235,6 @@ export default function ListenPage() {
           picking={pickBest.running}
           onStopPicking={stopPicking}
           held={held}
-          // The beacon and GhostNet strips stay in the drawer (D15); the map has its own section below.
-          strips={
-            <>
-              <BeaconStrip
-                open={beaconMode}
-                onOpenChange={changeBeaconMode}
-                tunedBand={ibpBandIndex(freqKhz)}
-                pick={beaconPick}
-                off={offBeacons}
-                rbn={rbnQuiet}
-                audioStartMs={reception.beaconAudioStartMs}
-                askSlotMs={reception.beaconAskSlotMs}
-                questionsOff={reception.questionsOff}
-                // Busy with no audio on the picked channel yet: the hook's own record, set in the
-                // same pass as its plan, so the note never flashes "no question" in between.
-                connecting={busy && reception.beaconAudioStartMs === null}
-                onListen={listenToBeacon}
-                prompt={promptInStrip ? receptionPrompt : thanksBand !== null ? thanks : null}
-                promptBand={promptInStrip ? promptBand : (thanksBand ?? -1)}
-              />
-              <GhostNetStrip
-                open={ghostNetOpen}
-                onOpenChange={changeGhostNet}
-                freqKhz={freqKhz}
-                mode={mode}
-                pick={ghostPick}
-                // Busy with no audio heard yet (owner D8).
-                connecting={busy && !playingAudio}
-                playing={playingAudio}
-                onListen={listenToGhostNet}
-              />
-            </>
-          }
         >
           <p className="receiver-help">
             Let skywave pick a receiver, choose one from the list, or paste any address from{" "}
@@ -2569,6 +2597,38 @@ export default function ListenPage() {
           />
         </SectionBody>
       </section>
+
+      {/* Beacons and nets (#236): out of the receiver drawer (reversing D15), after the World map. */}
+      <BeaconsSection fold={beaconsFold}>
+        <BeaconStrip
+          open={beaconMode}
+          onOpenChange={changeBeaconMode}
+          tunedBand={ibpBandIndex(freqKhz)}
+          pick={beaconPick}
+          off={offBeacons}
+          rbn={rbnQuiet}
+          audioStartMs={reception.beaconAudioStartMs}
+          askSlotMs={reception.beaconAskSlotMs}
+          questionsOff={reception.questionsOff}
+          // Busy with no audio on the picked channel yet: the hook's own record, set in the
+          // same pass as its plan, so the note never flashes "no question" in between.
+          connecting={busy && reception.beaconAudioStartMs === null}
+          onListen={listenToBeacon}
+          prompt={promptInStrip ? receptionPrompt : thanksBand !== null ? thanks : null}
+          promptBand={promptInStrip ? promptBand : (thanksBand ?? -1)}
+        />
+        <GhostNetStrip
+          open={ghostNetOpen}
+          onOpenChange={changeGhostNet}
+          freqKhz={freqKhz}
+          mode={mode}
+          pick={ghostPick}
+          // Busy with no audio heard yet (owner D8).
+          connecting={busy && !playingAudio}
+          playing={playingAudio}
+          onListen={listenToGhostNet}
+        />
+      </BeaconsSection>
 
       <StationSearch
         fold={foldOf("station-search")}

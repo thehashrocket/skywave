@@ -28,6 +28,13 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     body: "Strong signals now moves up to sit under the waterfall and opens once the radio first plays. Its list keeps one height so the page doesn’t jump: four rows, with more to scroll inside when a fifth row peeks out at the bottom.",
   },
   {
+    version: "0.76.0.0",
+    date: "2026-12-03",
+    issue: 236,
+    title: "IBP beacons and GhostNet have their own section",
+    body: "Beacons and nets, after the World map, holds the IBP beacon and GhostNet schedules, so you no longer open the receiver drawer to reach them. It folds like the other sections. A beacon question shows under the beacon’s row, and the page brings it into view when you’re not busy.",
+  },
+  {
     version: "0.75.2.0",
     date: "2026-12-03",
     issue: 239,

@@ -35,8 +35,6 @@ type Props = {
   onStopPicking: () => void;
   /** Shown under the heading, above the Pick best bar. */
   children?: ReactNode;
-  /** Shown between the Pick best bar and the table: the beacon and GhostNet strips (D15; the map moved to the page). */
-  strips?: ReactNode;
   /** Receivers already at Skywave's per-receiver cap (use-held), by noiseKey: marked in the table. */
   held?: ReadonlySet<string>;
 };
@@ -53,7 +51,6 @@ export function ReceiverPicker({
   picking,
   onStopPicking,
   children,
-  strips,
   held,
 }: Props) {
   const list = useReceiverList();
@@ -119,8 +116,6 @@ export function ReceiverPicker({
           )}
         </span>
       </div>
-
-      {strips}
 
       {receivers && (
         <details className="receivers-browse" open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)}>
