@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.73.3.0",
+    date: "2026-12-03",
+    issue: 239,
+    title: "Read Signal stations in kHz",
+    body: "Signal stations on the listening page now give frequencies in kHz with a thousands comma, as the dial and Find a station do: 4,625 USB rather than 4.625 USB. Each station’s own page still uses MHz.",
+  },
+  {
     version: "0.73.1.0",
     date: "2026-12-03",
     title: "Get the World map back after an update",
