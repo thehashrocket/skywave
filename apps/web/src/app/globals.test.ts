@@ -522,6 +522,25 @@ describe("globals.css", () => {
     }
   });
 
+  // Value: protects=every font-size in globals.css uses a scale token or a listed exception; fails_when=a raw rem size is added, or a px/em size lands outside the listed exceptions; why_new=the scale drifted to 17 sizes (#241); seam=CSS text scan; no_claim=how it looks (browser check)
+  it("sizes rem text only from the type scale tokens in :root", () => {
+    const scale = ruleBody(":root");
+    const steps = [...scale.matchAll(/(--fs-[\w-]+):\s*([\d.]+rem);/g)].map((m) => m[1]!);
+    expect(steps).toEqual(expect.arrayContaining(["--fs-xs", "--fs-sm", "--fs-base", "--fs-md", "--fs-lg", "--fs-xl", "--fs-2xl"]));
+    expect(steps).toEqual(expect.arrayContaining(["--fs-readout", "--fs-readout-narrow", "--fs-wordmark"]));
+    const text = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(scale, "");
+    const raw = [...text.matchAll(/font-size:\s*([^;]+);/g)].map((m) => m[1]!.trim()).filter((v) => /rem/.test(v) && !/^var\(--fs-[\w-]+\)$/.test(v));
+    expect(raw).toEqual([]);
+    for (const [, name] of text.matchAll(/font-size:\s*var\((--fs-[\w-]+)\)/g)) expect(steps, name).toContain(name);
+    // px and em sizes stay on DESIGN.md's "outside the scale on purpose" list: the 16px base, the dial's SVG text, inline code.
+    const exceptions = ["html, body", ".dial-row-label", ".dial[data-compact] .dial-num-major", ".dial-num", ".dial-num-major", ".dial-band text", ".owners-body code"];
+    const outside = [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, , body]) => /font-size:\s*[\d.]+(?:px|em)\s*;/.test(body!))
+      .map(([, selectors]) => selectors!.trim().replace(/\s+/g, " "))
+      .filter((selectors) => !exceptions.includes(selectors));
+    expect(outside).toEqual([]);
+  });
+
   // Value: protects=page text never uses the dial's glass color, which is 1.1:1 on the light page (#227 D16); fails_when=a new heading or hover rule writes color: var(--glass) instead of --text-strong; why_new=#227 found 21 such rules; seam=the map legend's night dot keeps --glass on its dark chip (D17); no_claim=fills and strokes on the dial
   it("keeps page text off the dial's glass color", () => {
     const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
