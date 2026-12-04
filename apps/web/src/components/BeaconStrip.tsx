@@ -89,18 +89,41 @@ export function watchText(w: BeaconWatch): { text: string; countdown?: string; a
     : { text: `Listening for ${w.call}: next on ${(w.bandKhz / 1000).toFixed(3)} in `, countdown };
 }
 
-/**
- * The focused element the listener may be busy with: a text field (or anything editable),
- * where a scroll would move the page away from their typing, or a slider (the volume, the
- * dial), where it would move the page under a dragging pointer and change what they hear.
- */
-function busyElement(): HTMLElement | null {
-  const el = document.activeElement;
-  if (!(el instanceof HTMLElement)) return null;
-  if (el.isContentEditable || el instanceof HTMLTextAreaElement || el.getAttribute("role") === "slider") return el;
-  if (!(el instanceof HTMLInputElement)) return null;
-  return ["button", "checkbox", "radio", "submit", "reset", "color", "file", "image"].includes(el.type) ? null : el;
+// A mouse button, finger or pen is down somewhere on the page (tracked from the first
+// strip render, so a press already under way when a question appears is known).
+let pointerPressed = false;
+let trackingPointer = false;
+function trackPointer() {
+  if (trackingPointer || typeof document === "undefined") return;
+  trackingPointer = true;
+  const up = () => {
+    pointerPressed = false;
+  };
+  document.addEventListener("pointerdown", () => (pointerPressed = true), true);
+  document.addEventListener("pointerup", up, true);
+  document.addEventListener("pointercancel", up, true);
 }
+
+/**
+ * The listener is busy, so a scroll now would move the page away from their typing, or
+ * under a pressed pointer (a click would be lost, a Stop included; a drag on the volume or
+ * the dial would change what they hear): a pointer is down, or focus is on a text field,
+ * a dropdown, anything editable, or a slider (the volume's range input, the dial's SVG).
+ */
+function listenerBusy(): boolean {
+  if (pointerPressed) return true;
+  const el = document.activeElement;
+  if (!el) return false;
+  if (el.getAttribute("role") === "slider") return true;
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
+  return (
+    el instanceof HTMLInputElement &&
+    !["button", "checkbox", "radio", "submit", "reset", "color", "file", "image"].includes(el.type)
+  );
+}
+/** How often a question waiting for the listener to be free checks again. */
+const IDLE_CHECK_MS = 500;
 
 /**
  * The row under a band's row: the reception prompt about that band (or its
@@ -124,18 +147,24 @@ function PromptRow({
   const note = why && NO_QUESTION[why];
   // The strip sits below the World map (#236), often scrolled away by the time the
   // question comes: bring it into view when it appears, only as far as needed (owner).
-  // Not while the listener types in a field or drags a slider: then once that loses
-  // focus, if the question is still up (owner, review rounds 3-4).
+  // Not while the listener is busy (typing, a dropdown, a slider, a pointer pressed):
+  // then at the first check that finds them free, if the question is still up, so never
+  // mid-click or mid-drag (owner, review rounds 3-5).
   const promptRef = useRef<HTMLDivElement>(null);
   const asking = Boolean(prompt);
+  useEffect(trackPointer, []);
   useEffect(() => {
     if (!asking) return;
-    const scroll = () =>
+    const tryScroll = () => {
+      if (listenerBusy()) return false;
       promptRef.current?.scrollIntoView?.({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
-    const busy = busyElement();
-    if (!busy) return scroll();
-    busy.addEventListener("blur", scroll, { once: true });
-    return () => busy.removeEventListener("blur", scroll);
+      return true;
+    };
+    if (tryScroll()) return;
+    const timer = setInterval(() => {
+      if (tryScroll()) clearInterval(timer);
+    }, IDLE_CHECK_MS);
+    return () => clearInterval(timer);
   }, [asking]);
   // For the hidden live line, as a sentence.
   const spoken = note && `${note[0]!.toUpperCase()}${note.slice(1)}${note.endsWith("…") ? "" : "."}`;

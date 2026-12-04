@@ -784,21 +784,22 @@ export default function ListenPage() {
   // it: when pressed after the list failed, or when a list still loading then fails.
   // Once per message: closing the drawer while it shows, before or after the failure,
   // or during the beacon Listen's clock wait before it, leaves it closed (owner, #236
-  // review rounds 3-4); the message itself stays.
-  useEffect(() => {
-    if (listGone && drawerAsk) setDrawerOpen(true);
-  }, [listGone, drawerAsk]);
+  // review rounds 3-4); the message itself stays. The opening effect sits by the status
+  // row's message below: it opens only while this message is the one showing (round 5).
   useEffect(() => {
     if (pageMessage?.from !== "listen") setDrawerAsk(false);
   }, [pageMessage]);
   const drawerWasOpen = useRef(drawerOpen);
-  // A beacon Listen is waiting on the clock, and the drawer was closed during that wait.
-  const clockWaiting = useRef(false);
+  // The beacon Listen waiting on the clock (its wait ticket, null for none), and whether
+  // the drawer was closed during that wait. A ticket bumped since (the wait was
+  // cancelled) no longer matches, so a later close isn't counted against it.
+  const clockWaitTicket = useRef<number | null>(null);
   const closedDuringWait = useRef(false);
   useEffect(() => {
     if (drawerWasOpen.current && !drawerOpen) {
       setDrawerAsk(false);
-      if (clockWaiting.current) closedDuringWait.current = true;
+      if (clockWaitTicket.current !== null && clockWaitTicket.current === beaconWait.current)
+        closedDuringWait.current = true;
     }
     drawerWasOpen.current = drawerOpen;
   }, [drawerOpen]);
@@ -1059,16 +1060,17 @@ export default function ListenPage() {
       if (serverClockSettled()) return listenToBeaconNow(band);
       const at = acted.current;
       setPageMessage({ from: "clock" });
-      clockWaiting.current = true;
+      clockWaitTicket.current = ticket;
       void settleServerClock().then(() => {
         setPageMessage((m) => (m?.from === "clock" ? null : m));
+        if (clockWaitTicket.current === ticket) clockWaitTicket.current = null;
+        const closed = closedDuringWait.current;
         if (beaconWait.current !== ticket) return; // cancelled, or a newer Listen owns the wait
-        clockWaiting.current = false;
+        closedDuringWait.current = false;
         if (acted.current !== at) return;
         listenToBeaconLatest.current(band);
         // The drawer closed during the wait counts as closed on purpose (owner, #236).
-        if (closedDuringWait.current) setDrawerAsk(false);
-        closedDuringWait.current = false;
+        if (closed) setDrawerAsk(false);
       });
     },
     [listenToBeaconNow],
@@ -1528,8 +1530,19 @@ export default function ListenPage() {
     ghostPick && ghostMinute !== null && ghostMinute >= ghostPick.endMs && status.state === "listening"
       ? `${EVENTS.find((e) => e.id === ghostPick.eventId)?.name ?? "The GhostNet net"} has ended. Stop when you're done: the receiver is a volunteer's.`
       : undefined;
-  // A finished run's note (e.g. "Back on <receiver>.") would otherwise hide it (review D1).
-  const message = ghostEnded && source === "note" && !pickBest.running ? ghostEnded : (messages[source] ?? ghostEnded);
+  // A finished run's note (e.g. "Back on <receiver>.") would otherwise hide it (review D1),
+  // and so would a page message about the list or the clock, which can stay up for
+  // as long as the list is down (#236 review round 5, owner).
+  const message =
+    ghostEnded && (source === "note" || source === "page") && !pickBest.running
+      ? ghostEnded
+      : (messages[source] ?? ghostEnded);
+  // A beacon or GhostNet Listen's failed-list message opens the drawer, where it points,
+  // only while it's the message the status row shows (#236).
+  const pageShown = source === "page" && message === messages.page;
+  useEffect(() => {
+    if (listGone && drawerAsk && pageShown) setDrawerOpen(true);
+  }, [listGone, drawerAsk, pageShown]);
   const messageTone =
     source === "service"
       ? status.state === "error"
