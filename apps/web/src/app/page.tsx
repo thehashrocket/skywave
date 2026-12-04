@@ -435,8 +435,11 @@ export default function ListenPage() {
   // object each press, so it's the newest message again; the text follows the
   // list as it loads or fails. `from` names the control to press again: after
   // the error link, Listen would redial the receiver that just failed.
+  // `drawer`: a beacon or GhostNet Listen's message, whose strips are outside the
+  // drawer (#236): if the list fails, the drawer opens where the message points.
   const [pageMessage, setPageMessage] = useState<{
     from: "listen" | "link" | "search" | "browse" | "station" | "map" | "clock";
+    drawer?: true;
   } | null>(null);
   // A broadcaster page's Listen (#129) opened this page with `pick=1`: the status row
   // offers Pick best for that frequency, whatever is pinned, until something plays or
@@ -775,6 +778,13 @@ export default function ListenPage() {
   const list = useReceiverList();
   const receivers = list.data?.receivers;
   const listGone = listFailed(list);
+  // A failed list's message points at the Receiver field and Try again, in the drawer.
+  // The beacon and GhostNet strips are outside it (#236), so their Listen's message opens
+  // it: when pressed after the list failed, or when a list still loading then fails.
+  // Once per message: closing the drawer while it shows leaves it closed.
+  useEffect(() => {
+    if (listGone && pageMessage?.drawer) setDrawerOpen(true);
+  }, [listGone, pageMessage]);
   // Each receiver's measured noise floor for the dial's band and this UTC
   // hour (issue #67): Pick best prefers a receiver quieter than its usual.
   const noise = useNoise(receivers, freqKhz);
@@ -988,10 +998,9 @@ export default function ListenPage() {
         // Listen's, on this frequency) mustn't ride along with this one's answer.
         forgetPick();
         // The status row names the control to press again: a map Tune's says Tune.
-        setPageMessage({ from: source === "map" ? "map" : "listen" });
-        // A failed list's message points at the Receiver field and Try again, in the
-        // drawer. The beacon and GhostNet strips are outside it now (#236), so open it.
-        if (listGone && (source === "beacon" || source === "ghostnet")) setDrawerOpen(true);
+        // A beacon or GhostNet Listen's message asks for the drawer once the list has failed (#236).
+        const strip = source === "beacon" || source === "ghostnet";
+        setPageMessage(strip ? { from: "listen", drawer: true } : { from: source === "map" ? "map" : "listen" });
       }
       // Nothing to try (no list, nothing covers it, or every one just refused):
       // whatever plays moves to the new frequency instead. A GhostNet Listen
@@ -1001,7 +1010,7 @@ export default function ListenPage() {
       if (!started) sendRetune({ freqKhz: khz, mode: m });
       return started;
     },
-    [receivers, listGone, pickFrom, sendRetune, forgetPick],
+    [receivers, pickFrom, sendRetune, forgetPick],
   );
   /**
    * Listen on a strip row: the beacon on that band now, tuned in CW, through
@@ -1904,7 +1913,17 @@ export default function ListenPage() {
   }, [reception.prompt, pickedFor, dropCount]);
   const promptBand = reception.prompt?.tx.kind === "beacon" ? ibpBandIndex(reception.prompt.freqKhz) : -1;
   // The beacon strip shows while beacon mode is on and its section is open (#236; it was the drawer).
-  const beaconsFold = foldOf("beacons");
+  const beaconsSection = foldOf("beacons");
+  // Folding it cancels a beacon Listen still waiting on the clock (owner, #236 review):
+  // its "Listening for" line would be hidden, so the dial would jump with nothing saying why.
+  // Unfolding doesn't, and neither does the drawer (owner): only this "not now".
+  const beaconsFold: Fold = {
+    folded: beaconsSection.folded,
+    onToggle: () => {
+      if (!beaconsSection.folded) beaconWait.current++;
+      beaconsSection.onToggle();
+    },
+  };
   const stripShown = beaconMode && !beaconsFold.folded;
   const promptInStrip = stripShown && promptBand >= 0;
   const [thanksBand, setThanksBand] = useState<number | null>(null);

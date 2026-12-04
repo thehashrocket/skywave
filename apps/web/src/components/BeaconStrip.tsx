@@ -1,8 +1,9 @@
 "use client";
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { beaconOnBand, IBP_BANDS_KHZ, msLeftInSlot } from "@/lib/ibp";
 import { utcDay } from "@/lib/rbn";
+import { prefersReducedMotion } from "@/lib/reduced-motion";
 import type { RbnQuiet } from "@/lib/use-beacon-status";
 import { beaconWatch, formatCountdown, noQuestionReason, type BeaconPick, type BeaconWatch } from "@/lib/reception";
 import { useServerTick } from "@/lib/use-server-tick";
@@ -108,6 +109,14 @@ function PromptRow({
 }) {
   const line = !prompt && watch ? watchText(watch) : null;
   const note = why && NO_QUESTION[why];
+  // The strip sits below the World map (#236), often scrolled away by the time the
+  // question comes: bring it into view when it appears, only as far as needed (owner).
+  const promptRef = useRef<HTMLDivElement>(null);
+  const asking = Boolean(prompt);
+  useEffect(() => {
+    if (asking)
+      promptRef.current?.scrollIntoView?.({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  }, [asking]);
   // For the hidden live line, as a sentence.
   const spoken = note && `${note[0]!.toUpperCase()}${note.slice(1)}${note.endsWith("…") ? "" : "."}`;
   return (
@@ -121,7 +130,7 @@ function PromptRow({
             {line.after}
           </p>
         )}
-        <div className="beacons-prompt-line" role="status">
+        <div className="beacons-prompt-line" role="status" ref={promptRef}>
           {prompt}
           {line && (
             <span className="visually-hidden">
