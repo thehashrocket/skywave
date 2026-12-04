@@ -2,7 +2,7 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
-## [0.73.2.0] - 2026-12-03 ([#241](https://github.com/thehashrocket/skywave/issues/241))
+## [0.74.0.0] - 2026-12-03 ([#241](https://github.com/thehashrocket/skywave/issues/241))
 
 ### Changed
 - **Small text is a little larger and easier to read.** Hints, labels, notes and other fine print that were 0.85rem are now 0.9rem, and the smallest 0.75rem text is now 0.8rem.
