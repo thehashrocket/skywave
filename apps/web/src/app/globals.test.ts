@@ -293,6 +293,18 @@ describe("globals.css", () => {
     expect(between.split("{").length - between.split("}").length).toBeGreaterThan(0);
   });
 
+  // Value: protects=the Signal stations table isn't capped at 34rem while the beacon and GhostNet strips keep it (#240); fails_when=the shared .sched-strip cap applies to Signal stations again, or the lift spreads to the shared rule; why_new=layout gap from the 2026-12-03 critique; seam=CSS text; no_claim=rendered width (browser check)
+  it("lets Signal stations' tables span the column but keeps the shared strip cap", () => {
+    expect(ruleBody(".sched-strip")).toMatch(/max-width:\s*34rem\s*;/);
+    expect(ruleBody(".signals .sched-strip")).toMatch(/max-width:\s*none\s*;/);
+  });
+
+  // Value: protects=every Signal stations group table gets one frequency column width, so names line up down the section, and the phone grid drops it (#240 review); fails_when=the 9rem width goes or the ≤520px reset goes, fixing the grid's auto column; why_new=owner-approved review fix; seam=CSS text; no_claim=rendered alignment (browser check)
+  it("gives Signal stations' frequency column one width on desktop and none on phones", () => {
+    expect(ruleBody(".signals .sched-strip tr > th")).toMatch(/(^|[\s;])width:\s*9rem\s*;/);
+    expect(declares(mediaBlock("(max-width: 520px)"), ".signals .sched-strip tr > th", /(^|[\s;])width:\s*auto\s*;/)).toBe(true);
+  });
+
   // Value: protects=a renamed or deleted selector can't silently unstyle a component; fails_when=a component uses a class globals.css never defines; why_new=pre-gate had no lane for globals.css; seam=source text; no_claim=how anything looks
   it("defines every class the page and its components use", () => {
     const used = sources.flatMap((url) => classesIn(readFileSync(url, "utf8")));
