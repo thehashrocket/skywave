@@ -2,6 +2,15 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.75.1.0] - 2026-12-03 ([#243](https://github.com/thehashrocket/skywave/issues/243))
+
+### Changed
+- **The scan for strong signals waits until you can see it.** With both Strong signals now and Find a station folded, skywave no longer scans the receiver's broadcast bands in the background, which spares the volunteer's receiver a stream nobody is reading. The folded Strong signals heading says "scans when opened". Open either one after the first 10 seconds of listening and the scan starts at once; open it sooner and it still waits those seconds out. Folding them again doesn't stop a scan already running.
+
+### Fixed
+- **Switching receivers no longer scans the one you're leaving.** Opening Strong signals or Find a station during a switch waits for the new receiver to settle before scanning.
+- **A switch refused because the receiver is full keeps the strong-signals list** of the receiver that plays on, instead of scanning it again.
+
 ## [0.73.1.0] - 2026-12-03
 
 ### Changed
