@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.73.0.0",
+    date: "2026-12-03",
+    title: "See the receivers and transmitters on a world map",
+    body: "A World map after Saved frequencies shows the receivers, where the frequency you’re on is broadcast from, and night across the globe. Open its on-air list to tune what each site has on now, or show your own location, which stays on the page.",
+  },
+  {
     version: "0.72.0.0",
     date: "2026-12-03",
     title: "Get a better receiver for the station you picked",
