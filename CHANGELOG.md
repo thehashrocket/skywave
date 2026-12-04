@@ -5,7 +5,7 @@ Notable changes to skywave, newest first. Versions come from `VERSION` (four par
 ## [0.73.1.0] - 2026-12-03
 
 ### Changed
-- **A screen reader now hears what a Tune on the World map actually did.** It says "Tuned to 9,535 kHz, Deutsche Welle" when the dial moves while you're listening, "Tuning to …" while a receiver is still connecting, "Finding a receiver for …" when nothing was playing and a search starts, and nothing when nothing could start (the page's own message explains why).
+- **A screen reader now hears what a Tune on the World map actually did.** It says "Tuning to 9,535 kHz, Deutsche Welle" when the dial moves, then "Tuned to …" once the receiver is playing it (and nothing more if the receiver can't tune it), "Finding a receiver for …" when nothing was playing and a search starts, and nothing when nothing could start (the page's own message explains why).
 - **On phones, the World map's toolbar keeps room for two rows,** so the map below no longer jumps when the second row of controls comes and goes.
 
 ### Fixed
