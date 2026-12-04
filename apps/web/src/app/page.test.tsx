@@ -99,9 +99,11 @@ vi.mock("@/components/MapPanel", () => ({
     navtex,
     onTune,
     busy,
+    heardAt,
     children,
   }: {
     busy?: boolean;
+    heardAt?: { khz: number | null } | null;
     onTune?: (row: import("@/lib/station-map-model").StationRow, site: unknown) => unknown;
     admitted: boolean;
     last: { host: string; port: number } | null;
@@ -118,6 +120,7 @@ vi.mock("@/components/MapPanel", () => ({
       {children}
       <output aria-label="map admitted">{admitted ? "yes" : "no"}</output>
       <output aria-label="map busy">{busy ? "yes" : "no"}</output>
+      <output aria-label="map heard at">{heardAt ? String(heardAt.khz) : "none"}</output>
       <output aria-label="map last">{last ? `${last.host}:${last.port}` : "none"}</output>
       <button type="button" onClick={() => onListen(listed)}>
         map listen
@@ -710,7 +713,7 @@ describe("ListenPage", () => {
     expect(document.activeElement).toBe(change);
   });
 
-  // Value: protects=D17/X5 a map row's Tune with nothing playing starts Pick best on the row's frequency and mode; while listening it moves the dial and asks the receiver playing, with no Pick best that could cut the audio; fails_when=Tune always runs Pick best, never does, or tunes the old dial frequency; why_new=D8, D17; seam=MapPanel mocked (its row), use-radio mocked; no_claim=the better-receiver offer that follows (its own tests); also: Tune reports "finding" when idle, "tuned" while listening and "tuning" while connecting (DD11; Step 11 ruling)
+  // Value: protects=D17/X5 a map row's Tune with nothing playing starts Pick best on the row's frequency and mode; while listening it moves the dial and asks the receiver playing, with no Pick best that could cut the audio; fails_when=Tune always runs Pick best, never does, or tunes the old dial frequency; why_new=D8, D17; seam=MapPanel mocked (its row), use-radio mocked; no_claim=the better-receiver offer that follows (its own tests); also: Tune reports "finding" when idle, "tuning" while a receiver plays elsewhere or connects (it hasn't said it plays the Tune's frequency yet; owner, Step 16 review) and "tuned" only when it already plays it in that mode, and the map hears each answer (heardAt: a receiver starting, every retune answered, a stop) (DD11)
   it("tunes a map row: Pick best when idle, the dial alone while listening", () => {
     render(<ListenPage />);
     fireEvent.click(screen.getByRole("button", { name: "map tune" }));
@@ -725,7 +728,26 @@ describe("ListenPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "map tune" }));
     expect(radio.tune).not.toHaveBeenCalled();
     expect(Number(screen.getByRole("slider", { name: "Tuning dial" }).getAttribute("aria-valuenow"))).toBe(9535);
+    // The receiver hasn't said it plays 9,535 kHz yet: a playing one may refuse the retune.
+    expect(mapTuneResult.current).toBe("tuning");
+    expect(screen.getByLabelText("map heard at").textContent).toBe("null");
+    cleanup();
+
+    // Already playing it in that mode: nothing is sent, so it's tuned now.
+    radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 9535, mode: "am" };
+    render(<ListenPage />);
+    expect(screen.getByLabelText("map heard at").textContent).toBe("9535");
+    fireEvent.click(screen.getByRole("button", { name: "map tune" }));
+    expect(radio.tune).not.toHaveBeenCalled();
     expect(mapTuneResult.current).toBe("tuned");
+    cleanup();
+
+    // Every retune answered: the map hears what the receiver kept.
+    radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 7000, mode: "am" };
+    radio.settled = { freqKhz: 9535, mode: "am" };
+    render(<ListenPage />);
+    expect(screen.getByLabelText("map heard at").textContent).toBe("9535");
+    radio.settled = null;
     cleanup();
 
     // Still connecting: the dial moves, but it isn't "Tuned to" until a receiver plays.
@@ -734,6 +756,7 @@ describe("ListenPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "map tune" }));
     expect(radio.tune).not.toHaveBeenCalled();
     expect(mapTuneResult.current).toBe("tuning");
+    expect(screen.getByLabelText("map heard at").textContent).toBe("none");
   });
 
   // Value: protects=a first-time visitor who opens the drawer finds the receiver list already open, a returning one doesn't get it in the way; fails_when=the first-visit setBrowseOpen(!host) is dropped or inverted; why_new=the picker mock ignored `open`; seam=none; no_claim=the details element's own toggle

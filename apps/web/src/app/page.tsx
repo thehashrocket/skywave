@@ -655,6 +655,20 @@ export default function ListenPage() {
     if (settled.freqKhz !== undefined && settled.freqKhz !== latest.current.freqKhz) setFreqKhz(settled.freqKhz);
     if (settled.mode !== undefined && settled.mode !== latest.current.mode) setMode(settled.mode);
   }, [settled]);
+  // What the receiver says it plays, for a map Tune's "Tuning to" (MapPanel): a new
+  // value when a connecting receiver starts playing or the service has answered every
+  // retune (settled); khz null when it stops or fails, so the line doesn't wait on.
+  const [heardAt, setHeardAt] = useState<{ khz: number | null } | null>(null);
+  const wasListening = useRef(false);
+  useEffect(() => {
+    const listening = status.state === "listening";
+    if (listening && !wasListening.current) setHeardAt({ khz: status.freqKhz ?? null });
+    else if (!listening && status.state !== "connecting") setHeardAt({ khz: null });
+    wasListening.current = listening;
+  }, [status]);
+  useEffect(() => {
+    if (settled?.freqKhz !== undefined) setHeardAt({ khz: settled.freqKhz });
+  }, [settled]);
   // List names by host:port, so Back can say where it goes.
   const names = useRef(new Map<string, string>());
   /**
@@ -1816,14 +1830,27 @@ export default function ListenPage() {
         noteSearchPick({ station: row.listed, khz: k, mode: m });
         notePick(k);
         changeFreq(k, m);
-        // Not "Tuned to" until a receiver plays: a connecting one may still fail.
-        result = status.state === "listening" ? "tuned" : "tuning";
+        // "Tuned to" only once the receiver says it plays it (heardAt, below): a
+        // connecting one may still fail, and a playing one may refuse the retune.
+        // Already playing it in that mode, nothing is sent, so it's tuned now.
+        result = status.state === "listening" && status.freqKhz === k && status.mode === m ? "tuned" : "tuning";
       } else result = pickBestAt(k, m, "map", row.listed) ? "finding" : null;
       if (station?.tx) setSignalPick({ slug: station.slug, khzs: stationKhzs(station, k), listened: false });
       else setSignalPick(null);
       return result;
     },
-    [busy, status.state, noteSearchPick, notePick, changeFreq, pickBestAt, listenAt, receivers],
+    [
+      busy,
+      status.state,
+      status.freqKhz,
+      status.mode,
+      noteSearchPick,
+      notePick,
+      changeFreq,
+      pickBestAt,
+      listenAt,
+      receivers,
+    ],
   );
   // The offered receiver first, then the rest that cover the dial, minus the
   // one playing and any it would leave out; the whole list names the way back.
@@ -2501,6 +2528,7 @@ export default function ListenPage() {
             schedule={mapSchedule}
             heardVia={heardVia}
             onTune={tuneStation}
+            heardAt={heardAt}
           />
         </SectionBody>
       </section>
