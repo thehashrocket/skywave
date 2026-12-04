@@ -2,6 +2,12 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.77.2.0] - 2026-12-04 ([#240](https://github.com/thehashrocket/skywave/issues/240))
+
+### Changed
+- **Signal stations uses the full width of the page.** On a wide screen its tables used to stop halfway across, leaving the right half empty; now they span the column like Find a station and Strong signals now. The beacon and GhostNet schedules keep their width, and phones look as before.
+- **Station names line up down the whole Signal stations list.** Every group (On now, Up next, Always on, Later, History) gives its frequency the same width, so the names no longer step left and right from one group to the next. A Priyom RTTY slot shows its listed frequency over its dial setting.
+
 ## [0.76.0.0] - 2026-12-03
 
 ### Added
