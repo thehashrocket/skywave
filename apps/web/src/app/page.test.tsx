@@ -1078,7 +1078,7 @@ describe("ListenPage", () => {
     }
   });
 
-  // Value: protects=the F06 data slot's panel row reads "17532 kHz RTTY · dial 17529.875 USB" in two wrappable pieces, and its Listen tunes Priyom's RTTY slot on its USB dial (2.125 kHz below the listed 17,532) and leaves the RTTY decoder off, since F06's baud and shift needn't match the decoder's (#148 R15, owner: the decoder never auto-enables for these rows); fails_when=signal Listen starts calling setDecode for data rows the way GhostNet's RTTY slot does, or tunes the listed frequency; why_new=/ship coverage audit of #148: the rule was verified only by reading; seam=useRadio, the list hook and usePriyomSchedule mocked; no_claim=what the slot sounds like on the air (TODOS live-slot check)
+  // Value: protects=the F06 data slot's panel row reads "17,532 kHz RTTY · dial 17,529.875 USB" (kHz with commas, #239) in two wrappable pieces, and its Listen tunes Priyom's RTTY slot on its USB dial (2.125 kHz below the listed 17,532) and leaves the RTTY decoder off, since F06's baud and shift needn't match the decoder's (#148 R15, owner: the decoder never auto-enables for these rows); fails_when=signal Listen starts calling setDecode for data rows the way GhostNet's RTTY slot does, or tunes the listed frequency; why_new=/ship coverage audit of #148: the rule was verified only by reading; seam=useRadio, the list hook and usePriyomSchedule mocked; no_claim=what the slot sounds like on the air (TODOS live-slot check)
   it("tunes an F06 slot's USB dial from the panel without turning the decoder on", () => {
     receiverList.data = { receivers: [listed, backup] };
     radio.decodeModes = ["rtty", "navtex"];
