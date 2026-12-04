@@ -28,6 +28,13 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     body: "With Strong signals now and Find a station both folded, skywave no longer scans the receiver’s bands in the background, which spares the volunteer’s receiver. Open either one and the scan starts once the receiver has played a few seconds; folded, Strong signals says “scans when opened”.",
   },
   {
+    version: "0.74.0.0",
+    date: "2026-12-03",
+    issue: 241,
+    title: "Small text is easier to read",
+    body: "Hints, labels and notes are a little larger, and text across skywave now comes in a few fixed sizes, so the same kind of text looks the same everywhere.",
+  },
+  {
     version: "0.73.1.0",
     date: "2026-12-03",
     title: "Get the World map back after an update",
