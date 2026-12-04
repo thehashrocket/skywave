@@ -320,6 +320,18 @@ F06 (#148, owner 2026-11-25): Priyom lists its slots as RTTY ("F06a 17532kHz RTT
 **Priority:** P2
 **Depends on:** #91 merged
 
+### Beacons and nets: review notes left from #236 (#236 follow-up)
+
+**What:** Two small rough edges the #236 reviews noted. (1) Folding Beacons and nets (or closing the IBP beacons strip) while a beacon question shows moves the question between the strip and the status line, which remounts it and drops a half-typed comment (`promptInStrip` in `apps/web/src/app/page.tsx`); fix by fixing where it shows when it appears, or lifting its draft into the page. (2) Folded, the section's heading tail names only GhostNet's next net (`ghostNetTail` in `BeaconsSection.tsx`), even with a beacon pick live.
+
+**Why:** A lost comment is a lost #61 note; a tail that ignores beacons can hide that beacon mode is on.
+
+**Context:** Both raised in the #236 /gstack-ship review (2026-12-03) as Blocks: no; the owner capped the review there, so they're notes. Closing the drawer did the same remount before #236.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** #236 merged
+
 ### Live spot feed for receiver ranking (#61)
 
 **What:** Feed live RBN and/or WSPR spots to Pick best as a re-order after today's order, the way `rankByNoise` works (`apps/web/src/lib/noise-rank.ts`).
