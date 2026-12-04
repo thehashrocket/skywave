@@ -1762,6 +1762,22 @@ export default function ListenPage() {
   // lit sites, the listener's location and the view choices; it loads once its
   // section nears the screen (D13), never while folded (D32).
   const mapFold = foldOf("map");
+  // Strong signals now starts folded until the visit's first audio (#237, owner 2026-12-03): its
+  // held room would put a blank screen above Saved frequencies on arrival, and opening it with the
+  // first audio joins the page's one deliberate move. A toggle before then is the listener's own.
+  const [signalsTouched, setSignalsTouched] = useState(false);
+  const signalsSaved = foldOf("signals");
+  const signalsFold: Fold =
+    waterfallOpen || signalsTouched
+      ? signalsSaved
+      : {
+          folded: true,
+          onToggle: () => {
+            setSignalsTouched(true);
+            // Open it: a saved fold is cleared as a toggle would; an open one stays open.
+            if (signalsSaved.folded) signalsSaved.onToggle();
+          },
+        };
   const [mapSection, setMapSection] = useState<HTMLElement | null>(null);
   const world = useWorldMapLayers({
     schedule,
@@ -2499,7 +2515,7 @@ export default function ListenPage() {
       {/* Right under the waterfall and any decoded text (#237): the scan of the receiver playing now
           pairs with the waterfall, so it comes before the sections the listener browses. */}
       <SignalList
-        fold={foldOf("signals")}
+        fold={signalsFold}
         scan={scan}
         scanOff={radio.scanOff}
         listening={status.state === "listening"}

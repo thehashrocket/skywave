@@ -257,7 +257,7 @@ describe("globals.css", () => {
     expect(ruleBody(".signals-list li")).toMatch(/break-inside:\s*avoid/);
   });
 
-  // Value: protects=Strong signals now's held room is invisible but takes space: held rows a two-line row tall, the held buttons hidden, and the waiting note's height held only on narrow screens while waiting, em fallbacks before lh, and the held Scan again boxed like the button (#237); fails_when=a fallback goes, .signals-again loses its box, held rows lose their height or show their rule lines, the held room uses display:none, or the note's hold applies after results; why_new=#237 held the room; seam=none; no_claim=real browser heights (source text only)
+  // Value: protects=Strong signals now's held room is invisible but takes space: held rows sized by their markup rather than a guessed min-height (measured 2026-12-03: an estimate came out 4.5px short of a real row), the held buttons hidden, and the waiting note's height held only on narrow screens while waiting, em fallbacks before lh, and the held Scan again boxed like the button (#237); fails_when=a fallback goes, .signals-again loses its box, a guessed held-row height comes back, held rows show their rule lines, the held room uses display:none, or the note's hold applies after results; why_new=#237 held the room; seam=none; no_claim=real browser heights (source text only)
   it("holds Strong signals now's room with invisible rows of a row's height", () => {
     expect(ruleBody(".signal-held")).toMatch(/visibility:\s*hidden/);
     expect(ruleBody(".signal-held")).not.toMatch(/display:\s*none/);
@@ -265,9 +265,9 @@ describe("globals.css", () => {
     const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(declares(plain, ".signals-again[data-held]", /visibility:\s*hidden/)).toBe(true);
     expect(declares(plain, ".signals-more[data-held]", /visibility:\s*hidden/)).toBe(true);
-    expect(ruleBody(".signal-held .preset-tune")).toMatch(/min-height:\s*calc\(1\.85lh \+ 18px\)/);
+    // Held rows take their height from a real row's markup (SignalList.test), never a guessed min-height.
+    expect(css).not.toMatch(/\.signal-held \.preset-tune\s*\{/);
     // An em fallback comes first wherever lh is used, for browsers without it.
-    expect(ruleBody(".signal-held .preset-tune")).toMatch(/min-height:\s*calc\(2\.775em \+ 18px\);\s*min-height:\s*calc\(1\.85lh/);
     expect(mediaBlock("(max-width: 860px)")).toMatch(
       /\.signals-status\[data-waiting\]\s*\{\s*min-height:\s*calc\(3em \+ 12px\);\s*min-height:\s*calc\(2lh \+ 12px\)/,
     );

@@ -199,10 +199,21 @@ export function SignalList({
                 </li>
               );
             })}
-            {/* Empty rows a row tall (CSS), hidden past PHONE_ROWS on a phone like real ones. */}
+            {/* Invisible rows built like a real one with a station line, the taller kind, so they are
+                exactly as tall in any browser and results can only shorten the list (owner,
+                2026-12-03); hidden past PHONE_ROWS on a phone like real ones. */}
             {Array.from({ length: held }, (_, i) => (
               <li key={`held-${i}`} className="signal-held" aria-hidden="true" data-beyond={i >= PHONE_ROWS || undefined}>
-                <span className="preset-tune" />
+                <span className="preset-tune">
+                  <span className="preset-freq">0</span>
+                  <span className="preset-mode">0m</span>
+                  <span className="signal-what">
+                    <span className="signal-station">
+                      <span className="signal-station-name">0</span>
+                    </span>
+                    <span className="signal-strength">0</span>
+                  </span>
+                </span>
               </li>
             ))}
           </ul>

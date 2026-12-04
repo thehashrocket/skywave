@@ -1971,20 +1971,13 @@ html:has(.tuning-bar:not([hidden])) {
 
 /* While a scan is awaited, the room a list needs is held (#237): the section sits above the
    page's other sections, so rows arriving mustn't move a Listen under a finger. Held rows are
-   as tall as a row with a station line; the waiting note keeps the height of its longest
+   built like a row with a station line (SignalList), so they're its height; the waiting note keeps the height of its longest
    wording (narrow screens, below). A finished scan, results or a failure, takes its own size. */
 .signals-again[data-held],
 .signals-more[data-held],
 .signal-held {
   visibility: hidden;
 }
-
-.signal-held .preset-tune {
-  /* An em fallback first (1lh taken as 1.5em) for browsers without lh, as .signals-heard has. */
-  min-height: calc(2.775em + 18px);
-  min-height: calc(1.85lh + 18px);
-}
-
 /* The scheduled station over the strength, both cut short rather than wrapping the row. */
 .signal-what {
   display: flex;

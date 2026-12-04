@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { StationLine } from "@/lib/eibi";
 import type { ScanState } from "@/lib/use-radio";
 import { MAX_ROWS, PHONE_ROWS, SignalList } from "./SignalList";
 
@@ -283,6 +284,29 @@ describe("SignalList", () => {
     expect(held()).toBe(3);
     view.rerender(<SignalList scan={done(0, { host: "other.example", port: 8073 })} {...props} onTune={() => {}} onScanAgain={() => {}} />);
     expect(view.container.querySelector(".signals-list")).toBeNull();
+  });
+
+  // Value: protects=a held row is built like a real row with a station line (the taller kind), so it is exactly that tall in any browser and results can only shorten the list (#237, owner 2026-12-03; measured in Chrome: both 67.9px, where a guessed min-height came out 63.4px); fails_when=the real row's markup changes without the held one, or held rows go back to an empty box; why_new=browser check; seam=none; no_claim=heights (jsdom has no layout)
+  it("builds held rows like a real row with a station line", () => {
+    const shape = (el: Element): string =>
+      `${[...el.classList].filter((c) => c !== "signal-held").join(".")}(${[...el.children].map(shape).join(",")})`;
+    const one: ScanState = {
+      state: "done",
+      ...at,
+      signals: [{ freqKhz: 9_580, snrDb: 31, band: "31m" }],
+      hidden: 0,
+      bandsDone: 15,
+      bandsTotal: 15,
+      partial: false,
+    };
+    const station: StationLine = { text: "Radio Australia", all: "Radio Australia", station: "Radio Australia" };
+    const props = { scanOff: false, listening: true, freqKhz: 9_420, scanDelayMs: 10_000, checking: false };
+    const view = render(<SignalList scan={one} {...props} stationAt={() => station} onTune={() => {}} onScanAgain={() => {}} />);
+    const real = shape(view.container.querySelector(".signals-list li .preset-tune")!);
+    view.rerender(<SignalList scan={null} {...props} stationAt={() => station} onTune={() => {}} onScanAgain={() => {}} />);
+    const held = view.container.querySelector(".signal-held .preset-tune")!;
+    expect(shape(held)).toBe(real);
+    expect(held.tagName).toBe("SPAN"); // never focusable
   });
 
   // Value: protects=a same-receiver rescan keeps a phone's opened list open (owner, 2026-12-03), a rescan or another receiver's wait keeps Show all's room with an inert hidden stand-in, and the real button returns with results; held rows past PHONE_ROWS hide on phones like real ones (#237); fails_when=the open list folds mid-rescan, the held Show all goes or is missing while a long list's room is held, is announced, a live Show all shows mid-scan, or held rows lose data-beyond; why_new=the held-room test only used 3 rows; seam=none; no_claim=real phone heights (CSS in globals.test)

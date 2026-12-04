@@ -4098,6 +4098,34 @@ describe("ListenPage", () => {
       view.rerender(<ListenPage />);
     }
 
+    // Value: protects=Strong signals now arrives folded (its held room would put a blank screen above Saved frequencies) and opens with the visit's first audio, the page's one deliberate move; a toggle before then opens it for the listener and stays theirs; a saved fold still wins after audio (#237, owner 2026-12-03); fails_when=the section is open before audio, stays folded after it, ignores an early toggle, or overrides a saved fold; why_new=browser check found ~500px blank on desktop and a screen on phones at page load; seam=useRadio mocked; no_claim=real heights (measured in Chrome, see PR)
+    it("folds Strong signals now until the visit's first audio", () => {
+      const toggle = () => screen.getByRole("button", { name: /Strong signals now/ });
+      const view = render(<ListenPage />);
+      expect(toggle().getAttribute("aria-expanded")).toBe("false");
+      playing(view);
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      cleanup();
+
+      // A listener who opens it before any audio has it open, and it stays open.
+      radio.heardAudio = false;
+      radio.status = { state: "idle" };
+      const early = render(<ListenPage />);
+      fireEvent.click(toggle());
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      playing(early);
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      cleanup();
+
+      // A saved fold is the listener's: it stays folded after audio.
+      localStorage.setItem("skywave.folded", JSON.stringify(["signals"]));
+      radio.heardAudio = false;
+      radio.status = { state: "idle" };
+      const saved = render(<ListenPage />);
+      playing(saved);
+      expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    });
+
     // Value: protects=a receiver's scan starts on its own 10 s after it plays, once (eng review D4); fails_when=the trigger fires at once, never, or repeatedly; why_new=no scan; seam=useRadio mocked; no_claim=service behaviour
     it("scans a receiver 10 s after it starts playing, once", () => {
       radio.canScan = true;
