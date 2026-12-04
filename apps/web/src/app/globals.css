@@ -1626,6 +1626,20 @@ html:has(.tuning-bar:not([hidden])) {
   height: 56px;
 }
 
+/* The line shares the strip's one grid cell, so on a narrow phone, where it wraps to three lines,
+   the strip grows to fit it instead of cutting it off (#238). */
+.waterfall:not([data-open]) .waterfall-screen {
+  display: grid;
+}
+.waterfall:not([data-open]) .waterfall-screen > .waterfall-picture,
+.waterfall:not([data-open]) .waterfall-screen > .waterfall-empty {
+  grid-area: 1 / 1;
+}
+.waterfall:not([data-open]) .waterfall-empty {
+  position: static;
+  padding-block: 4px;
+}
+
 /* Only a live waterfall can be clicked to tune. */
 .waterfall-screen[data-active] {
   cursor: crosshair;
@@ -1956,29 +1970,64 @@ html:has(.tuning-bar:not([hidden])) {
 
 .signals .preset-tune {
   grid-template-columns: 6ch 4.2ch 1fr;
+  /* Every row one height, station line or not, so the box below is whole rows (#237). Room for
+     the station and strength lines on the frequency's baseline (66.9px measured at 16px). */
+  box-sizing: border-box;
+  height: var(--signal-row);
 }
 
-/* Strongest first, so the columns fill top to bottom (the presets' grid fills across). */
+/* Strong signals now sits above the page's Listens (#237), so its list is a box of one height
+   whatever it holds (owner, 2026-12-03): 4 rows and the top 1.5rem of a 5th at every width,
+   scrolling inside when longer. The cut runs through the 5th row's first line (its frequency,
+   and its dB line when it has no station name), so it shows there's more below where
+   scrollbars are hidden (Mac, phones; owner 2026-12-04).
+   It keeps the presets' grid, filling across: strongest top-left, then right. */
+.signals {
+  --signal-row: calc(18px + 3.2rem);
+  /* A row and its rule line. */
+  --signal-li: calc(var(--signal-row) + 1px);
+}
+
 .signals-list {
-  display: block;
-  /* A width, not a count: narrower than 300px, it's one column the box's width. */
-  columns: 300px;
-  column-gap: 24px;
-}
-
-.signals-list li {
-  break-inside: avoid;
+  grid-auto-rows: var(--signal-li);
+  align-content: start;
+  height: calc(4 * var(--signal-li) + 1.5rem);
+  /* No overscroll-behavior: a swipe that reaches the box's end carries on down the page. */
+  overflow-y: auto;
 }
 
 .signals-again {
+  /* A box, so its held stand-in (a span) is as tall as the button it holds room for (#237). */
+  display: inline-block;
   margin-bottom: 12px;
 }
 
-/* Phones only; see the 520px block. */
-.signals-more {
-  display: none;
+/* Before the first scan Scan again is an invisible stand-in with the button's box (#237). */
+.signals-again[data-held] {
+  visibility: hidden;
 }
 
+/* The note and invisible copies of the longest ones share one grid cell, so it's always the
+   tallest one's height at this width (as .console-intro, #177). */
+.signals-note {
+  display: grid;
+}
+
+.signals-note > * {
+  grid-area: 1 / 1;
+}
+
+/* The shown note takes no height of its own (contain: size), so the sizers alone set it; a longer
+   one (a receiver's refusal text, a long count) is cut at that height, its whole text in its
+   title (owner, 2026-12-04). */
+.signals-note > [role="status"] {
+  contain: size;
+  overflow: hidden;
+}
+
+.signals-sizer {
+  visibility: hidden;
+}
 /* The scheduled station over the strength, both cut short rather than wrapping the row. */
 .signal-what {
   display: flex;
@@ -2007,6 +2056,10 @@ html:has(.tuning-bar:not([hidden])) {
 .signal-strength {
   font-size: var(--fs-sm);
   color: var(--muted);
+  /* One line: rows are a fixed height (#237), so a wrapped line would draw over the next row. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .signals .preset-tune:hover .signal-strength {
@@ -3313,15 +3366,7 @@ html:has(.tuning-bar:not([hidden])) {
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  /* SignalList marks the rows past PHONE_ROWS; Show all reveals them. */
-  .signals-list:not(.signals-list-all) li[data-beyond] {
-    display: none;
-  }
-  .signals-more {
-    display: inline-block;
-    margin-bottom: 20px;
-  }
-  /* Find a station: 8 rows first, as Strong signals (12A); its own button reveals the rest of the
+  /* Find a station: 8 rows first (12A); its own button reveals the rest of the
      page, and only then the button that adds more. */
   .station-search:not([data-phone-open]) .station-results li[data-beyond],
   .station-search:not([data-phone-open]) .station-outside[data-beyond],

@@ -363,6 +363,9 @@ export function useRadio() {
   // Band scan. canScan: the service said it can ("features" on its statuses);
   // an older one would answer a scan request with an error status.
   const [canScan, setCanScan] = useState(false);
+  // scanOff: a status said the service can't scan. Unlike canScan, a closed socket leaves it as
+  // it was: not knowing isn't "can't", and Strong signals now holds its place until told (#237).
+  const [scanOff, setScanOff] = useState(false);
   const [scan, setScanState] = useState<ScanState | null>(null);
   const scanValueRef = useRef<ScanState | null>(null);
   const setScan = useCallback((s: ScanState | null) => {
@@ -529,6 +532,7 @@ export function useRadio() {
           setHeardAudioBoth(false);
         }
         setCanScan(Array.isArray(msg.features) && msg.features.includes("scan"));
+        setScanOff(!(Array.isArray(msg.features) && msg.features.includes("scan")));
         canViewRef.current = Array.isArray(msg.features) && msg.features.includes("view");
         setCanView(canViewRef.current);
         const askedDecode = decodeRef.current?.mode;
@@ -1135,6 +1139,7 @@ export function useRadio() {
     audioSuspended,
     resumeAudio,
     canScan,
+    scanOff,
     scan,
     canView,
     viewError,

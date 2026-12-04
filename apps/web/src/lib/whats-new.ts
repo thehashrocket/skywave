@@ -28,6 +28,20 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     body: "On a wide screen Signal stations now spans the page instead of stopping halfway, and the station names line up from one group to the next. Phones look as before.",
   },
   {
+    version: "0.77.1.0",
+    date: "2026-12-04",
+    issue: 238,
+    title: "The waterfall strip says what it will show",
+    body: "Before you first listen, the waterfall strip now reads “Signals show up here as they’re heard, often with station names on them,” instead of pointing at a receiver field inside the closed drawer.",
+  },
+  {
+    version: "0.77.0.0",
+    date: "2026-12-04",
+    issue: 237,
+    title: "Strong signals right under the waterfall",
+    body: "Strong signals now moves up to sit under the waterfall and opens once the radio first plays. Its list keeps one height so the page doesn’t jump: four rows, with more to scroll inside when a fifth row peeks out at the bottom.",
+  },
+  {
     version: "0.76.0.0",
     date: "2026-12-03",
     issue: 236,
