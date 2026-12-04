@@ -244,39 +244,29 @@ describe("globals.css", () => {
     }
   });
 
-  // Value: protects=the signal list fills strongest-first in CSS columns, not across like the presets grid it shares a class with; fails_when=.signals-list loses display:block or moves above .presets-list, so grid wins and columns are ignored; why_new=no test read list layout; seam=none; no_claim=how a browser flows the columns (source text only)
-  it("lets .signals-list override the .presets-list grid it shares an element with", () => {
+  // Value: protects=Strong signals now's list is a box of one height whatever it holds (#237, owner 2026-12-03: 4 rows, reading across, scrolling inside): every row one fixed height, the box exactly 4 of them with their rule lines, overflow scrolling inside, and the presets' across-filling grid kept; fails_when=a row's height follows its content again, the box loses its height or scroll, or the list goes back to columns that can't scroll; why_new=the fixed-height box replaced held rows; seam=none; no_claim=real heights (measured in Chrome 2026-12-03: 70.2px rows, 281px box at 1250/800/390px wide)
+  it("makes Strong signals now's list a fixed box of 4 rows", () => {
     const signalList = readFileSync(new URL("../components/SignalList.tsx", import.meta.url), "utf8");
-    expect(signalList).toMatch(/"presets-list signals-list/);
-    const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
-    // Equal specificity, so the later rule wins: .signals-list must follow .presets-list.
-    expect(text.search(/(^|\})\s*\.signals-list\s*\{/)).toBeGreaterThan(text.search(/(^|\})\s*\.presets-list\s*\{/));
+    expect(signalList).toMatch(/"presets-list signals-list"/);
     expect(ruleBody(".presets-list")).toMatch(/display:\s*grid/);
-    expect(ruleBody(".signals-list")).toMatch(/display:\s*block/);
-    expect(ruleBody(".signals-list")).toMatch(/columns:\s*\d+px/);
-    expect(ruleBody(".signals-list li")).toMatch(/break-inside:\s*avoid/);
+    expect(ruleBody(".signals-list")).not.toMatch(/display:\s*block|columns:/);
+    expect(ruleBody(".signals .preset-tune")).toMatch(/box-sizing:\s*border-box/);
+    expect(ruleBody(".signals .preset-tune")).toMatch(/height:\s*var\(--signal-row\)/);
+    expect(ruleBody(".signals")).toMatch(/--signal-li:\s*calc\(var\(--signal-row\) \+ 1px\)/);
+    expect(ruleBody(".signals-list")).toMatch(/grid-auto-rows:\s*var\(--signal-li\)/);
+    expect(ruleBody(".signals-list")).toMatch(/height:\s*calc\(4 \* var\(--signal-li\)\)/);
+    expect(ruleBody(".signals-list")).toMatch(/overflow-y:\s*auto/);
   });
 
-  // Value: protects=Strong signals now's held room is invisible but takes space: held rows sized by their markup rather than a guessed min-height (measured 2026-12-03: an estimate came out 4.5px short of a real row), the held buttons hidden, and the waiting note's height held only on narrow screens while waiting, em fallbacks before lh, and the held Scan again boxed like the button (#237); fails_when=a fallback goes, .signals-again loses its box, a guessed held-row height comes back, held rows show their rule lines, the held room uses display:none, or the note's hold applies after results; why_new=#237 held the room; seam=none; no_claim=real browser heights (source text only)
-  it("holds Strong signals now's room with invisible rows of a row's height", () => {
-    expect(ruleBody(".signal-held")).toMatch(/visibility:\s*hidden/);
-    expect(ruleBody(".signal-held")).not.toMatch(/display:\s*none/);
-    // Value (extension): protects=the held Scan again and Show all stand-ins are invisible, not dead visible text (#237); fails_when=either [data-held] selector leaves the visibility:hidden rule; why_new=only .signal-held was checked; seam=none; no_claim=source text only
-    const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(declares(plain, ".signals-again[data-held]", /visibility:\s*hidden/)).toBe(true);
-    expect(declares(plain, ".signals-more[data-held]", /visibility:\s*hidden/)).toBe(true);
-    // Held rows take their height from a real row's markup (SignalList.test), never a guessed min-height.
-    expect(css).not.toMatch(/\.signal-held \.preset-tune\s*\{/);
-    // An em fallback comes first wherever lh is used, for browsers without it.
-    expect(mediaBlock("(max-width: 860px)")).toMatch(
-      /\.signals-status\[data-waiting\]\s*\{\s*min-height:\s*calc\(3em \+ 12px\);\s*min-height:\s*calc\(2lh \+ 12px\)/,
-    );
-    expect(mediaBlock("(max-width: 520px)")).toMatch(
-      /\.signals-status\[data-waiting\]\s*\{\s*min-height:\s*calc\(4\.5em \+ 12px\);\s*min-height:\s*calc\(3lh \+ 12px\)/,
-    );
-    // The held Scan again (a span) gets the button's box, so its padding and margins count.
+  // Value: protects=the rest of the section can't change height either (#237): the note shares one grid cell with invisible copies of its longest wordings, and the stand-in for Scan again before the first scan is invisible with the button's box; fails_when=the note's grid cell or the sizers' hiding goes, or the Scan again stand-in shows or loses its box; why_new=the fixed-height box; seam=none; no_claim=real heights (source text only)
+  it("keeps Strong signals now's note and Scan again at one height", () => {
+    expect(ruleBody(".signals-note")).toMatch(/display:\s*grid/);
+    expect(ruleBody(".signals-note > *")).toMatch(/grid-area:\s*1 \/ 1/);
+    expect(ruleBody(".signals-sizer")).toMatch(/visibility:\s*hidden/);
+    expect(ruleBody(".signals-again[data-held]")).toMatch(/visibility:\s*hidden/);
     expect(ruleBody(".signals-again")).toMatch(/display:\s*inline-block/);
-    expect(css).not.toMatch(/(^|\})\s*\.signals-status\s*\{[^}]*min-height/);
+    // The held rows, Show all and waiting-note holds they replace are gone.
+    expect(css).not.toMatch(/signal-held|signals-more|data-waiting/);
   });
 
   // Value: protects=on phones a browser without field-sizing keeps the readout's 9.4ch box instead of the input's default width (wider than the screen); fails_when=width:auto on .readout-input moves outside @supports (field-sizing: content); why_new=review found this exact bug; seam=none; no_claim=how any browser renders it (source text only)

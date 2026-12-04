@@ -2,7 +2,7 @@
 
 import { SectionBody, SectionHeading } from "@/components/SectionHeading";
 import type { Fold } from "@/lib/section-folds";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { StationLine } from "@/lib/eibi";
 import type { ScanState } from "@/lib/use-radio";
 
@@ -27,7 +27,7 @@ type Props = {
 
 const khz = (f: number) => f.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
-/** Rows a phone shows before "Show all"; wider screens show every row (CSS). */
+/** Rows a phone shows first in Find a station (StationSearch). */
 export const PHONE_ROWS = 8;
 
 /** The most a scan lists: MAX_SIGNALS in apps/radio/skywave_radio/scan.py. */
@@ -35,24 +35,17 @@ export const MAX_ROWS = 20;
 
 type Signal = Extract<ScanState, { state: "done" }>["signals"][number];
 
-/** The last scan that ended, for the room the next wait holds (#237). */
-type Last = {
-  /** The scan it came from, so each ending is taken once. */
-  from: ScanState;
-  host: string;
-  port: number;
-  /** Its rows, kept up while the same receiver is scanned again; none after a failure. */
-  signals: Signal[];
-  /** How many rows the last list had: a failure forgets the rows but not their room. */
-  size: number;
-};
-
 const receiver = (s: { host: string; port: number }) => `${s.host}:${s.port}`;
 
 /**
  * Strong broadcast signals on the receiver being listened to, from the radio
  * service's band scan. Ranked by how far each stands above the noise, which
  * says nothing about what's on: talk, music or a carrier with dead air.
+ *
+ * It sits above the page's Listens (#237), so nothing in it may change its height
+ * (owner, 2026-12-03: a fixed-height box). The note keeps its longest wording's
+ * height, Scan again always has its box, and the list is a box 4 rows tall at every
+ * width, reading across and scrolling inside when longer (CSS).
  */
 export function SignalList({
   fold,
@@ -66,47 +59,29 @@ export function SignalList({
   onScanAgain,
   stationAt,
 }: Props) {
-  // The receiver whose whole list a phone asked for: it stays open through that receiver's
-  // rescans and their results, and another receiver starts short again (owner, 2026-12-03).
-  const [allFor, setAllFor] = useState<string | null>(null);
-  if (allFor !== null && scan && receiver(scan) !== allFor) setAllFor(null);
-  // The last scan that ended, whichever receiver it was on: its list keeps its room (#237).
-  const [last, setLast] = useState<Last | null>(null);
+  // The last finished list and its receiver: Scan again there keeps its rows up while it runs.
+  const [last, setLast] = useState<{ from: ScanState; at: string; signals: Signal[] } | null>(null);
   if (scan && (scan.state === "done" || scan.state === "error") && scan !== last?.from) {
-    setLast(
-      scan.state === "done"
-        ? { from: scan, host: scan.host, port: scan.port, signals: scan.signals, size: scan.signals.length }
-        : // A failure replaced the list: its rows go, their room stays for the next wait (owner, 2026-12-03).
-          { from: scan, host: scan.host, port: scan.port, signals: [], size: last?.size ?? 0 },
-    );
+    // A failure replaced the list: its rows don't come back (owner, 2026-12-03).
+    setLast({ from: scan, at: receiver(scan), signals: scan.state === "done" ? scan.signals : [] });
   }
-  // "Show all" goes away when pressed; focus moves to the first row it revealed.
-  const listRef = useRef<HTMLUListElement>(null);
-  const revealing = useRef(false);
-  useEffect(() => {
-    if (!revealing.current) return;
-    revealing.current = false;
-    listRef.current?.querySelectorAll<HTMLButtonElement>(".preset-tune")[PHONE_ROWS]?.focus();
-  }, [allFor]);
-  // There from page load, through switches, reconnects, dropped connections and Stop, holding its
-  // room: it sits above the page's Listens, so its coming and going would move them (#237, owner
-  // 2026-12-03). Only the service saying it can't scan takes it away.
+  // There from page load, through switches, reconnects, dropped connections and Stop: its
+  // coming and going would move the Listens below (#237, owner 2026-12-03). Only the service
+  // saying it can't scan takes it away.
   if (scanOff) return null;
   // aria-disabled, not disabled: a disabled button drops keyboard focus, and
   // this one is pressed, then waits while its own scan runs.
   const busy = scan?.state === "scanning" || !listening;
-  // Rows arriving above the page's other sections would move a Listen under a finger (#237), so
-  // while a scan is awaited the list keeps the room of the last one shown (a full scan's at
-  // first); Scan again keeps that receiver's old rows up meanwhile. A finished scan, results or
-  // a failure (owner, 2026-12-03), takes its own size.
-  const waiting = !scan || scan.state === "scanning";
-  const sameReceiver = last !== null && scan !== null && receiver(scan) === receiver(last);
   const signals =
-    scan?.state === "done" ? scan.signals : scan?.state === "scanning" && sameReceiver ? last.signals : [];
-  // After an empty list the next wait, on any receiver, holds a full scan's room: an empty list
-  // says nothing about the next one (owner, 2026-12-03).
-  const held = !waiting || signals.length > 0 ? 0 : last?.size || MAX_ROWS;
-  const showAll = allFor !== null && scan !== null && receiver(scan) === allFor;
+    scan?.state === "done"
+      ? scan.signals
+      : scan?.state === "scanning" && last !== null && last.at === receiver(scan)
+        ? last.signals
+        : [];
+  const seconds = Math.round(scanDelayMs / 1000);
+  const waitNote = `The broadcast bands get scanned about ${seconds} seconds after a receiver starts playing.`;
+  // Pick best's watch for a late refusal comes first, then the usual wait.
+  const checkNote = `The broadcast bands get scanned once Pick best has finished checking this receiver, about ${seconds} seconds in.`;
 
   // While folded: where the scan stands (collapsible sections).
   let foldTail: string | null = null;
@@ -121,33 +96,36 @@ export function SignalList({
         Strong signals now
       </SectionHeading>
       <SectionBody section="signals" fold={fold}>
-        {/* Only the text is announced; the button sits outside the live region. */}
-        <div role="status" className="signals-status" data-waiting={waiting || undefined}>
-          {!scan && (
-            <p className="presets-note">
-              {checking
-                ? // Pick best's watch for a late refusal comes first, then the usual wait.
-                  `The broadcast bands get scanned once Pick best has finished checking this receiver, about ${Math.round(scanDelayMs / 1000)} seconds in.`
-                : `The broadcast bands get scanned about ${Math.round(scanDelayMs / 1000)} seconds after a receiver starts playing.`}
-            </p>
-          )}
-          {scan?.state === "scanning" && <p className="presets-note">Scanning this receiver's broadcast bands…</p>}
-          {scan?.state === "error" && <p className="presets-note">{scan.message}</p>}
-          {scan?.state === "done" && (
-            <p className="presets-note">
-              {scan.bandsTotal === 0
-                ? // A receiver behind a converter can sit outside every broadcast band.
-                  "This receiver doesn't cover the broadcast bands."
-                : scan.signals.length === 0
-                  ? "No strong broadcast signals right now."
-                  : "Strongest first, in AM."}
-              {scan.partial && ` Scanned ${scan.bandsDone} of ${scan.bandsTotal} bands.`}
-              {scan.hidden > 0 &&
-                ` ${scan.hidden} digital or noise ${scan.hidden === 1 ? "signal isn't" : "signals aren't"} listed.`}
-            </p>
-          )}
+        {/* One grid cell: the note shown, over invisible copies of the longest ones, so the note
+            is always the tallest one's height at this width (as the intro line, #177). */}
+        <div className="signals-note">
+          {/* Only the text is announced; the button sits outside the live region. */}
+          <div role="status">
+            {!scan && <p className="presets-note">{checking ? checkNote : waitNote}</p>}
+            {scan?.state === "scanning" && <p className="presets-note">Scanning this receiver's broadcast bands…</p>}
+            {scan?.state === "error" && <p className="presets-note">{scan.message}</p>}
+            {scan?.state === "done" && (
+              <p className="presets-note">
+                {scan.bandsTotal === 0
+                  ? // A receiver behind a converter can sit outside every broadcast band.
+                    "This receiver doesn't cover the broadcast bands."
+                  : scan.signals.length === 0
+                    ? "No strong broadcast signals right now."
+                    : "Strongest first, in AM."}
+                {scan.partial && ` Scanned ${scan.bandsDone} of ${scan.bandsTotal} bands.`}
+                {scan.hidden > 0 &&
+                  ` ${scan.hidden} digital or noise ${scan.hidden === 1 ? "signal isn't" : "signals aren't"} listed.`}
+              </p>
+            )}
+          </div>
+          <p className="presets-note signals-sizer" aria-hidden="true">
+            {checkNote}
+          </p>
+          <p className="presets-note signals-sizer" aria-hidden="true">
+            No strong broadcast signals right now. Scanned 14 of 15 bands. 20 digital or noise signals aren't listed.
+          </p>
         </div>
-        {/* Held before the first scan too, so the button arriving doesn't move the rows (#237). */}
+        {/* A box before the first scan too, so the button arriving doesn't move the list. */}
         {scan ? (
           <button
             type="button"
@@ -165,78 +143,37 @@ export function SignalList({
           </span>
         )}
 
-        {(signals.length > 0 || held > 0) && (
-          <ul
-            ref={listRef}
-            className={showAll ? "presets-list signals-list signals-list-all" : "presets-list signals-list"}
-            aria-hidden={signals.length === 0 || undefined}
-          >
-            {signals.map((s, i) => {
-              const station = stationAt?.(s.freqKhz);
-              const others = station?.all.split("\n");
-              const current = Math.abs(s.freqKhz - freqKhz) < 0.005;
-              return (
-                <li key={s.freqKhz} data-current={current || undefined} data-beyond={i >= PHONE_ROWS || undefined}>
-                  <button
-                    type="button"
-                    className="preset-tune"
-                    aria-current={current || undefined}
-                    onClick={() => onTune(s.freqKhz)}
-                  >
-                    <span className="preset-freq">{khz(s.freqKhz)}</span>
-                    <span className="preset-mode">{s.band}</span>
-                    <span className="signal-what">
-                      {others && (
-                        // The name is cut short; how many share the frequency always shows.
-                        <span className="signal-station" title={station!.all}>
-                          <span className="signal-station-name">{others[0]}</span>
-                          {others.length > 1 && <span className="signal-station-more"> +{others.length - 1} more</span>}
-                        </span>
-                      )}
-                      <span className="signal-strength">{s.snrDb} dB above noise</span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-            {/* Invisible rows built like a real one with a station line, the taller kind, so they are
-                exactly as tall in any browser and results can only shorten the list (owner,
-                2026-12-03); hidden past PHONE_ROWS on a phone like real ones. */}
-            {Array.from({ length: held }, (_, i) => (
-              <li key={`held-${i}`} className="signal-held" aria-hidden="true" data-beyond={i >= PHONE_ROWS || undefined}>
-                <span className="preset-tune">
-                  <span className="preset-freq">0</span>
-                  <span className="preset-mode">0m</span>
+        {/* The box is always there and always its height (CSS), rows or none. */}
+        <ul className="presets-list signals-list" aria-hidden={signals.length === 0 || undefined}>
+          {signals.map((s) => {
+            const station = stationAt?.(s.freqKhz);
+            const others = station?.all.split("\n");
+            const current = Math.abs(s.freqKhz - freqKhz) < 0.005;
+            return (
+              <li key={s.freqKhz} data-current={current || undefined}>
+                <button
+                  type="button"
+                  className="preset-tune"
+                  aria-current={current || undefined}
+                  onClick={() => onTune(s.freqKhz)}
+                >
+                  <span className="preset-freq">{khz(s.freqKhz)}</span>
+                  <span className="preset-mode">{s.band}</span>
                   <span className="signal-what">
-                    <span className="signal-station">
-                      <span className="signal-station-name">0</span>
-                    </span>
-                    <span className="signal-strength">0</span>
+                    {others && (
+                      // The name is cut short; how many share the frequency always shows.
+                      <span className="signal-station" title={station!.all}>
+                        <span className="signal-station-name">{others[0]}</span>
+                        {others.length > 1 && <span className="signal-station-more"> +{others.length - 1} more</span>}
+                      </span>
+                    )}
+                    <span className="signal-strength">{s.snrDb} dB above noise</span>
                   </span>
-                </span>
+                </button>
               </li>
-            ))}
-          </ul>
-        )}
-        {scan?.state === "done" && signals.length > PHONE_ROWS && !showAll && (
-          // Shown on phones only, where the list is one long column.
-          <button
-            type="button"
-            className="link-button signals-more"
-            onClick={() => {
-              revealing.current = true;
-              setAllFor(receiver(scan));
-            }}
-          >
-            Show all {signals.length}
-          </button>
-        )}
-        {/* While waiting, the room of the Show all a list that long would bring. */}
-        {waiting && ((signals.length > PHONE_ROWS && !showAll) || held > PHONE_ROWS) && (
-          <span className="link-button signals-more" data-held aria-hidden="true">
-            Show all
-          </span>
-        )}
+            );
+          })}
+        </ul>
       </SectionBody>
     </section>
   );

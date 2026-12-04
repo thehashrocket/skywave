@@ -4256,11 +4256,13 @@ describe("ListenPage", () => {
       act(listen); // blank: Pick best picks
       radio.status = { state: "listening", host: listed.host, port: listed.port };
       view.rerender(<ListenPage />);
-      expect(screen.getByText(/once Pick best has finished checking this receiver, about 25 seconds in/)).toBeTruthy();
+      // The note shown, not the invisible copy of the longest wording that sizes it (#237).
+      const note = () => document.querySelector('.signals-note > [role="status"]')!.textContent;
+      expect(note()).toMatch(/once Pick best has finished checking this receiver, about 25 seconds in/);
       cleanup();
 
       render(<ListenPage />); // a receiver someone else chose: no check to wait for
-      expect(screen.getByText(/about 10 seconds after a receiver starts playing/)).toBeTruthy();
+      expect(note()).toMatch(/about 10 seconds after a receiver starts playing/);
     });
 
     // Value: protects=a "still loading" explanation turns into the failure text when the list then fails (adversarial review); fails_when=the message text is fixed when Listen is pressed; why_new=the text was frozen at press time; seam=list hook mocked; no_claim=real list outage
