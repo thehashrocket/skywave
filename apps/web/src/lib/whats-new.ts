@@ -25,7 +25,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     date: "2026-12-03",
     issue: 241,
     title: "Small text is easier to read",
-    body: "Hints, labels and notes are a little larger, and text across skywave now comes in a few fixed sizes, so the same kind of text looks the same everywhere. In a station’s schedule, the column headings are a step smaller than the times under them.",
+    body: "Hints, labels and notes are a little larger, and text across skywave now comes in a few fixed sizes, so the same kind of text looks the same everywhere.",
   },
   {
     version: "0.73.1.0",
