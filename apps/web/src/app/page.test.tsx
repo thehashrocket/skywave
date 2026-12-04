@@ -27,6 +27,7 @@ const radio = {
   audioSuspended: false,
   resumeAudio: vi.fn(),
   canScan: false,
+  scanOff: false,
   scan: null as ScanState | null,
   startScan: vi.fn(),
   canView: false,
@@ -334,6 +335,7 @@ beforeEach(() => {
   radio.audioSuspended = false;
   radio.resumeAudio.mockClear();
   radio.canScan = false;
+  radio.scanOff = false;
   radio.scan = null;
   radio.canView = false;
   radio.viewError = null;
@@ -4139,8 +4141,9 @@ describe("ListenPage", () => {
       expect(radio.startScan).toHaveBeenCalledTimes(1);
     });
 
-    // Value: protects=an older radio service is never asked to scan, and the list stays hidden (D13); fails_when=the page ignores canScan; why_new=Codex O3; seam=useRadio mocked; no_claim=none beyond protects
+    // Value: protects=an older radio service is never asked to scan, and once it says so the list goes (D13, #237); fails_when=the page ignores canScan or scanOff; why_new=Codex O3; seam=useRadio mocked; no_claim=none beyond protects
     it("leaves an older radio service alone", () => {
+      radio.scanOff = true;
       const view = render(<ListenPage />);
       playing(view);
       act(() => vi.advanceTimersByTime(30_000));

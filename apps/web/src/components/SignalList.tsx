@@ -10,8 +10,8 @@ type Props = {
   /** Folding this section (collapsible sections); without it the heading is a plain h2. */
   fold?: Fold;
   scan: ScanState | null;
-  /** The radio service can scan (an older one can't, and the list stays hidden). */
-  canScan: boolean;
+  /** The radio service said it can't scan (an older one): the section goes. Not knowing yet isn't that (#237). */
+  scanOff: boolean;
   /** A receiver is playing, so a scan can start. */
   listening: boolean;
   freqKhz: number;
@@ -33,7 +33,21 @@ export const PHONE_ROWS = 8;
 /** The most a scan lists: MAX_SIGNALS in apps/radio/skywave_radio/scan.py. */
 export const MAX_ROWS = 20;
 
-type DoneScan = Extract<ScanState, { state: "done" }>;
+type Signal = Extract<ScanState, { state: "done" }>["signals"][number];
+
+/** The last scan that ended, for the room the next wait holds (#237). */
+type Last = {
+  /** The scan it came from, so each ending is taken once. */
+  from: ScanState;
+  host: string;
+  port: number;
+  /** Its rows, kept up while the same receiver is scanned again; none after a failure. */
+  signals: Signal[];
+  /** How many rows the last list had: a failure forgets the rows but not their room. */
+  size: number;
+};
+
+const receiver = (s: { host: string; port: number }) => `${s.host}:${s.port}`;
 
 /**
  * Strong broadcast signals on the receiver being listened to, from the radio
@@ -43,7 +57,7 @@ type DoneScan = Extract<ScanState, { state: "done" }>;
 export function SignalList({
   fold,
   scan,
-  canScan,
+  scanOff,
   listening,
   freqKhz,
   scanDelayMs,
@@ -52,15 +66,20 @@ export function SignalList({
   onScanAgain,
   stationAt,
 }: Props) {
-  // The scan whose whole list a phone asked for; a new scan starts short again.
-  const [allFor, setAllFor] = useState<ScanState | null>(null);
-  // The last finished scan shown, whichever receiver it was on: its list keeps its room (#237).
-  const [lastDone, setLastDone] = useState<DoneScan | null>(null);
-  if (scan?.state === "done" && scan !== lastDone) setLastDone(scan);
-  // Once shown, the section stays through a switch, a reconnect or Stop, holding its room: it sits
-  // above the page's Listens, so its going and coming back would move them (#237, owner 2026-12-03).
-  const [shown, setShown] = useState(false);
-  if (canScan && (scan || listening) && !shown) setShown(true);
+  // The receiver whose whole list a phone asked for: it stays open through that receiver's
+  // rescans and their results, and another receiver starts short again (owner, 2026-12-03).
+  const [allFor, setAllFor] = useState<string | null>(null);
+  if (allFor !== null && scan && receiver(scan) !== allFor) setAllFor(null);
+  // The last scan that ended, whichever receiver it was on: its list keeps its room (#237).
+  const [last, setLast] = useState<Last | null>(null);
+  if (scan && (scan.state === "done" || scan.state === "error") && scan !== last?.from) {
+    setLast(
+      scan.state === "done"
+        ? { from: scan, host: scan.host, port: scan.port, signals: scan.signals, size: scan.signals.length }
+        : // A failure replaced the list: its rows go, their room stays for the next wait (owner, 2026-12-03).
+          { from: scan, host: scan.host, port: scan.port, signals: [], size: last?.size ?? 0 },
+    );
+  }
   // "Show all" goes away when pressed; focus moves to the first row it revealed.
   const listRef = useRef<HTMLUListElement>(null);
   const revealing = useRef(false);
@@ -69,7 +88,10 @@ export function SignalList({
     revealing.current = false;
     listRef.current?.querySelectorAll<HTMLButtonElement>(".preset-tune")[PHONE_ROWS]?.focus();
   }, [allFor]);
-  if (!canScan || (!scan && !listening && !shown)) return null;
+  // There from page load, through switches, reconnects, dropped connections and Stop, holding its
+  // room: it sits above the page's Listens, so its coming and going would move them (#237, owner
+  // 2026-12-03). Only the service saying it can't scan takes it away.
+  if (scanOff) return null;
   // aria-disabled, not disabled: a disabled button drops keyboard focus, and
   // this one is pressed, then waits while its own scan runs.
   const busy = scan?.state === "scanning" || !listening;
@@ -78,14 +100,13 @@ export function SignalList({
   // first); Scan again keeps that receiver's old rows up meanwhile. A finished scan, results or
   // a failure (owner, 2026-12-03), takes its own size.
   const waiting = !scan || scan.state === "scanning";
-  const sameReceiver = lastDone !== null && scan !== null && scan.host === lastDone.host && scan.port === lastDone.port;
+  const sameReceiver = last !== null && scan !== null && receiver(scan) === receiver(last);
   const signals =
-    scan?.state === "done" ? scan.signals : scan?.state === "scanning" && sameReceiver ? lastDone.signals : [];
+    scan?.state === "done" ? scan.signals : scan?.state === "scanning" && sameReceiver ? last.signals : [];
   // After an empty list the next wait, on any receiver, holds a full scan's room: an empty list
   // says nothing about the next one (owner, 2026-12-03).
-  const held = !waiting || signals.length > 0 ? 0 : lastDone?.signals.length || MAX_ROWS;
-  // A phone's whole list stays open while the same receiver is scanned again (owner, 2026-12-03).
-  const showAll = allFor !== null && (allFor === scan || (scan?.state === "scanning" && sameReceiver && allFor === lastDone));
+  const held = !waiting || signals.length > 0 ? 0 : last?.size || MAX_ROWS;
+  const showAll = allFor !== null && scan !== null && receiver(scan) === allFor;
 
   // While folded: where the scan stands (collapsible sections).
   let foldTail: string | null = null;
@@ -193,7 +214,7 @@ export function SignalList({
             className="link-button signals-more"
             onClick={() => {
               revealing.current = true;
-              setAllFor(scan);
+              setAllFor(receiver(scan));
             }}
           >
             Show all {signals.length}

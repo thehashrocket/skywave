@@ -1980,7 +1980,7 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .signal-held .preset-tune {
-  /* 1.5em first for browsers without lh (as .signals-heard). */
+  /* An em fallback first (1lh taken as 1.5em) for browsers without lh, as .signals-heard has. */
   min-height: calc(2.775em + 18px);
   min-height: calc(1.85lh + 18px);
 }

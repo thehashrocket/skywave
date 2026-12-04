@@ -1311,6 +1311,21 @@ describe("useRadio", () => {
       expect(third.result.current.scan).toBeNull();
       expect(third.result.current.canScan).toBe(false);
     });
+
+    // Value: protects=only a status saying the service can't scan sets scanOff; a page that hasn't heard yet or lost its socket keeps Strong signals now in place, so its going and coming back doesn't move the Listens below (#237, owner 2026-12-03); fails_when=scanOff starts true, follows a closed socket like canScan, or misses an older service; why_new=final review found the section unmounting on a dropped connection; seam=none; no_claim=page rendering (SignalList.test)
+    it("says the service can't scan only when it says so, not when the socket drops", async () => {
+      const fresh = renderHook(() => useRadio());
+      expect(fresh.result.current.scanOff).toBe(false);
+
+      const dropped = await listening();
+      expect(dropped.result.current.scanOff).toBe(false);
+      act(() => dropped.ws.finishClose());
+      expect(dropped.result.current.canScan).toBe(false);
+      expect(dropped.result.current.scanOff).toBe(false);
+
+      const old = await listening(null);
+      expect(old.result.current.scanOff).toBe(true);
+    });
   });
 
   describe("the service's settled tuning", () => {

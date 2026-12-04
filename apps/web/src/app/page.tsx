@@ -2501,7 +2501,7 @@ export default function ListenPage() {
       <SignalList
         fold={foldOf("signals")}
         scan={scan}
-        canScan={canScan}
+        scanOff={radio.scanOff}
         listening={status.state === "listening"}
         freqKhz={freqKhz}
         scanDelayMs={pickBest.settled ? AUTO_SCAN_MS : WATCH_MS + AUTO_SCAN_MS}
