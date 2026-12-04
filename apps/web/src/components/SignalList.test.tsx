@@ -267,6 +267,86 @@ describe("SignalList", () => {
     expect(view.container.querySelector(".signals-list")).toBeNull();
   });
 
+  // Value: protects=a rescan of a long list keeps Show all's room with an inert hidden stand-in (no live button that would expand a list not yet back), drops a phone's expansion, and the real button returns with results; held rows past PHONE_ROWS hide on phones like real ones (#237); fails_when=the held Show all goes, is announced, a live Show all shows mid-scan, or held rows lose data-beyond; why_new=the held-room test only used 3 rows; seam=none; no_claim=real phone heights (CSS in globals.test)
+  it("keeps a long list's Show all room through a rescan", () => {
+    const long = (): ScanState => ({
+      state: "done",
+      ...at,
+      signals: Array.from({ length: PHONE_ROWS + 4 }, (_, i) => ({ freqKhz: 5_900 + i * 5, snrDb: 40 - i, band: "49m" })),
+      hidden: 0,
+      bandsDone: 15,
+      bandsTotal: 15,
+      partial: false,
+    });
+    const props = { canScan: true, listening: true, freqKhz: 9_420, scanDelayMs: 10_000, checking: false };
+    const view = render(<SignalList scan={null} {...props} onTune={() => {}} onScanAgain={() => {}} />);
+    const heldRows = () => [...view.container.querySelectorAll(".signal-held")];
+    // Before any scan, a phone holds only the rows it would show.
+    expect(heldRows().filter((r) => !r.hasAttribute("data-beyond"))).toHaveLength(PHONE_ROWS);
+    expect(heldRows().filter((r) => r.hasAttribute("data-beyond"))).toHaveLength(MAX_ROWS - PHONE_ROWS);
+    view.rerender(<SignalList scan={long()} {...props} onTune={() => {}} onScanAgain={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: `Show all ${PHONE_ROWS + 4}` }));
+    expect(view.container.querySelector(".signals-more[data-held]")).toBeNull();
+    // Scan again: the old rows stay, short again; Show all's slot is held but not offered.
+    view.rerender(<SignalList scan={{ state: "scanning", ...at }} {...props} onTune={() => {}} onScanAgain={() => {}} />);
+    expect(view.container.querySelector(".signals-list")!.classList.contains("signals-list-all")).toBe(false);
+    expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
+    const slot = view.container.querySelector(".signals-more[data-held]");
+    expect(slot!.getAttribute("aria-hidden")).toBe("true");
+    expect(heldRows()).toHaveLength(0);
+    // Results: the real button again, and no stand-in beside it.
+    view.rerender(<SignalList scan={long()} {...props} onTune={() => {}} onScanAgain={() => {}} />);
+    expect(screen.getByRole("button", { name: `Show all ${PHONE_ROWS + 4}` })).toBeTruthy();
+    expect(view.container.querySelector(".signals-more[data-held]")).toBeNull();
+  });
+
+  // Value: protects=after a scan that found nothing, the next wait holds that list's size (none), not a full scan's 20 blank rows (#237); fails_when=held falls back to MAX_ROWS when the last list was empty (`||` for `??`); why_new=rating found no test waited after an empty scan; seam=none; no_claim=real browser heights
+  it("holds no room while waiting after a scan that found nothing", () => {
+    const props = { canScan: true, listening: true, freqKhz: 9_420, scanDelayMs: 10_000, checking: false };
+    const empty: ScanState = { state: "done", ...at, signals: [], hidden: 0, bandsDone: 15, bandsTotal: 15, partial: false };
+    const view = render(<SignalList scan={empty} {...props} onTune={() => {}} onScanAgain={() => {}} />);
+    view.rerender(<SignalList scan={{ state: "scanning", ...at }} {...props} onTune={() => {}} onScanAgain={() => {}} />);
+    expect(view.container.querySelectorAll(".signal-held")).toHaveLength(0);
+    expect(view.container.querySelector(".signals-list")).toBeNull();
+  });
+
+  // Value: protects=a rescan that fails says why in the live region, drops the old rows (no tuning from a list the error replaced) and their room (owner, 2026-12-03: a failure takes its own size), and leaves Scan again live to retry (#237); fails_when=the error keeps stale tunable rows, holds blank room under itself, or Scan again stays inert; why_new=the held-room test never failed a scan; seam=none; no_claim=real browser heights
+  it("drops the old rows and their room when a rescan fails", () => {
+    const onScanAgain = vi.fn();
+    const props = { canScan: true, listening: true, freqKhz: 9_420, scanDelayMs: 10_000, checking: false };
+    const first: ScanState = {
+      state: "done",
+      ...at,
+      signals: [
+        { freqKhz: 9_580, snrDb: 40, band: "31m" },
+        { freqKhz: 6_070, snrDb: 30, band: "49m" },
+      ],
+      hidden: 0,
+      bandsDone: 15,
+      bandsTotal: 15,
+      partial: false,
+    };
+    const view = render(<SignalList scan={first} {...props} onTune={() => {}} onScanAgain={onScanAgain} />);
+    view.rerender(<SignalList scan={{ state: "scanning", ...at }} {...props} onTune={() => {}} onScanAgain={onScanAgain} />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    view.rerender(
+      <SignalList
+        scan={{ state: "error", ...at, message: "Couldn't scan this receiver: full." }}
+        {...props}
+        onTune={() => {}}
+        onScanAgain={onScanAgain}
+      />,
+    );
+    expect(screen.getByRole("status").textContent).toContain("Couldn't scan this receiver: full.");
+    // A failure is the scan's outcome, like results: nothing is held under it.
+    expect(screen.getByRole("status").hasAttribute("data-waiting")).toBe(false);
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /dB above noise/ })).toBeNull();
+    expect(view.container.querySelector(".signals-list")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Scan again" }));
+    expect(onScanAgain).toHaveBeenCalledTimes(1);
+  });
+
   // Value: protects=while folded the heading says where the scan stands: scanning, how many were found, that the receiver covers no broadcast bands (not a misleading "0 found"), or that the scan failed (not a blank that looks idle); fails_when=a converter receiver reads "0 found" or a failed scan shows nothing; why_new=collapsible sections review (PR #126); seam=none; no_claim=none
   it.each<[ScanState, string]>([
     [{ state: "scanning", ...at }, "scanning…"],

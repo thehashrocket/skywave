@@ -70,12 +70,14 @@ export function SignalList({
   // this one is pressed, then waits while its own scan runs.
   const busy = scan?.state === "scanning" || !listening;
   // Rows arriving above the page's other sections would move a Listen under a finger (#237), so
-  // until a scan has results the list keeps the room of the last one shown (a full scan's at
-  // first); Scan again keeps that receiver's old rows up meanwhile. A finished list takes its own size.
+  // while a scan is awaited the list keeps the room of the last one shown (a full scan's at
+  // first); Scan again keeps that receiver's old rows up meanwhile. A finished scan, results or
+  // a failure (owner, 2026-12-03), takes its own size.
+  const waiting = !scan || scan.state === "scanning";
   const sameReceiver = lastDone !== null && scan !== null && scan.host === lastDone.host && scan.port === lastDone.port;
   const signals =
     scan?.state === "done" ? scan.signals : scan?.state === "scanning" && sameReceiver ? lastDone.signals : [];
-  const held = scan?.state === "done" || signals.length > 0 ? 0 : (lastDone?.signals.length ?? MAX_ROWS);
+  const held = !waiting || signals.length > 0 ? 0 : (lastDone?.signals.length ?? MAX_ROWS);
   const showAll = allFor !== null && allFor === scan;
 
   // While folded: where the scan stands (collapsible sections).
@@ -92,7 +94,7 @@ export function SignalList({
       </SectionHeading>
       <SectionBody section="signals" fold={fold}>
         {/* Only the text is announced; the button sits outside the live region. */}
-        <div role="status" className="signals-status" data-waiting={scan?.state !== "done" || undefined}>
+        <div role="status" className="signals-status" data-waiting={waiting || undefined}>
           {!scan && (
             <p className="presets-note">
               {checking
@@ -191,7 +193,7 @@ export function SignalList({
           </button>
         )}
         {/* A rescan keeps the old rows, so it keeps their button's room too. */}
-        {scan?.state !== "done" && signals.length > PHONE_ROWS && (
+        {waiting && signals.length > PHONE_ROWS && (
           <span className="link-button signals-more" data-held aria-hidden="true">
             Show all
           </span>

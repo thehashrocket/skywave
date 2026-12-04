@@ -261,6 +261,10 @@ describe("globals.css", () => {
   it("holds Strong signals now's room with invisible rows of a row's height", () => {
     expect(ruleBody(".signal-held")).toMatch(/visibility:\s*hidden/);
     expect(ruleBody(".signal-held")).not.toMatch(/display:\s*none/);
+    // Value (extension): protects=the held Scan again and Show all stand-ins are invisible, not dead visible text (#237); fails_when=either [data-held] selector leaves the visibility:hidden rule; why_new=only .signal-held was checked; seam=none; no_claim=source text only
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(declares(plain, ".signals-again[data-held]", /visibility:\s*hidden/)).toBe(true);
+    expect(declares(plain, ".signals-more[data-held]", /visibility:\s*hidden/)).toBe(true);
     expect(ruleBody(".signal-held .preset-tune")).toMatch(/min-height:\s*calc\(1\.85lh \+ 18px\)/);
     expect(mediaBlock("(max-width: 860px)")).toMatch(/\.signals-status\[data-waiting\]\s*\{\s*min-height:\s*calc\(2lh \+ 12px\)/);
     expect(mediaBlock("(max-width: 520px)")).toMatch(/\.signals-status\[data-waiting\]\s*\{\s*min-height:\s*calc\(3lh \+ 12px\)/);

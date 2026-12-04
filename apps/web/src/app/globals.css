@@ -1967,10 +1967,10 @@ html:has(.tuning-bar:not([hidden])) {
   display: none;
 }
 
-/* Until a scan has results, the room it will need is held (#237): the section sits above the
+/* While a scan is awaited, the room a list needs is held (#237): the section sits above the
    page's other sections, so rows arriving mustn't move a Listen under a finger. Held rows are
    as tall as a row with a station line; the waiting note keeps the height of its longest
-   wording (narrow screens, below). A finished list takes its own size. */
+   wording (narrow screens, below). A finished scan, results or a failure, takes its own size. */
 .signals-again[data-held],
 .signals-more[data-held],
 .signal-held {
