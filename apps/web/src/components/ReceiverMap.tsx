@@ -246,11 +246,13 @@ export default memo(function ReceiverMap({
     canvas.tabIndex = -1;
 
     let failed = false;
-    const fail = (reason: string) => {
+    const fail = (reason: string, beforeDrawn: boolean) => {
       if (failed) return;
       failed = true;
-      // Said at once, with the check of whether the worker is from before a deploy (one HEAD).
-      callbacks.current.onFail(reason, workerGone());
+      // Said at once. Before this map has drawn, with the check of whether its worker is
+      // from before a deploy (one HEAD); once it has drawn, the worker ran, so a later
+      // failure (tiles, a lost context) isn't the worker's and offers no reload.
+      callbacks.current.onFail(reason, beforeDrawn ? workerGone() : undefined);
     };
     const stopWatching = watchLoad(created, fail);
     // Dots and the greyline go up as soon as the style (and with it their
@@ -714,13 +716,14 @@ export default memo(function ReceiverMap({
  * so nothing loads there), and a slow link gets 30 s of it. After that, a lost
  * graphics context or a run of base-tile errors still gives up. Returns the cleanup.
  */
-function watchLoad(created: MapLibreMap, fail: (reason: string) => void): () => void {
+function watchLoad(created: MapLibreMap, report: (reason: string, beforeDrawn: boolean) => void): () => void {
   const tileErrors: number[] = [];
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   let remaining = LOAD_TIMEOUT_MS;
   let armedAt = 0;
   let styled = false;
   let ready = false;
+  const fail = (reason: string) => report(reason, !ready);
   const notReady = () => (styled ? "it couldn't start drawing" : "the map style didn't load");
   const arm = () => {
     if (ready || watchdog || document.hidden) return;
