@@ -697,6 +697,8 @@ Which station a version 15 run was judged by isn't stored, and unlike 14 a share
 
 **Why:** Codex structured review (P1) in the map-p2-followups /gstack-ship final pass. No audio is affected; the owner kept "Tuned to" for this release and chose this TODO (2026-12-03).
 
+**Completed:** v0.73.1.0 (2026-12-03). The owner chose to fix it in this release instead (Step 16 review, "Fix it now instead"). A map Tune says "Tuning to …" until the receiver says it plays the Tune's frequency (a connecting receiver starting, or the service answering every retune), then "Tuned to …"; at once when it already plays it in that mode; cleared when it stops or the dial leaves the frequency (a refused retune puts it back). Tests in MapPanel and page tests.
+
 **Context:** `apps/web/src/app/page.tsx` (`tuneStation`, `changeFreq`, the refused-retune rollback), `apps/web/src/components/MapPanel.tsx` (`MapTuneResult`, the status line).
 
 **Effort:** S
@@ -865,7 +867,7 @@ Which station a version 15 run was judged by isn't stored, and unlike 14 a share
 **Effort:** S
 **Priority:** P2
 **Depends on:** None
-**Completed:** v0.73.1.0 (2026-12-03). `onTune` returns what it started (`MapTuneResult`): "Tuned to …" when the dial moved while listening, "Tuning to …" when it moved while a receiver is still connecting (owner, Step 11, 2026-12-03), "Finding a receiver for …" when Pick best started, and nothing when nothing started (no receiver list: the page's status row speaks). Tests for each in MapPanel and page tests.
+**Completed:** v0.73.1.0 (2026-12-03). `onTune` returns what it started (`MapTuneResult`): "Tuning to …" when the dial moved, then "Tuned to …" once the receiver says it plays it (owner, Step 11 and Step 16 reviews, 2026-12-03; see "say Tuned to only once the retune is accepted"), "Finding a receiver for …" when Pick best started, and nothing when nothing started (no receiver list: the page's status row speaks). Tests for each in MapPanel and page tests.
 
 ### Check the seen-stations list fills after the #129 deploy
 
