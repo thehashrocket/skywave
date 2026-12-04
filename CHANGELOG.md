@@ -6,8 +6,8 @@ Notable changes to skywave, newest first. Versions come from `VERSION` (four par
 
 ### Changed
 - **Small text is a little larger and easier to read.** Hints, labels, notes and other fine print that were 0.85rem are now 0.9rem, and the smallest 0.75rem text is now 0.8rem.
-- **Text sizes across skywave now come from seven fixed steps instead of seventeen,** so a heading, a label or a note is the same size wherever it appears. Sizes that sat between two steps moved to the nearer one, so a few lines are slightly smaller or larger than before, and subheadings on the NAVTEX page and the next-season station pages sit one small step lower.
-- **A station's schedule is slightly smaller,** with its column headings still a step under the rows.
+- **Text sizes across skywave now come from seven fixed steps instead of seventeen sizes,** plus the frequency readout and the wordmark, so a heading, a label or a note is the same size wherever it appears. Sizes that sat between two steps moved to the nearer one, so a few lines are slightly smaller or larger than before, and the subheadings on the NAVTEX page and in a station page's Next season section are slightly smaller.
+- **A station's schedule and the filed plans on the next-season page are slightly smaller,** with their column headings still a step under the rows.
 
 ## [0.73.1.0] - 2026-12-03
 

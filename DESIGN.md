@@ -255,7 +255,7 @@ Two faces, loaded in `layout.tsx` with `display=swap`:
 | `--fs-md` | 1.15rem | summaries and sub-headings, mode segments, preset frequency, the tuning bar's clock |
 | `--fs-lg` | 1.3rem | readout unit, presets dialog heading, the UTC clock at ≤520px |
 | `--fs-xl` | 1.6rem | section `h2`, S-meter reading, the UTC clock, the tuning bar's frequency |
-| `--fs-2xl` | 2rem | the `/owners` and What's new page title |
+| `--fs-2xl` | 2rem | the page title (`.owners-title`) on `/owners`, What's new, the station and signal pages, NAVTEX and next season |
 | `--fs-readout` / `--fs-readout-narrow` | 3rem / 2.6rem | the frequency readout (narrow at ≤860px): named exception |
 | `--fs-wordmark` | 2.6rem | the wordmark: named exception |
 
