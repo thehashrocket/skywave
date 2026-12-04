@@ -15,6 +15,11 @@ Notable changes to skywave, newest first. Versions come from `VERSION` (four par
 ### Fixed
 - **When a GhostNet net you followed ends, the prompt to free the volunteer's receiver now shows** even while a "couldn't load the receiver list" message is up.
 
+## [0.75.2.0] - 2026-12-03
+
+### Changed
+- **Signal stations on the listening page now give frequencies in kHz, as the dial and Find a station do.** UVB-76 reads "4,625 USB" instead of "4.625 USB", The Squeaky Wheel "3,363.5 USB", and a Priyom RTTY slot "11,046 kHz RTTY · dial 11,043.875 USB", with the thousands comma it was missing. A screen reader hears kHz with each number, as in "Listen to UVB-76 on 4,625 kHz USB". Each station's own page still gives Priyom's MHz.
+
 ## [0.75.1.0] - 2026-12-03 ([#243](https://github.com/thehashrocket/skywave/issues/243))
 
 ### Changed

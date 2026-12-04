@@ -28,6 +28,13 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     body: "Beacons and nets, after the World map, holds the IBP beacon and GhostNet schedules, so you no longer open the receiver drawer to reach them. It folds like the other sections. A beacon question shows under the beacon’s row, and the page brings it into view when you’re not busy.",
   },
   {
+    version: "0.75.2.0",
+    date: "2026-12-03",
+    issue: 239,
+    title: "Read Signal stations in kHz",
+    body: "Signal stations on the listening page now give frequencies in kHz with a thousands comma, as the dial and Find a station do: 4,625 USB rather than 4.625 USB. Each station’s own page still uses MHz.",
+  },
+  {
     version: "0.75.1.0",
     date: "2026-12-03",
     issue: 243,

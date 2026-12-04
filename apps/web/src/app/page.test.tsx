@@ -1171,7 +1171,7 @@ describe("ListenPage", () => {
     }
   });
 
-  // Value: protects=the F06 data slot's panel row reads "17532 kHz RTTY · dial 17529.875 USB" in two wrappable pieces, and its Listen tunes Priyom's RTTY slot on its USB dial (2.125 kHz below the listed 17,532) and leaves the RTTY decoder off, since F06's baud and shift needn't match the decoder's (#148 R15, owner: the decoder never auto-enables for these rows); fails_when=signal Listen starts calling setDecode for data rows the way GhostNet's RTTY slot does, or tunes the listed frequency; why_new=/ship coverage audit of #148: the rule was verified only by reading; seam=useRadio, the list hook and usePriyomSchedule mocked; no_claim=what the slot sounds like on the air (TODOS live-slot check)
+  // Value: protects=the F06 data slot's panel row reads "17,532 kHz RTTY · dial 17,529.875 USB" (kHz with commas, #239) in two wrappable pieces, and its Listen tunes Priyom's RTTY slot on its USB dial (2.125 kHz below the listed 17,532) and leaves the RTTY decoder off, since F06's baud and shift needn't match the decoder's (#148 R15, owner: the decoder never auto-enables for these rows); fails_when=signal Listen starts calling setDecode for data rows the way GhostNet's RTTY slot does, or tunes the listed frequency; why_new=/ship coverage audit of #148: the rule was verified only by reading; seam=useRadio, the list hook and usePriyomSchedule mocked; no_claim=what the slot sounds like on the air (TODOS live-slot check)
   it("tunes an F06 slot's USB dial from the panel without turning the decoder on", () => {
     receiverList.data = { receivers: [listed, backup] };
     radio.decodeModes = ["rtty", "navtex"];
@@ -1189,13 +1189,13 @@ describe("ListenPage", () => {
     ];
     try {
       render(<ListenPage />);
-      // Its row shows Priyom's frequency, then the dial, in two pieces a phone cell may wrap between (owner, #148).
+      // Its row shows Priyom's frequency, then the dial, in two pieces a phone cell may wrap between (owner, #148), in kHz like the rest of the page (#239).
       const cell = document.querySelector('tr[data-slug="f06"] .sched-freq')!;
-      expect(cell.textContent).toBe("17532 kHz RTTY · dial 17529.875 USB");
+      expect(cell.textContent).toBe("17,532 kHz RTTY · dial 17,529.875 USB");
       expect(cell.classList.contains("sched-freq-split")).toBe(true);
       expect([...cell.querySelectorAll(".sched-freq-parts > span")].map((e) => e.textContent)).toEqual([
-        "17532 kHz RTTY",
-        "· dial 17529.875 USB",
+        "17,532 kHz RTTY",
+        "· dial 17,529.875 USB",
       ]);
       act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to F06 on/ })));
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 17_529.875, mode: "usb" }));
