@@ -73,7 +73,7 @@ describe("SignalStations", () => {
   it("shows Always on and Later when nothing scheduled is on", () => {
     renderPanel("2026-11-25T07:00:00Z");
     expect(heads()).toEqual(["Always on", "Later"]);
-    expect(within(rowOf("UVB-76")).getByRole("button", { name: "Listen to UVB-76 on 4.625 USB" })).toBeTruthy();
+    expect(within(rowOf("UVB-76")).getByRole("button", { name: "Listen to UVB-76 on 4,625 kHz USB" })).toBeTruthy();
     const e11 = rowOf("E11");
     expect(within(e11).queryByRole("button")).toBeNull();
     expect(e11.textContent).toContain("Schedule unavailable");
@@ -86,9 +86,9 @@ describe("SignalStations", () => {
     const { onListen } = renderPanel("2026-11-25T07:17:00Z", { priyom: [tx("E11", "2026-11-25T07:15:00Z", 20_167)] });
     expect(heads()[0]).toBe("On now");
     const row = rowOf("E11");
-    expect(row.textContent).toContain("20.167 USB");
+    expect(row.textContent).toContain("20,167 USB");
     expect(row.textContent).toContain("8 min left");
-    fireEvent.click(within(row).getByRole("button", { name: "Listen to E11 on 20.167 USB" }), { detail: 1 });
+    fireEvent.click(within(row).getByRole("button", { name: "Listen to E11 on 20,167 kHz USB" }), { detail: 1 });
     expect(onListen).toHaveBeenCalledWith(expect.objectContaining({ slug: "e11" }), { khz: 20_167, mode: "usb" });
   });
 

@@ -2,6 +2,11 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.75.2.0] - 2026-12-03
+
+### Changed
+- **Signal stations on the listening page now give frequencies in kHz, as the dial and Find a station do.** UVB-76 reads "4,625 USB" instead of "4.625 USB", The Squeaky Wheel "3,363.5 USB", and a Priyom RTTY slot "11,046 kHz RTTY · dial 11,043.875 USB", with the thousands comma it was missing. A screen reader hears kHz with each number, as in "Listen to UVB-76 on 4,625 kHz USB". Each station's own page still gives Priyom's MHz.
+
 ## [0.75.1.0] - 2026-12-03 ([#243](https://github.com/thehashrocket/skywave/issues/243))
 
 ### Changed
