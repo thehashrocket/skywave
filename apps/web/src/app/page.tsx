@@ -450,14 +450,24 @@ export default function ListenPage() {
   // is the page's slug (`st`): at the click, the station of that slug on the air there
   // is held as a Find a station pick is, so a shared frequency ranks for it.
   const [linkPick, setLinkPick] = useState<{ khz: number; station?: string } | null>(null);
-  // A link naming its station holds its button for the schedule, but never longer than
+  // A link naming its station holds its button for the schedule and the measured server
+  // clock, which says who is on the air (owner, 2026-12-05), but never longer than
   // LINK_PICK_WAIT_MS: a request that hangs instead of failing mustn't keep it disabled.
   const linkStation = linkPick?.station !== undefined;
   const [linkWaitOver, setLinkWaitOver] = useState(false);
+  const [linkClockReady, setLinkClockReady] = useState(serverClockSettled);
   useEffect(() => {
     if (!linkStation) return;
+    let live = true;
     const t = setTimeout(() => setLinkWaitOver(true), LINK_PICK_WAIT_MS);
-    return () => clearTimeout(t);
+    // Resolves once settled, or at the limit unsettled (the wait is over then anyway).
+    void settleServerClock(LINK_PICK_WAIT_MS).then(() => {
+      if (live) setLinkClockReady(true);
+    });
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
   }, [linkStation]);
   // Why the service refused the listener's own switch, while the old station plays on (#144).
   const [refusedNote, setRefusedNote] = useState<string | null>(null);
@@ -1713,10 +1723,12 @@ export default function ListenPage() {
   );
   onAirAtRef.current = (khz) => (schedule ? listedOn(schedule, khz, serverNow()) : []);
   // A station page's link naming its station: its Pick best shows at once but waits,
-  // disabled, for this schedule (or its failure, or LINK_PICK_WAIT_MS), so the click
-  // knows the station (owner, 2026-12-05).
+  // disabled, for this schedule (or its failure) and the measured clock, or at most
+  // LINK_PICK_WAIT_MS, so the click knows the station (owner, 2026-12-05).
   const linkWaiting =
-    linkPick?.station !== undefined && !schedule && !(scheduleQuery.isError && !scheduleQuery.data) && !linkWaitOver;
+    linkPick?.station !== undefined &&
+    !linkWaitOver &&
+    (!linkClockReady || (!schedule && !(scheduleQuery.isError && !scheduleQuery.data)));
   const searchSchedule = useMemo(
     () => (scheduleQuery.data && schedule ? { ...scheduleQuery.data, broadcasts: schedule } : undefined),
     [scheduleQuery.data, schedule],
@@ -2508,7 +2520,7 @@ export default function ListenPage() {
           </button>
         )}
         {/* A station page's Listen (#129): its frequency, ready for the click that picks a receiver. */}
-        {/* One naming its station is disabled while it waits for the schedule (linkWaiting). */}
+        {/* One naming its station is disabled while it waits for the schedule and clock (linkWaiting). */}
         {linkPick && !starting && !live && pickBest.settled && (
           <button
             type="button"

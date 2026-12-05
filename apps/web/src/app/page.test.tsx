@@ -3993,6 +3993,7 @@ describe("ListenPage", () => {
     it("ranks a station page's Pick best by that page's station on a shared frequency", () => {
       vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
       resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now()); // A measured clock.
       const both = (station: string, site: string, target: string) =>
         ({ khz: 6_640, start: 0, end: 1440, days: "", station, lang: "E", target, site });
       schedule.data = {
@@ -4018,12 +4019,17 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing) until the schedule is read, so no click can rank before the page knows which station it's for; a failed schedule enables it, a hung one 5 s at most; fails_when=the button works on a cold load (an early click ranks without the station and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05) and to show the button disabled meanwhile (Codex design check, owner 2026-12-05); seam=useRadio, useSchedule and the list hook mocked; no_claim=real load timing, or how a disabled link-button looks
-    it("keeps a station page's Pick best that names its station disabled until the schedule is read", () => {
+    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing) until both the schedule is read and the server clock is measured, so no click can pick who is on the air before the page knows; a failed schedule needs only the clock, and a hung schedule or clock releases it after 5 s at most; fails_when=the button works on a cold load or before the clock is measured (an early click names the wrong station, or none, and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05), to show the button disabled meanwhile (Codex design check) and to wait for the clock too (Codex round 2 of run 11), all 2026-12-05; seam=useRadio, useSchedule and the list hook mocked, the clock settled with noteResponse; no_claim=real load timing, a clock jump after sleep, or how a disabled link-button looks
+    it("keeps a station page's Pick best that names its station disabled until the schedule and clock are read", async () => {
       receiverList.data = { receivers: [listed] };
-      schedule.data = undefined; // A cold load: the block's schedule isn't here yet.
+      resetServerClock(); // A cold load: neither the clock nor the block's schedule is here yet.
+      schedule.data = undefined;
       const button = () => screen.getByRole("button", { name: "Pick best for 6,640 kHz" });
       const waits = () => button().getAttribute("aria-disabled") === "true";
+      const settle = async () => {
+        noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+        await act(async () => {});
+      };
       window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
       const view = render(<ListenPage />);
       expect(waits()).toBe(true);
@@ -4039,10 +4045,18 @@ describe("ListenPage", () => {
         sites: { "USA-bg": { lat: 39.75, lon: -74.3917 } },
       };
       view.rerender(<ListenPage />);
+      expect(waits()).toBe(true); // The schedule alone isn't enough: the clock says who's on.
+      await settle();
       expect(waits()).toBe(false);
       expect(button().title).toBe("");
-      // A schedule request that hangs: the button works after 5 s, never later.
+      // A clock already measured and the schedule here: it works at once.
       view.unmount();
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      expect(waits()).toBe(false);
+      // A schedule request (and clock) that hangs: the button works after 5 s, never later.
+      cleanup();
+      resetServerClock();
       schedule.data = undefined;
       window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
       const hung = render(<ListenPage />);
@@ -4050,13 +4064,15 @@ describe("ListenPage", () => {
       expect(waits()).toBe(true);
       act(() => vi.advanceTimersByTime(200));
       expect(waits()).toBe(false);
-      // A schedule that failed to load: the button works at once, ranking as v17 did.
+      // A schedule that failed to load: the measured clock is all it waits for, ranking as v17 did.
       hung.unmount();
-      schedule.data = undefined;
+      resetServerClock();
       schedule.isError = true;
       try {
         window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
         render(<ListenPage />);
+        expect(waits()).toBe(true);
+        await settle();
         expect(waits()).toBe(false);
       } finally {
         schedule.isError = false;
@@ -4067,6 +4083,7 @@ describe("ListenPage", () => {
     it("holds the station the link names, not the first one on the air there", () => {
       vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
       resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now()); // A measured clock.
       const both = (station: string, site: string, target: string) =>
         ({ khz: 6_640, start: 0, end: 1440, days: "", station, lang: "E", target, site });
       schedule.data = {
@@ -4100,6 +4117,7 @@ describe("ListenPage", () => {
     it("ranks by frequency alone when the link's station can't be named", () => {
       vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
       resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now()); // A measured clock.
       const both = (station: string, site: string, target: string) =>
         ({ khz: 6_640, start: 0, end: 1440, days: "", station, lang: "E", target, site });
       const freital = { ...listed, snr: 30, lat: 51.0, lon: 13.65 };
