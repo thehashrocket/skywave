@@ -4149,6 +4149,41 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
+    // Value: protects=#61 v18 a station page's Pick best run keeps its context when the held spelling's slot ends and another EiBi spelling of the same station (one station page) carries on at that site while another station shares the frequency, so the answer is still saved with the run ranked for that station; fails_when=the page's transmitterFor matches the held station by exact spelling, so at the handover the dial names no station, the run counts as moved to another and its context is dropped; why_new=heldStationRow's page call sites had no coverage: reverting both to exact spelling passed all page tests (ship coverage audit, 2026-12-05); seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=how often EiBi changes a station's spelling between slots
+    it("keeps a station page's run when its station's slot hands over to another spelling of it", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 59, 0));
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now()); // A measured clock.
+      const row = (station: string, site: string, target: string, start: number, end: number) =>
+        ({ khz: 6_640, start, end, days: "", station, lang: "E", target, site });
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        // One station page (new-york-radio) for both spellings: the first until 20:00 UTC, the second after.
+        broadcasts: [
+          row("New York Radio", "USA-bg", "NAO", 0, 1200),
+          row("NEW YORK RADIO", "USA-bg", "NAO", 1200, 1440),
+          row("San Francisco R. LDOC", "USA-dx", "Oc", 0, 1440),
+        ],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      const freital = { ...listed, snr: 30, lat: 51.0, lon: 13.65 };
+      const montreal = { ...backup, snr: 10, lat: 45.5, lon: -73.6 };
+      receiverList.data = { receivers: [freital, montreal] };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: montreal.host, freqKhz: 6_640 }));
+      radio.status = { state: "listening", host: montreal.host, port: montreal.port, freqKhz: 6_640, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(90_000)); // Past 20:00: "NEW YORK RADIO" is on, "New York Radio" is off.
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      const [, , , pick] = submitReport.mock.lastCall!;
+      expect(pick).toMatchObject({ pickSource: "station", freqKhz: 6_640, station: "eibi:New York Radio@USA-bg" });
+      resetServerClock();
+    });
+
     // Value: protects=#61 v18 a station page's Pick best still runs, by frequency alone as in v17, when its station can't be named: the link's st isn't on the air there, or the schedule never came and the 5 s wait ran out; a slug not on the air there reports no station; fails_when=a slug with no on-air row falls back to another station there, or the click does nothing without the schedule; why_new=the wait test checks only that the button shows, never what its click ranks or reports; seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=real load timing
     it("ranks by frequency alone when the link's station can't be named", () => {
       vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
