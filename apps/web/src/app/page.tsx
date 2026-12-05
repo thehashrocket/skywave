@@ -870,6 +870,11 @@ export default function ListenPage() {
     listenedKhz?: number;
   } | null>(null);
   if (signalPick && !signalPick.khzs.some((k) => onKhz(freqKhz, k))) setSignalPick(null);
+  const signalPickRef = useRef(signalPick);
+  signalPickRef.current = signalPick;
+  // The signal pick a run cleared as it started, for the station-change check's
+  // next look (stationChangeCounts): only that clear keeps the run's context.
+  const runCleared = useRef<unknown>(null);
   // The station picked in Find a station and the mode it tuned, while the dial
   // stays on its frequency: on a shared frequency the better-receiver offer and
   // Pick best judge that one (stationOnDial). Kept in a ref too, since Pick best
@@ -902,9 +907,8 @@ export default function ListenPage() {
         setSignalPick(null);
         detachPick();
       } else if (before && onKhz(before.khz, pick.khz) && before.station !== pick.station) {
-        // The same for an earlier Find a station pick of another station there: a
-        // map Tune's run ranked from that pick's site isn't tracked by followStation
-        // either (owner, 2026-12-04: keep this check).
+        // The same for an earlier Find a station pick of another station there, for
+        // a run followStation doesn't track (owner, 2026-12-04: keep this check).
         detachPick();
       }
     },
@@ -936,8 +940,12 @@ export default function ListenPage() {
       setGhostPick(null);
       setSignalPick(null);
       // The dial is set before every run starts (beacon Listen sets it first), so this is what `ranked` is for.
+      const cleared = signalPickRef.current;
       const started = startPicking(ranked, known, { source, freqKhz: latest.current.freqKhz, station });
-      if (started) clearPin();
+      if (started) {
+        clearPin();
+        runCleared.current = cleared;
+      }
       return started;
     },
     [startPicking, clearPin],
@@ -1006,14 +1014,20 @@ export default function ListenPage() {
    * or no list (#91 D10). Returns whether a run started.
    */
   const listenAt = useCallback(
-    (khz: number, m: Mode, rank: (list: readonly Receiver[]) => Receiver[], source: PickSource): boolean => {
+    (
+      khz: number,
+      m: Mode,
+      rank: (list: readonly Receiver[]) => Receiver[],
+      source: PickSource,
+      station?: string | null,
+    ): boolean => {
       acted.current++;
       beaconWait.current++;
       // Set before the run starts: its tunes and coverage checks read the dial from here.
       latest.current = { freqKhz: khz, mode: m };
       setFreqKhz(khz);
       setMode(m);
-      const started = receivers !== undefined && pickFrom(rank(receivers), source, receivers);
+      const started = receivers !== undefined && pickFrom(rank(receivers), source, receivers, station);
       if (receivers === undefined) {
         // With no list there's no run, but an earlier choice (an earlier
         // Listen's, on this frequency) mustn't ride along with this one's answer,
@@ -1775,22 +1789,32 @@ export default function ListenPage() {
   // newest choice: a signal station's Listen ends it.
   // Pick best for the dial ranks by the same transmitter (startPickBest).
   const scheduleSites = scheduleQuery.data?.sites;
-  const transmitterAt = useCallback(
-    (khz: number): OfferStation | null => {
+  // The station the dial names at `khz` given a held Find a station pick and a
+  // signal pick: transmitterAt's rule, also asked for the picks a click is about to make.
+  const transmitterFor = useCallback(
+    (
+      khz: number,
+      held: SearchPick | null,
+      sig: { slug: string; khzs: readonly number[] } | null,
+    ): OfferStation | null => {
       // Only what's on the air there: a link naming a station whose slot is over
       // (or that's on another frequency) mustn't rank a run into silence (#148 D16).
       const rows = schedule ? listedOn(schedule, khz, serverNow()) : [];
       // The Find a station pick, on the air there, is newer than any signal pick (listenToSignal ends it).
-      const held = searchPickRef.current;
       const picked = held && onKhz(khz, held.khz) && rows.some((r) => r.station === held.station) ? held : undefined;
       // Else a picked signal station on the air there wins over others sharing it (WWV over WWVH).
-      if (!picked && signalPick?.khzs.some((k) => onKhz(khz, k)) && rows.some((r) => r.slug === signalPick.slug)) {
-        const st = findStation(signalPick.slug);
+      if (!picked && sig?.khzs.some((k) => onKhz(khz, k)) && rows.some((r) => r.slug === sig.slug)) {
+        const st = findStation(sig.slug);
         if (st?.tx) return { slug: st.slug, name: st.name, tx: st.tx };
       }
       return stationOnDial(rows, scheduleSites, findStation, picked);
     },
-    [signalPick, searchPick, schedule, scheduleSites],
+    [schedule, scheduleSites],
+  );
+  const transmitterAt = useCallback(
+    (khz: number): OfferStation | null => transmitterFor(khz, searchPickRef.current, signalPick),
+    // searchPick: re-read when the held pick changes (the ref holds its value).
+    [transmitterFor, signalPick, searchPick],
   );
   transmitterAtRef.current = transmitterAt;
   // Re-read each corrected minute (`clock`), as the station on the air changes.
@@ -1803,8 +1827,10 @@ export default function ListenPage() {
   const dialBefore = useRef(dialNow);
   useEffect(() => {
     const before = dialBefore.current;
+    const cleared = runCleared.current;
     dialBefore.current = dialNow;
-    if (stationChangeCounts(before, dialNow)) followStation(dialNow.station);
+    runCleared.current = null;
+    if (stationChangeCounts(before, dialNow, cleared)) followStation(dialNow.station);
   });
 
   // "Switch to a better receiver?" once the dial rests somewhere the receiver
@@ -1900,12 +1926,21 @@ export default function ListenPage() {
         // ranks, but not a Listen (owner 2026-12-03): no "Did you hear it?" and no
         // signal-pick row, only the map Tune's own "map" run (#61 tells it from a station page's).
         noteSearchPick({ station: row.listed, khz: k, mode: m });
+        // The run is ranked for this row: it follows the station the dial names
+        // once the picks below are made (followStation, #61). A row not on the air
+        // now isn't one the dial can name, so its run goes without context.
+        const held = searchPickRef.current;
+        const sig = station?.tx ? { slug: station.slug, khzs: stationKhzs(station, k) } : null;
+        const named = transmitterFor(k, held, sig);
+        const onDial = held !== null || (sig !== null && named?.slug === sig.slug);
         const started = listenAt(
           k,
           m,
           (list) => rankForSignal(list, tx, k, sunPosition(serverNow()), noiseRef.current),
           "map",
+          named?.slug ?? null,
         );
+        if (started && !onDial) detachPick();
         // With no list, the page message points at the drawer's Receiver field and Try again.
         if (receivers === undefined) setDrawerOpen(true);
         // After the run starts, which ends any earlier pick.
@@ -1937,6 +1972,8 @@ export default function ListenPage() {
       pickBestAt,
       listenAt,
       receivers,
+      transmitterFor,
+      detachPick,
     ],
   );
   // The offered receiver first, then the rest that cover the dial, minus the

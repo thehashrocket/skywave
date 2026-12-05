@@ -4216,6 +4216,76 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
+    // Map Tune (nothing playing) on New York Radio's row drawn at its site, then playing.
+    const mapTuneNewYork = (row: { station: string; listed: string }) => {
+      const r = { ...mapRow, key: `eibi:USA-bg|6640|${row.station}|E`, khz: 6_640, ...row };
+      mapTuneRow.current = r;
+      mapTuneSite.current = {
+        key: "eibi:USA-bg",
+        source: "eibi",
+        lat: 39.75,
+        lon: -74.3917,
+        confidence: "known",
+        name: "Bargersville",
+        label: "USA-bg",
+        rows: [r],
+      };
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "map tune" })));
+      const { host, port, mode } = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number; mode: "am" }])[0];
+      radio.status = { state: "listening", host, port, freqKhz: 6_640, mode };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(20_000));
+    };
+
+    // Value: protects=a map Tune's run from New York Radio's site follows the station on the dial (owner 2026-12-04: track map runs by station), so a click on a row there that isn't on yet (which clears the held pick and leaves no earlier pick to compare) followed by San Francisco picked by name detaches it, and the answer carries no context ranked for New York Radio (#61); fails_when=the map run has no station, so only noteSearchPick's earlier-pick check covers it; why_new=final review (Codex: map-at-site run, not-yet-on row, then another station); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("drops a map Tune run's context after a not-yet-on row, then another station picked there", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      sharedSixSixForty(0, [
+        { khz: 6_640, start: 1260, end: 1320, days: "", station: "Later Radio", lang: "E", target: "NAO", site: "USA-bg" },
+      ]);
+      mapTuneNewYork({ station: "New York Radio", listed: "New York Radio" });
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "later radio" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "san francisco" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => vi.advanceTimersByTime(62_000));
+      expect(line().textContent).toMatch(/San Francisco R\. LDOC/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
+    // Value: protects=a map Tune's run on a row that isn't on the air now is ranked from that row's site while the dial can't name it, so its answer goes without context (owner 2026-12-04, #61), while a map Tune on a row that is on the air keeps it; fails_when=the off-air row's run takes the dial's station (another broadcaster's) and its context rides on that answer, or an on-air map run loses its context; why_new=final review fix (map runs tracked by station); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it.each([
+      ["Later Radio", false],
+      ["New York Radio", true],
+    ])("files a map Tune run's context on %s only when its row is on the air", (station, kept) => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      // New York Radio alone on the air (San Francisco from 23:59); Later Radio from 21:00.
+      sharedSixSixForty(1439, [
+        { khz: 6_640, start: 1260, end: 1320, days: "", station: "Later Radio", lang: "E", target: "NAO", site: "USA-bg" },
+      ]);
+      mapTuneNewYork({ station, listed: station });
+      act(() => vi.advanceTimersByTime(62_000));
+      // The off-air row's run wasn't ranked for New York Radio, so the offer may argue first.
+      const notNow = screen.queryByRole("button", { name: "Not now" });
+      if (notNow) {
+        fireEvent.click(notNow);
+        act(() => vi.advanceTimersByTime(62_000));
+      }
+      expect(line().textContent).toMatch(/New York Radio/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      if (kept) expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "map" });
+      else expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
     // Value: protects=a blank Listen run on 10,000 kHz (WWV, WWVH and EiBi rows share it, so no station is named) is detached when, while listening, a map Tune on WWV's catalog row names WWV in the same render that sets WWV as the signal pick, so the answer carries no listed-SNR context (#61); fails_when=stationChangeCounts lets any signal-pick change, not only a clear, hide the station change; why_new=pre-landing review pass 1 finding 2 (owner 2026-12-04: fix it); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, fake timers; no_claim=which question the page asks (its own tests)
     it("drops a run's context when a map Tune names a catalog station there while listening", () => {
       timeSignals10();

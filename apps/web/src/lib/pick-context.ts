@@ -114,12 +114,13 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * Other sources are unchanged from 15: group 6 to 16 as 15 says, and read a
  * "map" run's `ranked` order by its own source.
  * 17 (owner, 2026-12-04) changes when a choice is kept, not how runs rank: a
- * run ranked for one station (Listen, link, search, browse, station page, map
- * with nothing at a site, the better-receiver offer) loses its context once
- * the station on the dial becomes another (a slot starting or ending, a Find
- * a station or map pick, the schedule arriving), so a 17 answer's context
- * was ranked for the station on the dial when it was asked; a 16 answer's
- * may not have been. Group 6 to 17 as 16 says.
+ * run ranked for one station (Listen, link, search, browse, station page, a
+ * World map Tune, the better-receiver offer) loses its context once the
+ * station on the dial becomes another (a slot starting or ending, a Find a
+ * station or map pick, the schedule arriving), and a map Tune on a row that
+ * isn't on the air keeps none, so a 17 answer's context was ranked for the
+ * station on the dial when it was asked; a 16 answer's may not have been.
+ * Group 6 to 17 as 16 says.
  * The server still accepts 2 to 16 from tabs opened before those deploys.
  * Raise it whenever what the page records, or when it records it, changes.
  */

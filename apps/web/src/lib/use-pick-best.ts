@@ -109,14 +109,14 @@ export type DialStation = { station: string | null; freqKhz: number; signalPick:
 /**
  * Whether the station on the dial changed in a way that ends a run's claim on
  * the question (owner, 2026-12-04): a slot starting or ending, a Find a station
- * or map pick (one that sets a new signal pick too), or the schedule arriving.
- * Not when the dial moved (forgetOffFrequency handles that) or a signal pick was
- * cleared (a run clears the signal pick it was ranked for as it starts): those
- * keep the run's context.
+ * or map pick, or the schedule arriving. Not when the dial moved
+ * (forgetOffFrequency handles that) or when the change is a run clearing, as it
+ * started, the signal pick it was ranked for (`runCleared`, that pick): those
+ * keep the run's context. Any other cleared signal pick counts.
  */
-export function stationChangeCounts(prev: DialStation, next: DialStation): boolean {
-  const cleared = prev.signalPick !== next.signalPick && next.signalPick === null;
-  return prev.freqKhz === next.freqKhz && !cleared && prev.station !== next.station;
+export function stationChangeCounts(prev: DialStation, next: DialStation, runCleared: unknown = null): boolean {
+  const ownClear = runCleared !== null && prev.signalPick === runCleared && next.signalPick === null;
+  return prev.freqKhz === next.freqKhz && !ownClear && prev.station !== next.station;
 }
 
 /** Tunes a receiver; `fromList` says it came from the public list rather than being typed in. */

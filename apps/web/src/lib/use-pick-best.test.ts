@@ -1247,7 +1247,7 @@ describe("stationChangeCounts", () => {
   const wwv = { slug: "wwv" };
   const at = (station: string | null, freqKhz = 10_000, signalPick: unknown = null) => ({ station, freqKhz, signalPick });
 
-  // Value: protects=owner's rule (2026-12-04) for which changes of the station on the dial end a Pick best run's claim on the answer: a slot, a Find a station pick or the schedule arriving count (same frequency, same signal pick, another station), while a dial move and a signal pick ending (a run clearing the WWV pick it ranked for as it starts) keep the context (#61); fails_when=a dial move or the run's own signal-pick clear detaches it, or a slot change on the same frequency doesn't; why_new=#61 owner choices 2026-12-04 (keep context for cases 4-6, not a late schedule); seam=none; no_claim=the page feeds it the right values (page tests)
+  // Value: protects=owner's rule (2026-12-04) for which changes of the station on the dial end a Pick best run's claim on the answer: a slot, a Find a station pick or the schedule arriving count (same frequency, same signal pick, another station), while a dial move and the run clearing, as it starts, the WWV pick it ranked for keep the context (#61); fails_when=a dial move or the run's own signal-pick clear detaches it, or a slot change on the same frequency doesn't; why_new=#61 owner choices 2026-12-04 (keep context for cases 4-6, not a late schedule); seam=none; no_claim=the page feeds it the right values (page tests)
   it("counts a new station on the same frequency, not a dial move or a signal pick ending", () => {
     // A slot starting, a Find a station pick, the schedule arriving: same frequency, another station.
     expect(stationChangeCounts(at("eibi:New York Radio@USA-bg"), at(null))).toBe(true);
@@ -1256,7 +1256,13 @@ describe("stationChangeCounts", () => {
     // The dial moved: forgetOffFrequency's business.
     expect(stationChangeCounts(at("wwv"), at(null, 9_580))).toBe(false);
     // The run cleared the WWV pick it was ranked for, so WWV and WWVH share the dial.
-    expect(stationChangeCounts(at("wwv", 10_000, wwv), at(null, 10_000, null))).toBe(false);
+    expect(stationChangeCounts(at("wwv", 10_000, wwv), at(null, 10_000, null), wwv)).toBe(false);
+  });
+
+  // Value: protects=owner choice 2026-12-04 (final review): only the signal pick a starting run cleared keeps its context through a station change; another clear (a busy map Tune on a row with no transmitter) counts, so a run for X doesn't keep X's context once the dial names another (#61); fails_when=any cleared signal pick hides the change, or the run's own clear of an older pick object is exempted; why_new=final review (adversarial: the cleared-pick exemption was wider than ruling 4); seam=none; no_claim=the page records the run's clear (page tests)
+  it("exempts only the signal pick the starting run cleared", () => {
+    expect(stationChangeCounts(at("wwv", 10_000, wwv), at(null, 10_000, null))).toBe(true);
+    expect(stationChangeCounts(at("wwv", 10_000, wwv), at(null, 10_000, null), { slug: "wwv" })).toBe(true);
   });
 
   // Value: protects=owner ruling 2026-12-04 (review finding 2): only a cleared signal pick keeps a run's context through a station change; a map Tune on a catalog row while listening sets a new signal pick in the same render as the station change, and that still counts (#61); fails_when=any signal-pick change, not just a clear, hides the station change; why_new=pre-landing review pass 1 finding 2; seam=none; no_claim=the page feeds it the right values (page tests)
