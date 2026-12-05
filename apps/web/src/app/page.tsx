@@ -107,6 +107,8 @@ const TUNING_KEY = "skywave.tuning";
 // "off" once the listener turns the A/U/L/C mode keys off (WCAG 2.1.4, #89 D3); absent means on.
 const LETTER_KEYS_KEY = "skywave.letterKeys";
 const DEFAULT_TUNING = { freqKhz: 10_000, mode: "am" as Mode };
+// The longest a station page's Pick best waits for the schedule before showing anyway (owner, 2026-12-05).
+const LINK_PICK_WAIT_MS = 5_000;
 // How long the dial rests before the frequency is saved.
 const SAVE_TUNING_MS = 500;
 const CW_PITCH_KHZ = 0.7;
@@ -448,6 +450,15 @@ export default function ListenPage() {
   // is the page's slug (`st`): at the click, the station of that slug on the air there
   // is held as a Find a station pick is, so a shared frequency ranks for it.
   const [linkPick, setLinkPick] = useState<{ khz: number; station?: string } | null>(null);
+  // A link naming its station holds its button for the schedule, but never longer than
+  // LINK_PICK_WAIT_MS: a request that hangs instead of failing mustn't lose the button.
+  const linkStation = linkPick?.station !== undefined;
+  const [linkWaitOver, setLinkWaitOver] = useState(false);
+  useEffect(() => {
+    if (!linkStation) return;
+    const t = setTimeout(() => setLinkWaitOver(true), LINK_PICK_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [linkStation]);
   // Why the service refused the listener's own switch, while the old station plays on (#144).
   const [refusedNote, setRefusedNote] = useState<string | null>(null);
   // Where focus goes when the error link starts a run and goes away.
@@ -2492,8 +2503,12 @@ export default function ListenPage() {
           </button>
         )}
         {/* A station page's Listen (#129): its frequency, ready for the click that picks a receiver. */}
-        {/* One naming its station waits for the schedule (or its failure), so the click knows the station. */}
-        {linkPick && !starting && !live && pickBest.settled && (!linkPick.station || schedule || (scheduleQuery.isError && !scheduleQuery.data)) && (
+        {/* One naming its station waits for the schedule (or its failure, or LINK_PICK_WAIT_MS), so the click knows the station. */}
+        {linkPick &&
+          !starting &&
+          !live &&
+          pickBest.settled &&
+          (!linkPick.station || schedule || (scheduleQuery.isError && !scheduleQuery.data) || linkWaitOver) && (
           <button
             type="button"
             className="link-button status-pick"

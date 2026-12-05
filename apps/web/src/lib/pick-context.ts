@@ -130,8 +130,9 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * its Pick best holds that station, when it's on the air there, as a Find a
  * station pick (searchPick), so on a frequency several stations share the run
  * is judged by that station's transmitter and reach where 17 judged whichever
- * station the dial named (SNR when none). Which station was judged isn't
- * stored, as for 15. Other sources are unchanged: group 6 to 18 as 17 says,
+ * station the dial named (SNR when none). The button waits up to 5 s for the
+ * schedule; a click with no schedule yet, or with the page's station off the
+ * air there, ranks as 17 did. Which station was judged isn't stored, as for 15. Other sources are unchanged: group 6 to 18 as 17 says,
  * and read a "station" run's `ranked` order by its version.
  * The server still accepts 2 to 17 from tabs opened before those deploys.
  * Raise it whenever what the page records, or when it records it, changes.
