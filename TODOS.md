@@ -172,6 +172,17 @@
 **Effort:** XS
 **Priority:** P1
 
+### Pick context version 17: the gaps the station-follow release left open (#61)
+
+**What:** Decide, case by case, whether each known v17 gap needs a fix or only a line in the #61 query notes. Context dropped (the answer is saved without it): a slot flip or the schedule loading under a prompt already on screen; a "Switch to …" before the clock is measured, including one whose run never starts; a station page holding two picks when one clears; a stale station-change effect resetting the own-clear flag; a schedule (or the Priyom copy) arriving just after an early click; a null-to-null station change on the dial. Kept but read loosely: a run that clears its own signal pick keeps context ranked for that pick while the dial names another station or the WWV/WWVH group question (the docblock and the TODO above say "ranked for the station on the dial", which this case doesn't meet); a World map Tune on a row with no transmitter goes through the same exception; a same-receiver rerun under an open prompt keeps the older ranking for the same station; AM/USB mode isn't part of a run's identity; station-page "Pick best for N kHz" links carry no station, so a shared frequency ranks for the dial's station.
+
+**Why:** The 0.77.3.0 ship (2026-12-04 and 12-05) left them open. The owner ruled the ones reviewers marked blocking (prompt on screen, pre-clock switch, null-to-null change, mode, station-page links, same-receiver rerun) as notes under the owner's rule that only a reachable wrong-station case gets a fix; the rest were non-blocking review notes. The #61 replay needs to know which v17 rows can lack context, and which carry context for one station of a shared frequency.
+
+**Context:** `apps/web/src/lib/use-pick-best.ts` (`stationChangeCounts`, `followStation`, `tuneCandidate`), `apps/web/src/app/page.tsx` (`switchToBetter`, `keptPick`, map Tune, station-change effect), `apps/web/src/lib/station-pages.ts` (`pick=1` links), `apps/web/src/lib/pick-context.ts` (v17 docblock).
+
+**Effort:** S
+**Priority:** P2
+
 ### Strong signals now: size the finished note for a 3-digit hidden count (#237 follow-up)
 
 **What:** In `apps/web/src/components/SignalList.tsx`, the second `.signals-sizer` copy reads "20 digital or noise signals aren't listed." The radio service doesn't cap `hidden` (`apps/radio/skywave_radio/scan.py` `summarize`), so a noisy or jammed receiver can report 100 or more. That finished note is then a character longer than its size copy, and at some widths its last line is cut by `contain: size; overflow: hidden` with no tooltip. Use a 3-digit count in the sizer (for example "999 …"), and correct the comment over `.signals-note > [role="status"]` in `globals.css`, which says long counts get a title (only the error note has one).

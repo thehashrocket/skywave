@@ -2,6 +2,11 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.77.3.0] - 2026-12-05
+
+### Fixed
+- **A reception answer now records how its receiver was chosen only when that choice was made for the station you were asked about.** If the station on the dial changes after Pick best, a World map Tune or a better-receiver switch (a Find a station pick, a slot starting or ending, or the schedule loading), the answer is still saved, just without that note. Nothing you see or hear changes.
+
 ## [0.77.2.0] - 2026-12-04 ([#240](https://github.com/thehashrocket/skywave/issues/240))
 
 ### Changed
