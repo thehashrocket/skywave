@@ -125,10 +125,18 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * (the WWV/WWVH group question); a map Tune of a row with no transmitter is
  * such a run when a signal pick was held. A 16 answer's may not have been.
  * Group 6 to 17 as 16 says.
- * The server still accepts 2 to 16 from tabs opened before those deploys.
+ * 18 (owner, 2026-12-05) changes which station a "station" run is ranked for:
+ * a broadcaster page's Listen link now names the page's station (`st`), and
+ * its Pick best holds that station, when it's on the air there, as a Find a
+ * station pick (searchPick), so on a frequency several stations share the run
+ * is judged by that station's transmitter and reach where 17 judged whichever
+ * station the dial named (SNR when none). Which station was judged isn't
+ * stored, as for 15. Other sources are unchanged: group 6 to 18 as 17 says,
+ * and read a "station" run's `ranked` order by its version.
+ * The server still accepts 2 to 17 from tabs opened before those deploys.
  * Raise it whenever what the page records, or when it records it, changes.
  */
-export const PICK_CONTEXT_VERSION = 17;
+export const PICK_CONTEXT_VERSION = 18;
 
 /** How many of the ranked list's receivers a report keeps, best first. */
 export const MAX_CANDIDATES = 10;

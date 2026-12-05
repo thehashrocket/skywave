@@ -73,6 +73,21 @@ describe("signal station links (#100)", () => {
     expect(parseShareLink(url.slice(1))).toEqual({ freqKhz: 9410, mode: "am", pick: true });
   });
 
+  // Value: protects=#61 v18 a station page's Listen names its station (st) only with pick=1 and only as a slug, and a built link carries it back; fails_when=st is read without pick (naming a station nothing offers), a hand-made st with odd characters or over 80 is kept, or Listen links lose it; why_new=station-page links named no station, so a shared frequency ranked for another broadcaster; seam=none; no_claim=which on-air station the slug resolves to (page.test.tsx)
+  it("reads and writes st only with pick=1, as a slug", () => {
+    expect(parseShareLink("?f=9410&m=am&pick=1&st=bbc")).toEqual({ freqKhz: 9410, mode: "am", pick: true, station: "bbc" });
+    expect(parseShareLink("?f=9410&pick=1&st=Radio-Free-Asia")).toEqual({ freqKhz: 9410, pick: true, station: "radio-free-asia" });
+    expect(parseShareLink("?f=9410&st=bbc")).toEqual({ freqKhz: 9410 });
+    expect(parseShareLink("?f=9410&pick=1&st=%3Cscript%3E")).toEqual({ freqKhz: 9410, pick: true });
+    expect(parseShareLink("?f=9410&pick=1&st=-bbc")).toEqual({ freqKhz: 9410, pick: true });
+    expect(parseShareLink(`?f=9410&pick=1&st=${"a".repeat(81)}`)).toEqual({ freqKhz: 9410, pick: true });
+    expect(parseShareLink(`?f=9410&pick=1&st=${"a".repeat(80)}`)?.station).toBe("a".repeat(80));
+    expect(buildShareLink("/", { freqKhz: 9410, mode: "am", station: "bbc" })).toBe("/?f=9410&m=am");
+    const url = buildShareLink("/", { freqKhz: 9410, mode: "am", pick: true, station: "bbc" });
+    expect(url).toBe("/?f=9410&m=am&pick=1&st=bbc");
+    expect(parseShareLink(url.slice(1))).toEqual({ freqKhz: 9410, mode: "am", pick: true, station: "bbc" });
+  });
+
   // Value: protects=a link built with a station carries sig and reads back the same; fails_when=Copy link drops the station; why_new=#100 share links; seam=none; no_claim=none
   it("round-trips sig", () => {
     const url = buildShareLink("https://skywave.example/", { freqKhz: 4625, mode: "usb", signal: "uvb-76" });

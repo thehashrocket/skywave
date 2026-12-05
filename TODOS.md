@@ -163,7 +163,7 @@
 
 ### Pick context version 17: the gaps the station-follow release left open (#61)
 
-**What:** Decide, case by case, whether each known v17 gap needs a fix or only a line in the #61 query notes. Context dropped (the answer is saved without it): a slot flip or the schedule loading under a prompt already on screen; a "Switch to …" before the clock is measured, including one whose run never starts; a station page holding two picks when one clears; a stale station-change effect resetting the own-clear flag; a schedule (or the Priyom copy) arriving just after an early click; a null-to-null station change on the dial. Kept but read loosely: a run that clears its own signal pick keeps context ranked for that pick while the dial names another station or the WWV/WWVH group question (the v17 docblock names this exception); a World map Tune on a row with no transmitter goes through the same exception; a same-receiver rerun under an open prompt keeps the older ranking for the same station; AM/USB mode isn't part of a run's identity; station-page "Pick best for N kHz" links carry no station, so a shared frequency ranks for the dial's station.
+**What:** Decide, case by case, whether each known v17 gap needs a fix or only a line in the #61 query notes. Context dropped (the answer is saved without it): a slot flip or the schedule loading under a prompt already on screen; a "Switch to …" before the clock is measured, including one whose run never starts; a station page holding two picks when one clears; a stale station-change effect resetting the own-clear flag; a schedule (or the Priyom copy) arriving just after an early click; a null-to-null station change on the dial. Kept but read loosely: a run that clears its own signal pick keeps context ranked for that pick while the dial names another station or the WWV/WWVH group question (the v17 docblock names this exception); a World map Tune on a row with no transmitter goes through the same exception; a same-receiver rerun under an open prompt keeps the older ranking for the same station; AM/USB mode isn't part of a run's identity. (Station-page "Pick best for N kHz" links carrying no station was fixed in pick version 18, owner 2026-12-05.)
 
 **Why:** The 0.77.3.0 ship (2026-12-04 and 12-05) left them open. The owner ruled the ones reviewers marked blocking (prompt on screen, pre-clock switch, null-to-null change, mode, station-page links, same-receiver rerun) as notes under the owner's rule that only a reachable wrong-station case gets a fix; the rest were non-blocking review notes. The #61 replay needs to know which v17 rows can lack context, and which carry context for one station of a shared frequency.
 
@@ -171,6 +171,18 @@
 
 **Effort:** S
 **Priority:** P2
+
+### After the station-link deploy: count pick version 18 in #61 (#61)
+
+**What:** Once this release deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 18 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 18 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 18. Version 18 changes only "station" runs: a broadcaster page's Pick best on a frequency several stations share is judged by the page's station (when on the air there), where 17 judged whichever station the dial named. Which station was judged isn't stored.
+
+**Why:** Every Pick best answer from a current tab carries version 18 after the deploy; a filter that stops at 17 silently drops them all, and without the cutoff they're labelled by the wrong rules.
+
+**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph, `stationListenHref` in `apps/web/src/lib/station-pages.ts`. The SQL file is local analysis data, outside this worktree.
+
+**Effort:** XS
+**Priority:** P1
+**Depends on:** The station-link deploy
 
 ### Strong signals now: size the finished note for a 3-digit hidden count (#237 follow-up)
 

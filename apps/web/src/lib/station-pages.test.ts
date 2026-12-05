@@ -123,7 +123,7 @@ describe("links", () => {
     expect(stationPageHref("BBC DIGITAL")).toBe("/stations/bbc");
     expect(stationPageHref("WWV Colorado (m.ann.)")).toBe("/signals/wwv");
     expect(stationPageHref("UVB-76")).toBe("/signals/uvb-76");
-    expect(stationListenHref({ khz: 9410, mode: "am" })).toBe("/?f=9410&m=am&pick=1");
+    expect(stationListenHref({ khz: 9410, mode: "am" }, "bbc")).toBe("/?f=9410&m=am&pick=1&st=bbc");
   });
 });
 

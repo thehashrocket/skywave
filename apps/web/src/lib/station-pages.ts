@@ -113,9 +113,13 @@ export function stationPageHref(name: string): string {
   return catalog ? `/signals/${catalog.slug}` : `/stations/${stationSlug(name)}`;
 }
 
-/** Listen on a page row: opens skywave tuned to it, offering Pick best (`pick=1`); nothing plays until a click. */
-export function stationListenHref(row: Pick<StationRow, "khz" | "mode">): string {
-  return buildShareLink("/", { freqKhz: row.khz, mode: row.mode, pick: true });
+/**
+ * Listen on a page row: opens skywave tuned to it, offering Pick best (`pick=1`);
+ * nothing plays until a click. `slug` names the page's station (`st`), so on a
+ * frequency several share, Pick best judges this one.
+ */
+export function stationListenHref(row: Pick<StationRow, "khz" | "mode">, slug: string): string {
+  return buildShareLink("/", { freqKhz: row.khz, mode: row.mode, pick: true, station: slug });
 }
 
 /** What makes a row one slot: everything it shows but its targets, which merge. Unique within a station. */

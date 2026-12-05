@@ -444,8 +444,10 @@ export default function ListenPage() {
   const [drawerAsk, setDrawerAsk] = useState(false);
   // A broadcaster page's Listen (#129) opened this page with `pick=1`: the status row
   // offers Pick best for that frequency, whatever is pinned, until something plays or
-  // the dial moves. A link can't start audio, so it's the listener's click.
-  const [linkPick, setLinkPick] = useState<{ khz: number } | null>(null);
+  // the dial moves. A link can't start audio, so it's the listener's click. `station`
+  // is the page's slug (`st`): at the click, the station of that slug on the air there
+  // is held as a Find a station pick is, so a shared frequency ranks for it.
+  const [linkPick, setLinkPick] = useState<{ khz: number; station?: string } | null>(null);
   // Why the service refused the listener's own switch, while the old station plays on (#144).
   const [refusedNote, setRefusedNote] = useState<string | null>(null);
   // Where focus goes when the error link starts a run and goes away.
@@ -519,7 +521,7 @@ export default function ListenPage() {
     setFreqKhz(startKhz);
     setMode(shared?.mode ?? linkCh?.mode ?? stationCh?.mode ?? t.mode);
     if (station) setScrollToSignals(true);
-    if (shared?.pick) setLinkPick({ khz: startKhz });
+    if (shared?.pick) setLinkPick({ khz: startKhz, ...(shared.station && { station: shared.station }) });
     // Header Listen ranks by the station's path only when the dial is on a frequency of
     // it: a catalog channel, its channel now, or (for a numbers station, whose
     // frequencies come from Priyom's schedule) the one the link gives. A station off the
@@ -879,7 +881,8 @@ export default function ListenPage() {
   // stays on its frequency: on a shared frequency the better-receiver offer and
   // Pick best judge that one (stationOnDial). Kept in a ref too, since Pick best
   // starts in the same click. It wins over an earlier signal-station pick there
-  // (transmitterAt); a later signal station's Listen or station page's Pick best ends it.
+  // (transmitterAt). A later signal station's Listen ends it; a station page's Pick best
+  // replaces it with that page's station, or ends it when that one isn't on the air there.
   const [searchPick, setSearchPick] = useState<SearchPick | null>(null);
   const searchPickRef = useRef<SearchPick | null>(null);
   if (searchPick && !onKhz(freqKhz, searchPick.khz)) {
@@ -2495,7 +2498,11 @@ export default function ListenPage() {
             className="link-button status-pick"
             onClick={(e) => {
               if (e.detail > 1) return;
-              pickBestAt(linkPick.khz, mode, "station");
+              // The page's station, if it's on the air here now (EiBi's own name for it);
+              // else, or with the schedule not read yet, the frequency alone, as before.
+              const slug = linkPick.station;
+              const named = slug ? onAirAtRef.current(linkPick.khz).find((r) => stationSlug(r.station) === slug) : undefined;
+              pickBestAt(linkPick.khz, mode, "station", named?.station);
             }}
           >
             Pick best for {linkPick.khz.toLocaleString("en-US", { maximumFractionDigits: 2 })} kHz

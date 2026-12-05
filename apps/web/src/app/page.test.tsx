@@ -3336,7 +3336,7 @@ describe("ListenPage", () => {
       expect(line().textContent).toBe("");
     });
 
-    // Value: protects=#61 a map Tune's run is recorded as source "map" (pick version 17), so it can be told from a station page's "station" run, which ranks differently; fails_when=the map Tune reuses "station" or another source; why_new=/review cycle 2 (adversarial: map runs mixed into "station"); seam=useRadio, MapPanel and useSubmitReport mocked; no_claim=the server's checks (reports.test)
+    // Value: protects=#61 a map Tune's run is recorded as source "map" (pick version 18), so it can be told from a station page's "station" run, which ranks differently; fails_when=the map Tune reuses "station" or another source; why_new=/review cycle 2 (adversarial: map runs mixed into "station"); seam=useRadio, MapPanel and useSubmitReport mocked; no_claim=the server's checks (reports.test)
     it('sends a map Tune\'s context as source "map"', () => {
       // The map draws a row at the site its schedule row names (the dial names that station there).
       schedule.data = {
@@ -3371,7 +3371,7 @@ describe("ListenPage", () => {
       view.rerender(<ListenPage />);
       act(() => vi.advanceTimersByTime(60_000));
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-      expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "map", version: 17, freqKhz: 9_580 });
+      expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "map", version: 18, freqKhz: 9_580 });
     });
 
     // Value: protects=a drawer Pick best run's answer carries its own source, not "beacon" or none (#61); fails_when=the drawer call site passes the wrong source or answerReception drops the context; why_new=only beacon source was tested; seam=useRadio, picker and useSubmitReport mocked; no_claim=the server's checks (reports.test)
@@ -3986,6 +3986,35 @@ describe("ListenPage", () => {
       fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
       act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: montreal.host, freqKhz: 6_640 }));
+      resetServerClock();
+    });
+
+    // Value: protects=#61 v18 a station page's Pick best on a frequency two placed stations share ranks by that page's station (the link's st, resolved to EiBi's name on the air there), so the nearer receiver with a lower listed SNR goes first, and the run is still source "station"; fails_when=the link's st is dropped, the slug isn't matched to the on-air row's station name, or pickBestAt isn't given it (SNR order picks Freital); why_new=station-page links named no station, so a shared frequency ranked for whichever broadcaster the dial settled on (v17 ship gap, owner chose the fix 2026-12-05); seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=whether the path tests predict reception (#61 replay)
+    it("ranks a station page's Pick best by that page's station on a shared frequency", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      const both = (station: string, site: string, target: string) =>
+        ({ khz: 6_640, start: 0, end: 1440, days: "", station, lang: "E", target, site });
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [both("New York Radio", "USA-bg", "NAO"), both("San Francisco R. LDOC", "USA-dx", "Oc")],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      const freital = { ...listed, snr: 30, lat: 51.0, lon: 13.65 };
+      const montreal = { ...backup, snr: 10, lat: 45.5, lon: -73.6 };
+      receiverList.data = { receivers: [freital, montreal] };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: montreal.host, freqKhz: 6_640 }));
+      radio.status = { state: "listening", host: montreal.host, port: montreal.port, freqKhz: 6_640, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(60_000));
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      const [, , , pick] = submitReport.mock.lastCall!;
+      expect(pick).toMatchObject({ pickSource: "station", rankPos: 0, freqKhz: 6_640 });
       resetServerClock();
     });
 

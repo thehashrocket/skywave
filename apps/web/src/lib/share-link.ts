@@ -9,7 +9,9 @@ import { findStation } from "@/lib/signal-stations";
  * `&sig=<slug>` names a signal station (#100): the page shows it in the
  * Signal stations panel, and Listen ranks receivers by its path.
  * `&pick=1` (with `f`) offers Pick best for the frequency, whatever receiver
- * is pinned: a station page's Listen (#129).
+ * is pinned: a station page's Listen (#129). `&st=<slug>` (only with it) names
+ * that page's broadcaster, so on a frequency several share, Pick best judges
+ * that one, as a Find a station pick does.
  * A link never starts audio: browsers only allow that after a click.
  */
 export type SharedTuning = {
@@ -20,10 +22,15 @@ export type SharedTuning = {
   signal?: string;
   /** Offer Pick best for the linked frequency (#129); only with a frequency. */
   pick?: true;
+  /** The broadcaster page's slug that offered it (`/stations/<slug>`); only with pick. */
+  station?: string;
 };
 
 // Longer than any DNS name: refused rather than shown or dialed.
 const HOST_MAX = 253;
+// A station page's slug (station-pages' stationSlug): lowercase words joined by hyphens, at most 80.
+const STATION_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const STATION_SLUG_MAX = 80;
 
 /** What a link's query string asks for, or null if it asks for nothing usable. */
 export function parseShareLink(search: string): SharedTuning | null {
@@ -57,7 +64,11 @@ export function parseShareLink(search: string): SharedTuning | null {
   }
   const sig = q.get("sig")?.trim().toLowerCase();
   if (sig && findStation(sig)) out.signal = sig;
-  if (q.get("pick") === "1" && out.freqKhz !== undefined) out.pick = true;
+  if (q.get("pick") === "1" && out.freqKhz !== undefined) {
+    out.pick = true;
+    const st = q.get("st")?.trim().toLowerCase();
+    if (st && st.length <= STATION_SLUG_MAX && STATION_SLUG.test(st)) out.station = st;
+  }
   return out.freqKhz === undefined && out.mode === undefined && !out.receiver && !out.signal ? null : out;
 }
 
@@ -70,6 +81,8 @@ export function buildShareLink(
     receiver?: { host: string; port: number; secure: boolean } | null;
     signal?: string | null;
     pick?: boolean;
+    /** Written only with pick. */
+    station?: string | null;
   },
 ): string {
   const q = new URLSearchParams();
@@ -80,6 +93,9 @@ export function buildShareLink(
     if (t.receiver.secure) q.set("tls", "1");
   }
   if (t.signal) q.set("sig", t.signal);
-  if (t.pick) q.set("pick", "1");
+  if (t.pick) {
+    q.set("pick", "1");
+    if (t.station) q.set("st", t.station);
+  }
   return `${base}?${q.toString()}`;
 }
