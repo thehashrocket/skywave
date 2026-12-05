@@ -215,6 +215,29 @@ describe("stationOnDial", () => {
     expect(stationOnDial([eibi("DW", "D-n")], sites, catalog, pick("VOA"))?.slug).toBe("eibi:DW@D-n");
   });
 
+  // Value: protects=a held station's other spellings on the air there (the ones its station page covers, EiBi rows only) count as that station, so two spellings at one site still rank by it and its key names the held spelling, while two sites, another station, or a catalog row whose name folds alike stay apart; fails_when=held rows match the exact spelling only (a second spelling makes the dial look shared, or ranks by one spelling's rows), the key takes the first row's spelling, or folding pulls in other stations or catalog rows; why_new=Codex final review of run 11 (a station page holds its first spelling), owner chose to hold the whole group 2026-12-05; seam=none; no_claim=which spellings EiBi lists at once
+  it("counts a held station's other spellings as that station", () => {
+    const held = { ...pick("Radio Free Asia"), khz: 9_500 };
+    expect(stationOnDial([eibi("R. Free Asia", "D-n"), eibi("Radio Free Asia", "D-n")], sites, catalog, held)?.slug).toBe(
+      "eibi:Radio Free Asia@D-n",
+    );
+    expect(stationOnDial([eibi("RADIO FREE ASIA", "D-n"), eibi("Radio Free Asia", "D-n")], sites, catalog, held)?.slug).toBe(
+      "eibi:Radio Free Asia@D-n",
+    );
+    // Two sites are still unclear; another station isn't the held one's spelling.
+    expect(stationOnDial([eibi("RADIO FREE ASIA", "D-n"), eibi("Radio Free Asia", "UAE-d")], sites, catalog, held)).toBeNull();
+    expect(stationOnDial([eibi("Radio Free Asia", "D-n"), eibi("VOA", "UAE-d")], sites, catalog, held)?.slug).toBe(
+      "eibi:Radio Free Asia@D-n",
+    );
+    // Without a hold each spelling is its own station, as before.
+    expect(stationOnDial([eibi("RADIO FREE ASIA", "D-n"), eibi("Radio Free Asia", "D-n")], sites, catalog)).toBeNull();
+    // A catalog row whose name folds alike isn't pulled in.
+    const wwvHeld = { ...pick("WWV"), khz: 9_500 };
+    expect(stationOnDial([eibi("WWV", "D-n"), { station: "wwv", slug: "wwv", source: "catalog", khz: 9_500, lang: "" }], sites, catalog, wwvHeld)?.slug).toBe(
+      "eibi:WWV@D-n",
+    );
+  });
+
   // Value: protects=a picked station's reach follows the mode Find a station tuned for the clicked row, not its first schedule row's; fails_when=the utility test reads rows[0] (a CW or AM first row hides a USB pick, or a USB first row shortens an AM pick); why_new=/ship adversarial review (2026-12-03), owner chose the fix; seam=none; no_claim=which row the listener clicked
   it("judges a picked station's reach by the mode Find a station tuned", () => {
     const rows = [eibi("New York Radio", "D-n", 6_640), eibi("San Francisco R. LDOC", "UAE-d", 6_640)];

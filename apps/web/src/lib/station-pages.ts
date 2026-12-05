@@ -114,6 +114,16 @@ export function stationPageHref(name: string): string {
 }
 
 /**
+ * Whether a schedule row is the held station's: its own spelling, or (an EiBi row)
+ * another spelling one station page covers, as stationSlug folds them. A station
+ * page's Pick best holds the first spelling on the air, so the rest must count too
+ * (owner, 2026-12-05).
+ */
+export function heldStationRow(row: { station: string; source?: string }, held: string): boolean {
+  return row.station === held || (row.source === "eibi" && stationSlug(row.station) === stationSlug(held));
+}
+
+/**
  * Listen on a page row: opens skywave tuned to it, offering Pick best (`pick=1`);
  * nothing plays until a click. `slug` names the page's station (`st`), so on a
  * frequency several share, Pick best judges this one.

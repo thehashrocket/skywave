@@ -4019,7 +4019,7 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing) until both the schedule is read and the server clock is measured, so no click can pick who is on the air before the page knows; a failed schedule needs only the clock, and a hung schedule or clock releases it after 5 s at most; fails_when=the button works on a cold load or before the clock is measured (an early click names the wrong station, or none, and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05), to show the button disabled meanwhile (Codex design check) and to wait for the clock too (Codex round 2 of run 11), all 2026-12-05; seam=useRadio, useSchedule and the list hook mocked, the clock settled with noteResponse; no_claim=real load timing, a clock jump after sleep, or how a disabled link-button looks
+    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing) until both the schedule is read and the server clock is measured, so no click can pick who is on the air before the page knows; a failed schedule needs only the clock, and a hung schedule or clock releases it after 5 s at most, for a click that then ranks (a clock never measured isn't waited for again); fails_when=the button works on a cold load or before the clock is measured (an early click names the wrong station, or none, and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05), to show the button disabled meanwhile (Codex design check) and to wait for the clock too (Codex round 2 of run 11), all 2026-12-05; seam=useRadio, useSchedule and the list hook mocked, the clock settled with noteResponse; no_claim=real load timing, a clock jump after sleep, or how a disabled link-button looks
     it("keeps a station page's Pick best that names its station disabled until the schedule and clock are read", async () => {
       receiverList.data = { receivers: [listed] };
       resetServerClock(); // A cold load: neither the clock nor the block's schedule is here yet.
@@ -4063,7 +4063,12 @@ describe("ListenPage", () => {
       act(() => vi.advanceTimersByTime(4_900));
       expect(waits()).toBe(true);
       act(() => vi.advanceTimersByTime(200));
+      await act(async () => {}); // The clock's wait gives up too.
       expect(waits()).toBe(false);
+      // A clock never measured isn't waited for again: the click ranks, as v17 did.
+      const before = radio.tune.mock.calls.length;
+      act(() => fireEvent.click(button()));
+      expect(radio.tune.mock.calls.length).toBeGreaterThan(before);
       // A schedule that failed to load: the measured clock is all it waits for, ranking as v17 did.
       hung.unmount();
       resetServerClock();
@@ -4077,6 +4082,37 @@ describe("ListenPage", () => {
       } finally {
         schedule.isError = false;
       }
+    });
+
+    // Value: protects=#61 v18 a station page's Pick best clicked after the clock fell back to the computer's (a sleep or a change by hand since it was measured) starts nothing and waits again, disabled, saying why ('Checking the time\u2026' and a status line to click again), until the clock is measured, then works; fails_when=the click ranks from the computer's clock after a wake (a wrong-station pick recorded as v18), the swallowed click says nothing, or the button stays disabled once re-measured; why_new=Codex final review of run 11 (the clock wait latched), owner chose to recheck at the click and to say why 2026-12-05; seam=useRadio, useSchedule and the list hook mocked, setSystemTime moving the wall clock past performance.now as a sleep does, the clock settled with noteResponse; no_claim=how a real browser pauses its clocks in sleep
+    it("waits again when a station page's Pick best is clicked after the clock fell back to the computer's", async () => {
+      receiverList.data = { receivers: [listed] };
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" }],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 } },
+      };
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      const button = () => screen.getByRole("button", { name: "Pick best for 6,640 kHz" });
+      expect(button().getAttribute("aria-disabled")).toBeNull();
+      vi.setSystemTime(Date.now() + 600_000); // A sleep: the wall clock moved on, the page's didn't.
+      const tunes = radio.tune.mock.calls.length;
+      act(() => fireEvent.click(button()));
+      expect(radio.tune.mock.calls.length).toBe(tunes);
+      expect(button().getAttribute("aria-disabled")).toBe("true");
+      // It says why the click did nothing.
+      expect(button().title).toBe("Checking the time\u2026");
+      expect(document.querySelector(".status")?.textContent).toContain("Checking the time after a pause. Click again in a moment.");
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      await act(async () => {});
+      expect(button().getAttribute("aria-disabled")).toBeNull();
+      expect(document.querySelector(".status")?.textContent).not.toContain("Checking the time");
+      act(() => fireEvent.click(button()));
+      expect(radio.tune.mock.calls.length).toBeGreaterThan(tunes);
     });
 
     // Value: protects=#61 v18 a station page's Pick best holds the on-air row whose slug is the link's st, not merely the first row on that frequency, and its report names that station; fails_when=the click's lookup takes the first on-air row, or matches names loosely, so San Francisco's page ranks and reports for New York Radio; why_new=the shared-frequency test names the first row listed, so a first-row lookup passes it; seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=which receiver the path tests prefer (#61 replay)

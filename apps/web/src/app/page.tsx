@@ -90,7 +90,7 @@ import type { LatLon } from "@/lib/great-circle";
 import { useReceptionPrompt } from "@/lib/use-reception-prompt";
 import { useSubmitGroupReport, useSubmitReport } from "@/lib/use-submit-report";
 import { useNextSeasonHints, useSchedule } from "@/lib/use-schedule";
-import { khzText, stationSlug } from "@/lib/station-pages";
+import { heldStationRow, khzText, stationSlug } from "@/lib/station-pages";
 import { useSolarClock } from "@/lib/use-solar-clock";
 import { bandAt, DEFAULT_SPAN, nextView, spanKhz, type SpanStep, type WideView } from "@/lib/wide-view";
 
@@ -455,20 +455,26 @@ export default function ListenPage() {
   // LINK_PICK_WAIT_MS: a request that hangs instead of failing mustn't keep it disabled.
   const linkStation = linkPick?.station !== undefined;
   const [linkWaitOver, setLinkWaitOver] = useState(false);
+  // Whether the clock was measured when the wait last ended (false if it never was).
   const [linkClockReady, setLinkClockReady] = useState(serverClockSettled);
+  // Bumped by a click that finds the clock gone back to the computer's (a sleep or a
+  // change by hand since): the wait starts over, as on a cold load (owner, 2026-12-05).
+  const [linkWaitRound, setLinkWaitRound] = useState(0);
   useEffect(() => {
     if (!linkStation) return;
     let live = true;
+    setLinkWaitOver(false);
+    setLinkClockReady(serverClockSettled());
     const t = setTimeout(() => setLinkWaitOver(true), LINK_PICK_WAIT_MS);
     // Resolves once settled, or at the limit unsettled (the wait is over then anyway).
     void settleServerClock(LINK_PICK_WAIT_MS).then(() => {
-      if (live) setLinkClockReady(true);
+      if (live) setLinkClockReady(serverClockSettled());
     });
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [linkStation]);
+  }, [linkStation, linkWaitRound]);
   // Why the service refused the listener's own switch, while the old station plays on (#144).
   const [refusedNote, setRefusedNote] = useState<string | null>(null);
   // Where focus goes when the error link starts a run and goes away.
@@ -916,7 +922,7 @@ export default function ListenPage() {
     (picked: SearchPick | null) => {
       // Judged once, at the click: only a station on the air there now is held, so a
       // row that isn't on yet changes nothing, even once its slot starts.
-      const mine = picked ? onAirAtRef.current(picked.khz).filter((r) => r.station === picked.station) : [];
+      const mine = picked ? onAirAtRef.current(picked.khz).filter((r) => heldStationRow(r, picked.station)) : [];
       const pick = mine.length > 0 ? picked : null;
       const before = searchPickRef.current;
       searchPickRef.current = pick;
@@ -1729,6 +1735,9 @@ export default function ListenPage() {
     linkPick?.station !== undefined &&
     !linkWaitOver &&
     (!linkClockReady || (!schedule && !(scheduleQuery.isError && !scheduleQuery.data)));
+  // Waiting again after a click found the clock gone back to the computer's: say why
+  // the click did nothing (owner, 2026-12-05).
+  const linkRewait = linkWaiting && linkWaitRound > 0;
   const searchSchedule = useMemo(
     () => (scheduleQuery.data && schedule ? { ...scheduleQuery.data, broadcasts: schedule } : undefined),
     [scheduleQuery.data, schedule],
@@ -1832,7 +1841,7 @@ export default function ListenPage() {
       // (or that's on another frequency) mustn't rank a run into silence (#148 D16).
       const rows = schedule ? listedOn(schedule, khz, serverNow()) : [];
       // The Find a station pick, on the air there, is newer than any signal pick (listenToSignal ends it).
-      const picked = held && onKhz(khz, held.khz) && rows.some((r) => r.station === held.station) ? held : undefined;
+      const picked = held && onKhz(khz, held.khz) && rows.some((r) => heldStationRow(r, held.station)) ? held : undefined;
       // Else a picked signal station on the air there wins over others sharing it (WWV over WWVH).
       if (!picked && sig?.khzs.some((k) => onKhz(khz, k)) && rows.some((r) => r.slug === sig.slug)) {
         const st = findStation(sig.slug);
@@ -2494,6 +2503,9 @@ export default function ListenPage() {
               {message}
             </span>
           )}
+          {linkRewait && !message && (
+            <span className="status-message">Checking the time after a pause. Click again in a moment.</span>
+          )}
         </div>
         {/* Outside the live region, so a new Back target isn't announced. */}
         {backTo && (
@@ -2526,9 +2538,15 @@ export default function ListenPage() {
             type="button"
             className="link-button status-pick"
             aria-disabled={linkWaiting || undefined}
-            title={linkWaiting ? "Loading the schedule\u2026" : undefined}
+            title={linkRewait ? "Checking the time\u2026" : linkWaiting ? "Loading the schedule\u2026" : undefined}
             onClick={(e) => {
               if (e.detail > 1 || linkWaiting) return;
+              // Measured once but not now: wait again rather than name who's on from the
+              // computer's clock. A clock never measured (the wait ran out) isn't asked again.
+              if (linkPick.station && linkClockReady && !serverClockSettled()) {
+                setLinkWaitRound((n) => n + 1);
+                return;
+              }
               // The page's station, if it's on the air here now (EiBi's own name for it);
               // else as before (v17): for the one station on the dial, or by listed SNR.
               const slug = linkPick.station;

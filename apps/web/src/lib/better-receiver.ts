@@ -1,6 +1,7 @@
 import { covers, findReceiver, isFull, rankReceivers, receiverKey, type Receiver } from "./kiwi-list";
 import type { Mode } from "./radio-types";
 import { MAX_SIGNAL_KM, NIGHT_BELOW_KHZ, rankForSignal, signalFit, UTILITY_MAX_KM, type PathRules, type SignalFit } from "./signal-rank";
+import { heldStationRow } from "./station-pages";
 import { clickMode } from "./station-search";
 import type { Transmitter } from "./signal-stations";
 import type { SunPosition } from "./solar";
@@ -132,10 +133,12 @@ export function stationOnDial(
   catalog: (slug: string) => { slug: string; name: string; tx?: Transmitter } | undefined,
   picked?: SearchPick,
 ): OfferStation | null {
-  const mine = picked === undefined ? [] : all.filter((r) => r.station === picked.station);
+  const mine = picked === undefined ? [] : all.filter((r) => heldStationRow(r, picked.station));
   const rows = mine.length ? mine : all;
   const only = rows[0];
-  if (!only || new Set(rows.map((r) => r.slug ?? `eibi:${r.station}`)).size !== 1) return null;
+  // A held station's spellings are one station (heldStationRow); otherwise each name is its own.
+  const name = mine.length ? picked!.station : only?.station;
+  if (!only || new Set(rows.map((r) => r.slug ?? `eibi:${mine.length ? name : r.station}`)).size !== 1) return null;
   if (only.slug) {
     const st = catalog(only.slug);
     if (st?.tx) return { slug: st.slug, name: st.name, tx: st.tx };
@@ -148,8 +151,8 @@ export function stationOnDial(
   const tuned = mine.length ? picked!.mode : (only.mode ?? clickMode(only.khz, only.lang, only.station));
   const utility = tuned === "usb";
   return {
-    slug: `eibi:${only.station}@${key}`,
-    name: only.station,
+    slug: `eibi:${name}@${key}`,
+    name: name!,
     tx: { lat: site.lat, lon: site.lon, label: key!, confidence: site.group ? "approx" : "known" },
     rules: utility ? { skipZone: false, maxKm: UTILITY_MAX_KM } : { skipZone: false },
   };
