@@ -117,10 +117,14 @@ export function stationPageHref(name: string): string {
  * Whether a schedule row is the held station's: its own spelling, or (an EiBi row)
  * another spelling one station page covers, as stationSlug folds them. A station
  * page's Pick best holds the first spelling on the air, so the rest must count too
- * (owner, 2026-12-05).
+ * (owner, 2026-12-05). A DRM listing ("BBC DIGITAL") shares its page but isn't one
+ * of an analogue hold's spellings, nor the reverse: a KiwiSDR can't decode DRM, so
+ * a run ranked for it would be ranked for a station the listener can't hear (#61).
  */
 export function heldStationRow(row: { station: string; source?: string }, held: string): boolean {
-  return row.station === held || (row.source === "eibi" && stationSlug(row.station) === stationSlug(held));
+  if (row.station === held) return true;
+  if (row.source !== "eibi" || groupName(row.station).drm !== groupName(held).drm) return false;
+  return stationSlug(row.station) === stationSlug(held);
 }
 
 /**

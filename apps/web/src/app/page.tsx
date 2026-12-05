@@ -90,7 +90,7 @@ import type { LatLon } from "@/lib/great-circle";
 import { useReceptionPrompt } from "@/lib/use-reception-prompt";
 import { useSubmitGroupReport, useSubmitReport } from "@/lib/use-submit-report";
 import { useNextSeasonHints, useSchedule } from "@/lib/use-schedule";
-import { heldStationRow, khzText, stationSlug } from "@/lib/station-pages";
+import { groupName, heldStationRow, khzText, stationSlug } from "@/lib/station-pages";
 import { useSolarClock } from "@/lib/use-solar-clock";
 import { bandAt, DEFAULT_SPAN, nextView, spanKhz, type SpanStep, type WideView } from "@/lib/wide-view";
 
@@ -2547,10 +2547,13 @@ export default function ListenPage() {
                 setLinkWaitRound((n) => n + 1);
                 return;
               }
-              // The page's station, if it's on the air here now (EiBi's own name for it);
-              // else as before (v17): for the one station on the dial, or by listed SNR.
+              // The page's station, if it's on the air here now (EiBi's own name for it, never
+              // its DRM listing, which no KiwiSDR decodes); else as before (v17): for the one
+              // station on the dial, or by listed SNR.
               const slug = linkPick.station;
-              const named = slug ? onAirAtRef.current(linkPick.khz).find((r) => stationSlug(r.station) === slug) : undefined;
+              const named = slug
+                ? onAirAtRef.current(linkPick.khz).find((r) => !groupName(r.station).drm && stationSlug(r.station) === slug)
+                : undefined;
               pickBestAt(linkPick.khz, mode, "station", named?.station);
             }}
           >

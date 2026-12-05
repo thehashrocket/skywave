@@ -4184,7 +4184,7 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=#61 v18 a station page's Pick best still runs, by frequency alone as in v17, when its station can't be named: the link's st isn't on the air there, or the schedule never came and the 5 s wait ran out; a slug not on the air there reports no station; fails_when=a slug with no on-air row falls back to another station there, or the click does nothing without the schedule; why_new=the wait test checks only that the button shows, never what its click ranks or reports; seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=real load timing
+    // Value: protects=#61 v18 a station page's Pick best still runs, by frequency alone as in v17, when its station can't be named: the link's st isn't on the air there (only its DRM listing is, which no KiwiSDR decodes), or the schedule never came and the 5 s wait ran out; a slug not on the air there reports no station; fails_when=a slug with no on-air row falls back to another station there, the click names the station's DRM listing, or the click does nothing without the schedule; why_new=the wait test checks only that the button shows, never what its click ranks or reports; seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=real load timing
     it("ranks by frequency alone when the link's station can't be named", () => {
       vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
       resetServerClock();
@@ -4215,6 +4215,20 @@ describe("ListenPage", () => {
       };
       window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=bbc");
       heardPick(render(<ListenPage />));
+      // Only the station's DRM listing is on there: no KiwiSDR decodes it, so it isn't named either.
+      cleanup();
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      radio.tune.mockClear();
+      schedule.data = {
+        ...schedule.data,
+        broadcasts: [both("New York Radio DIGITAL", "USA-bg", "NAO"), both("San Francisco R. LDOC", "USA-dx", "Oc")],
+      };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      // Ranked from the DRM row's New Jersey site, Montreal would come first; by listed SNR it's Freital.
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
       // The schedule never comes: after the wait, the click still runs, by listed SNR.
       cleanup();
       radio.status = { state: "idle" };
