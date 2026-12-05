@@ -3336,8 +3336,15 @@ describe("ListenPage", () => {
       expect(line().textContent).toBe("");
     });
 
-    // Value: protects=#61 a map Tune's run is recorded as source "map" (pick version 16), so it can be told from a station page's "station" run, which ranks differently; fails_when=the map Tune reuses "station" or another source; why_new=/review cycle 2 (adversarial: map runs mixed into "station"); seam=useRadio, MapPanel and useSubmitReport mocked; no_claim=the server's checks (reports.test)
+    // Value: protects=#61 a map Tune's run is recorded as source "map" (pick version 17), so it can be told from a station page's "station" run, which ranks differently; fails_when=the map Tune reuses "station" or another source; why_new=/review cycle 2 (adversarial: map runs mixed into "station"); seam=useRadio, MapPanel and useSubmitReport mocked; no_claim=the server's checks (reports.test)
     it('sends a map Tune\'s context as source "map"', () => {
+      // The map draws a row at the site its schedule row names (the dial names that station there).
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 9_580, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm", site: "K" }],
+        sites: { K: { lat: 36.3, lon: 127.4 } },
+      };
       mapTuneRow.current = {
         ...mapRow,
         key: "eibi:K|9580|KBS World Radio|E",
@@ -4182,18 +4189,15 @@ describe("ListenPage", () => {
     });
 
     // Map Tune (nothing playing) on New York Radio's row drawn at its Bargersville site, then playing.
-    const mapTuneNewYork = (row: { station: string; listed: string }) => {
-      const site = "USA-bg";
+    const mapTuneNewYork = (row: { station: string; listed: string }, site = "USA-bg") => {
       const eibiSite = `eibi:${site}`;
       const r = { ...mapRow, key: `${eibiSite}|6640|${row.station}|E`, khz: 6_640, ...row };
       mapTuneRow.current = r;
       mapTuneSite.current = {
         key: eibiSite,
         source: "eibi",
-        lat: 39.75,
-        lon: -74.3917,
+        ...(site === "USA-bg" ? { lat: 39.75, lon: -74.3917, name: "Bargersville" } : { lat: 38.3794, lon: -121.7639, name: "Dixon" }),
         confidence: "known",
-        name: "Bargersville",
         label: site,
         rows: [r],
       };
@@ -4265,6 +4269,31 @@ describe("ListenPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
       if (kept) expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "map" });
       else expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
+    // Value: protects=a map Tune run keeps its context only when the dial names the clicked row's own station and site: New York Radio's off-air Dixon row (its Bargersville row on the air) or New York Radio on the air from both sites in two languages (the dial names none), or its Dixon row while both sites are on the air in one language (the dial names Bargersville, listed first), goes without context (owner 2026-12-04, #61); fails_when=the run keeps context whenever the station is held by name, so it is filed under another site's station or under none; why_new=pre-landing review pass 1 (Codex structured P1 and adversarial); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it.each([
+      ["its station is on the air only from another site", "USA-dx", 1260, "E"],
+      // Two sites in one language merge into the first listed (scheduledBetween); in two, the dial names none.
+      ["its station is on the air from two sites in two languages", "USA-bg", 0, "F"],
+      // In one language the dial names the first-listed site, so the other site's row goes without (owner 2026-12-04).
+      ["it is drawn at the site the dial doesn't name, both on the air in one language", "USA-dx", 0, "E"],
+    ])("files no map Tune context when %s", (_case, clicked, dixonStart, dixonLang) => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      sharedSixSixForty(1439, [
+        { khz: 6_640, start: dixonStart, end: 1440, days: "", station: "New York Radio", lang: dixonLang, target: "NAO", site: "USA-dx" },
+      ]);
+      mapTuneNewYork({ station: "New York Radio", listed: "New York Radio" }, clicked);
+      act(() => vi.advanceTimersByTime(62_000));
+      const notNow = screen.queryByRole("button", { name: "Not now" });
+      if (notNow) {
+        fireEvent.click(notNow);
+        act(() => vi.advanceTimersByTime(62_000));
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toBeUndefined();
       resetServerClock();
     });
 

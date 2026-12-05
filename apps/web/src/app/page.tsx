@@ -1927,12 +1927,14 @@ export default function ListenPage() {
         // signal-pick row, only the map Tune's own "map" run (#61 tells it from a station page's).
         noteSearchPick({ station: row.listed, khz: k, mode: m });
         // The run is ranked for this row: it follows the station the dial names
-        // once the picks below are made (followStation, #61). A row not on the air
-        // now isn't one the dial can name, so its run goes without context.
-        const held = searchPickRef.current;
+        // once the picks below are made (followStation, #61). Only when the dial
+        // names this row's own station and site: a row not on the air now, one whose
+        // station is on the air only from another site, or one the dial can't name
+        // (on the air from several sites) has its run go without context (owner, 2026-12-04).
         const sig = station?.tx ? { slug: station.slug, khzs: stationKhzs(station, k) } : null;
-        const named = transmitterFor(k, held, sig);
-        const onDial = held !== null || (sig !== null && named?.slug === sig.slug);
+        const named = transmitterFor(k, searchPickRef.current, sig);
+        const own = sig?.slug ?? (site?.source === "eibi" ? `eibi:${row.listed}@${site.key.slice("eibi:".length)}` : null);
+        const onDial = named !== null && named.slug === own;
         const started = listenAt(
           k,
           m,

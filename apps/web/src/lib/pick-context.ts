@@ -117,9 +117,10 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * run ranked for one station (Listen, link, search, browse, station page, a
  * World map Tune, the better-receiver offer) loses its context once the
  * station on the dial becomes another (a slot starting or ending, a Find a
- * station or map pick, the schedule arriving), and a map Tune on a row that
- * isn't on the air keeps none, so a 17 answer's context was ranked for the
- * station on the dial when it was asked; a 16 answer's may not have been.
+ * station or map pick, the schedule arriving), and a map Tune keeps none
+ * unless the dial names its row's own station and site, so a 17 answer's
+ * context was ranked for the station on the dial when it was asked; a 16
+ * answer's may not have been.
  * Group 6 to 17 as 16 says.
  * The server still accepts 2 to 16 from tabs opened before those deploys.
  * Raise it whenever what the page records, or when it records it, changes.
