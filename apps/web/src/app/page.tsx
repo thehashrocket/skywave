@@ -72,7 +72,7 @@ import { DEFAULT_KIWI_PORT, parseReceiver } from "@/lib/receiver";
 import { keepsArrowKeys, keepsLetterKeys, modeForKey, pageStepKhz, steppedKhz } from "@/lib/tuning-keys";
 import { buildShareLink, parseShareLink } from "@/lib/share-link";
 import type { PickSource } from "@/lib/pick-context";
-import { usePickBest, WATCH_MS } from "@/lib/use-pick-best";
+import { stationChangeCounts, usePickBest, WATCH_MS, type DialStation } from "@/lib/use-pick-best";
 import { LIST_FAILED_TEXT, listFailed, useMapList, useReceiverList } from "@/lib/use-receiver-list";
 import { useWorldMapLayers } from "@/lib/use-world-map-layers";
 import { type HeardVia, type StationRow, type StationSite } from "@/lib/station-map-model";
@@ -772,6 +772,7 @@ export default function ListenPage() {
     forgetOffFrequency,
     forget: forgetPick,
     detach: detachPick,
+    followStation,
   } = pickBest;
   // A dial move off the frequency Pick best ranked for ends its claim on the
   // answer (issue #61), even if the dial comes back later.
@@ -894,15 +895,16 @@ export default function ListenPage() {
       if (!pick) return;
       // It ends a signal-station pick on that frequency unless it's that same station,
       // so the offer and the "Did you hear it?" question both follow the newest pick
-      // (WWVH by name after WWV's Listen asks which was heard). A run ranked for the
-      // signal station no longer fits that question, so how it chose is forgotten,
-      // as after a hand pick, and a run still going notes nothing more: the answer
-      // is saved without its context (#61).
+      // (WWVH by name after WWV's Listen asks which was heard). A signal Listen's run
+      // isn't tracked by followStation, so it's detached here: the answer is saved
+      // without its context (#61). Runs ranked through transmitterAt detach themselves.
       if (signalPick?.khzs.some((k) => onKhz(pick.khz, k)) && !mine.some((r) => r.slug === signalPick.slug)) {
         setSignalPick(null);
         detachPick();
       } else if (before && onKhz(before.khz, pick.khz) && before.station !== pick.station) {
-        // The same for an earlier Find a station pick of another station there.
+        // The same for an earlier Find a station pick of another station there: a
+        // map Tune's run ranked from that pick's site isn't tracked by followStation
+        // either (owner, 2026-12-05: keep this check).
         detachPick();
       }
     },
@@ -925,15 +927,16 @@ export default function ListenPage() {
   // Asking skywave to choose (Pick best, blank Listen, the error link, the
   // better-receiver offer) is Auto, so a run that starts ends any pin. It's a
   // change of receiver too, which ends a beacon pick (beacon Listen sets its own after).
+  // `station`: PickRun.station, given only by runs ranked through transmitterAt.
   const pickFrom = useCallback(
-    (ranked: Receiver[], source: PickSource, known?: readonly Receiver[]) => {
+    (ranked: Receiver[], source: PickSource, known?: readonly Receiver[], station?: string | null) => {
       acted.current++;
       setPageMessage(null);
       setBeaconPick(null);
       setGhostPick(null);
       setSignalPick(null);
       // The dial is set before every run starts (beacon Listen sets it first), so this is what `ranked` is for.
-      const started = startPicking(ranked, known, { source, freqKhz: latest.current.freqKhz });
+      const started = startPicking(ranked, known, { source, freqKhz: latest.current.freqKhz, station });
       if (started) clearPin();
       return started;
     },
@@ -956,7 +959,7 @@ export default function ListenPage() {
         const ranked = station
           ? rankForSignal(receivers, station.tx, khz, sunPosition(serverNow()), noiseRef.current, station.rules)
           : rankByNoise(rankReceivers(receivers, khz), noiseRef.current, khz);
-        return pickFrom(ranked, from);
+        return pickFrom(ranked, from, undefined, station?.slug ?? null);
       }
       setPageMessage({ from });
       // The message points at the Receiver field and Try again, which are in the drawer.
@@ -1013,8 +1016,9 @@ export default function ListenPage() {
       const started = receivers !== undefined && pickFrom(rank(receivers), source, receivers);
       if (receivers === undefined) {
         // With no list there's no run, but an earlier choice (an earlier
-        // Listen's, on this frequency) mustn't ride along with this one's answer.
-        forgetPick();
+        // Listen's, on this frequency) mustn't ride along with this one's answer,
+        // and a run still going mustn't note one for it either.
+        detachPick();
         // The status row names the control to press again: a map Tune's says Tune.
         setPageMessage({ from: source === "map" ? "map" : "listen" });
         // A beacon or GhostNet Listen's message asks for the drawer once the list has failed (#236).
@@ -1028,7 +1032,7 @@ export default function ListenPage() {
       if (!started) sendRetune({ freqKhz: khz, mode: m });
       return started;
     },
-    [receivers, pickFrom, sendRetune, forgetPick],
+    [receivers, pickFrom, sendRetune, forgetPick, detachPick],
   );
   /**
    * Listen on a strip row: the beacon on that band now, tuned in CW, through
@@ -1790,7 +1794,18 @@ export default function ListenPage() {
   );
   transmitterAtRef.current = transmitterAt;
   // Re-read each corrected minute (`clock`), as the station on the air changes.
-  const offerStation = useMemo(() => (clock === null ? null : transmitterAt(freqKhz)), [transmitterAt, freqKhz, clock]);
+  // Pick best reads it without waiting for the clock (pathStation); the offer waits.
+  const pathStation = useMemo(() => transmitterAt(freqKhz), [transmitterAt, freqKhz, clock]);
+  const offerStation = clock === null ? null : pathStation;
+  // A run ranked for one station loses its claim on the answer once a slot, a
+  // Find a station pick or the schedule names another there (stationChangeCounts, #61).
+  const dialNow: DialStation = { station: pathStation?.slug ?? null, freqKhz, signalPick };
+  const dialBefore = useRef(dialNow);
+  useEffect(() => {
+    const before = dialBefore.current;
+    dialBefore.current = dialNow;
+    if (stationChangeCounts(before, dialNow)) followStation(dialNow.station);
+  });
 
   // "Switch to a better receiver?" once the dial rests somewhere the receiver
   // playing can't tune, or after a big move with a much stronger one listed, or,
@@ -1935,7 +1950,12 @@ export default function ListenPage() {
       : rankReceivers(receivers, k);
     const rest = ranked.filter((r) => !skip.has(receiverKey(r)) && !excluded(r));
     dismissOffer();
-    pickFrom([offer.target, ...rest], "better", receivers);
+    const station = offerStation?.slug ?? null;
+    pickFrom([offer.target, ...rest], "better", receivers, station);
+    // Before the clock is measured the offer ranks by listed SNR while the dial may
+    // name a station: the answer goes without context rather than be read as
+    // path-ranked (owner, 2026-12-04: keep the order, drop the context).
+    if (station !== (pathStation?.slug ?? null)) detachPick();
     // The prompt (and the button) goes away; the status row reports the switch.
     statusRef.current?.focus();
   };

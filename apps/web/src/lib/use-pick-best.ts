@@ -103,6 +103,22 @@ export type PickOutcome = "played" | "gave_up" | "service" | "full" | "stopped";
  */
 export const WATCH_MS = 15_000; // README "Using it" quotes this number too.
 
+/** What the page names on the dial for followStation, and what it can change from. */
+export type DialStation = { station: string | null; freqKhz: number; signalPick: unknown };
+
+/**
+ * Whether the station on the dial changed in a way that ends a run's claim on
+ * the question (owner, 2026-12-04): a slot starting or ending, a Find a station
+ * or map pick (one that sets a new signal pick too), or the schedule arriving.
+ * Not when the dial moved (forgetOffFrequency handles that) or a signal pick was
+ * cleared (a run clears the signal pick it was ranked for as it starts): those
+ * keep the run's context.
+ */
+export function stationChangeCounts(prev: DialStation, next: DialStation): boolean {
+  const cleared = prev.signalPick !== next.signalPick && next.signalPick === null;
+  return prev.freqKhz === next.freqKhz && !cleared && prev.station !== next.station;
+}
+
 /** Tunes a receiver; `fromList` says it came from the public list rather than being typed in. */
 type Tune = (r: Receiver, fromList: boolean) => void;
 
@@ -111,8 +127,14 @@ export type Provenance = (host: string, port: number) => { fromList: boolean; se
 
 type Fallback = { receiver: Receiver; fromList: boolean };
 
-/** What a run was asked to do, kept for the report context (pick-context). */
-export type PickRun = { source: PickSource; freqKhz: number };
+/**
+ * What a run was asked to do, kept for the report context (pick-context).
+ * `station` is the station it was ranked for, in the browser only (owner: not
+ * stored): its slug from the page's transmitterAt, or null for a run ranked by
+ * listed SNR. Left out, the run ranks its own way (a signal station's or a
+ * beacon's Listen, the drawer) and followStation leaves it alone (#61).
+ */
+export type PickRun = { source: PickSource; freqKhz: number; station?: string | null };
 
 type Chain = {
   /** The ranked list as given, refused receivers included: rankPos counts in this. */
@@ -220,7 +242,9 @@ export function usePickBest(
    * reception prompt comes a minute or more after the watch ends); a new run,
    * a hand pick (cancel) or the way back to the old receiver replaces or drops it.
    */
-  const picked = useRef<{ key: string; context: PickContext; corrections: number } | null>(null);
+  const picked = useRef<{ key: string; context: PickContext; corrections: number; station?: string | null } | null>(
+    null,
+  );
   /**
    * How many times a choice has been dropped. A question that snapshotted a
    * choice compares this when answered: any drop in between (a hand pick, a
@@ -245,14 +269,29 @@ export function usePickBest(
     [drop],
   );
   /**
-   * A newer pick there took the question from the run (a Find a station pick of
-   * another station on its frequency): forget how it chose, and let the run go
-   * on finding audio without noting how it chooses from here (#61).
+   * The question no longer goes by the run's choice (the station on the dial
+   * changed, a newer pick took it, or Listen found no list): forget how it chose,
+   * and let the run go on finding audio without noting how it chooses (#61).
    */
   const detach = useCallback(() => {
     if (chain.current) chain.current.run = undefined;
     drop();
   }, [drop]);
+  /**
+   * The station the question and the offer now go by on the dial (the page's
+   * transmitterAt slug, null for none). A run ranked for another, and the choice
+   * it left, are detached (#61): a Find a station pick of another station there,
+   * a slot starting or ending, or the schedule arriving after a listed-SNR run.
+   * The run knows its station, so no per-click check has to guess the sequence.
+   */
+  const followStation = useCallback(
+    (station: string | null) => {
+      const ran = chain.current?.run?.station;
+      const kept = picked.current?.station;
+      if ((ran !== undefined && ran !== station) || (kept !== undefined && kept !== station)) detach();
+    },
+    [detach],
+  );
   /** Tunes a candidate of `c` and notes how it was chosen. */
   const tuneCandidate = useCallback(
     (c: Chain, r: Receiver) => {
@@ -263,7 +302,7 @@ export function usePickBest(
         // it counts as a drop; the same receiver again just replaces it.
         if (picked.current && picked.current.key !== key) drops.current++;
         const context = pickContext(c.ranked, r, c.run.source, c.run.freqKhz, serverNow());
-        picked.current = { key, context, corrections: serverClockCorrections() };
+        picked.current = { key, context, corrections: serverClockCorrections(), station: c.run.station };
       }
       tune(r, true);
     },
@@ -589,5 +628,19 @@ export function usePickBest(
   /** How many choices have been dropped so far (see `drops`). */
   const dropCount = useCallback(() => drops.current, []);
 
-  return { start, cancel, stop, note, running, settled, isRefused, pickedFor, forgetOffFrequency, forget: drop, detach, dropCount };
+  return {
+    start,
+    cancel,
+    stop,
+    note,
+    running,
+    settled,
+    isRefused,
+    pickedFor,
+    forgetOffFrequency,
+    forget: drop,
+    detach,
+    followStation,
+    dropCount,
+  };
 }

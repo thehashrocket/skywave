@@ -6,7 +6,7 @@ const track = vi.fn();
 vi.mock("@vercel/analytics", () => ({ track: (...args: unknown[]) => track(...args) }));
 import type { Receiver } from "./kiwi-list";
 import { PICK_CONTEXT_VERSION } from "./pick-context";
-import { MAX_ATTEMPTS, REFUSED_MS, usePickBest, WATCH_MS } from "./use-pick-best";
+import { MAX_ATTEMPTS, REFUSED_MS, stationChangeCounts, usePickBest, WATCH_MS } from "./use-pick-best";
 import { noteResponse, resetServerClock, serverNow } from "./server-clock";
 import { RADIO_ERROR_CODES, type RadioErrorCode, type RadioRefusal, type RadioStatus } from "./use-radio";
 
@@ -660,6 +660,31 @@ describe("usePickBest", () => {
       expect(hook.result.current.pickedFor("b", 8073)).toBeNull();
     });
 
+    // Value: protects=a run ranked for a station (or for none, listed SNR) is detached once the page names another station on the dial, the same one is kept, and a run that ranks its own way (no station given) is never detached by it (#61); fails_when=followStation compares untracked runs, treats null as "anything goes", or leaves the choice a finished run kept; why_new=#61 owner choices 2026-12-04 (transmitterAt runs only); seam=none; no_claim=the page passes the right station (page tests)
+    it("detaches a run once the station on the dial isn't the one it was ranked for", () => {
+      const { hook, report } = setup();
+      act(() => hook.result.current.start([rx("a")], undefined, { ...run, station: "eibi:New York Radio@USA-bg" }));
+      act(() => hook.result.current.followStation("eibi:New York Radio@USA-bg"));
+      expect(hook.result.current.pickedFor("a", 8073)).not.toBeNull();
+      // The run plays and its watch ends: the choice it kept still knows its station.
+      report({ state: "listening", host: "a", port: 8073 });
+      act(() => vi.advanceTimersByTime(WATCH_MS));
+      act(() => hook.result.current.followStation(null));
+      expect(hook.result.current.pickedFor("a", 8073)).toBeNull();
+
+      // A listed-SNR run (null) is detached once a station is named there...
+      act(() => hook.result.current.start([rx("b")], undefined, { ...run, station: null }));
+      act(() => hook.result.current.followStation(null));
+      expect(hook.result.current.pickedFor("b", 8073)).not.toBeNull();
+      act(() => hook.result.current.followStation("eibi:San Francisco R. LDOC@USA-dx"));
+      expect(hook.result.current.pickedFor("b", 8073)).toBeNull();
+
+      // ...while a run that ranks its own way (a signal Listen) is left alone.
+      act(() => hook.result.current.start([rx("c")], undefined, { ...run, source: "signal" }));
+      act(() => hook.result.current.followStation("eibi:San Francisco R. LDOC@USA-dx"));
+      expect(hook.result.current.pickedFor("c", 8073)).not.toBeNull();
+    });
+
     // Value: protects=a caller that doesn't say what started the run stores no half-filled context; fails_when=start records context with an undefined source; why_new=run is optional on start; seam=none; no_claim=none beyond protects
     it("records nothing for a run started without a source", () => {
       const { hook } = setup();
@@ -1215,5 +1240,28 @@ describe("usePickBest with held receivers", () => {
     );
     act(() => hook.result.current.start(candidates));
     expect((tune.mock.calls[0]![0] as Receiver).host).toBe(first);
+  });
+});
+
+describe("stationChangeCounts", () => {
+  const wwv = { slug: "wwv" };
+  const at = (station: string | null, freqKhz = 10_000, signalPick: unknown = null) => ({ station, freqKhz, signalPick });
+
+  // Value: protects=owner's rule (2026-12-04) for which changes of the station on the dial end a Pick best run's claim on the answer: a slot, a Find a station pick or the schedule arriving count (same frequency, same signal pick, another station), while a dial move and a signal pick ending (a run clearing the WWV pick it ranked for as it starts) keep the context (#61); fails_when=a dial move or the run's own signal-pick clear detaches it, or a slot change on the same frequency doesn't; why_new=#61 owner choices 2026-12-04 (keep context for cases 4-6, not a late schedule); seam=none; no_claim=the page feeds it the right values (page tests)
+  it("counts a new station on the same frequency, not a dial move or a signal pick ending", () => {
+    // A slot starting, a Find a station pick, the schedule arriving: same frequency, another station.
+    expect(stationChangeCounts(at("eibi:New York Radio@USA-bg"), at(null))).toBe(true);
+    expect(stationChangeCounts(at(null), at("eibi:New York Radio@USA-bg"))).toBe(true);
+    expect(stationChangeCounts(at("wwv"), at("wwv"))).toBe(false);
+    // The dial moved: forgetOffFrequency's business.
+    expect(stationChangeCounts(at("wwv"), at(null, 9_580))).toBe(false);
+    // The run cleared the WWV pick it was ranked for, so WWV and WWVH share the dial.
+    expect(stationChangeCounts(at("wwv", 10_000, wwv), at(null, 10_000, null))).toBe(false);
+  });
+
+  // Value: protects=owner ruling 2026-12-05 (review finding 2): only a cleared signal pick keeps a run's context through a station change; a map Tune on a catalog row while listening sets a new signal pick in the same render as the station change, and that still counts (#61); fails_when=any signal-pick change, not just a clear, hides the station change; why_new=pre-landing review pass 1 finding 2; seam=none; no_claim=the page feeds it the right values (page tests)
+  it("counts a station change that comes with a new signal pick", () => {
+    expect(stationChangeCounts(at(null, 10_000, null), at("wwv", 10_000, wwv))).toBe(true);
+    expect(stationChangeCounts(at("wwv", 10_000, wwv), at("wwvh", 10_000, { slug: "wwvh" }))).toBe(true);
   });
 });
