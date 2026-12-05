@@ -13,6 +13,7 @@ import {
   candidateKeyOk,
   namesPriyomStation,
   sitesHeard,
+  MAX_PICK_STATION,
   PICK_IN_SLOT_MS,
   RECEIVER_REPORTS_PER_HOUR,
   REPORTS_PER_HOUR,
@@ -488,6 +489,7 @@ describe("reports.submit with Pick best's context (#61)", () => {
     pickLon: -72.6,
     pickSnr: 20,
     pickUsers: 1,
+    pickStation: null,
     pickVersion: PICK_CONTEXT_VERSION,
   };
   const pickColumns = Object.keys(stored);
@@ -504,6 +506,19 @@ describe("reports.submit with Pick best's context (#61)", () => {
     const { data, warn } = await submit({ ...valid, pick });
     expect(data).toMatchObject(stored);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  // Value: protects=#61 v18 the station a run ranked by (a catalog slug or eibi:<name>@<site>) is stored as pickStation, and one longer than MAX_PICK_STATION costs only the context; fails_when=station isn't in the server's pick schema (zod strips it, so every row stores null), it's stored under another column, or an overlong one rejects the answer; why_new=final-round Codex finding (v18 rows couldn't say whether the page's station was used), owner chose to store what the ranking used 2026-12-05; seam=in-memory db, console.warn spied; no_claim=that the page sends the station it really ranked by
+  it("stores the station a run ranked by, within its length cap", async () => {
+    const station = "eibi:New York Radio@USA-bg";
+    const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
+    expect(data).toMatchObject({ ...stored, pickStation: station });
+    expect(warn).not.toHaveBeenCalled();
+    const long = await submit({ ...valid, pick: { ...pick, station: "x".repeat(MAX_PICK_STATION + 1) } });
+    for (const k of pickColumns) expect(long.data).not.toHaveProperty(k);
+    expect(long.warn).toHaveBeenCalled();
+    const fits = await submit({ ...valid, pick: { ...pick, station: "x".repeat(MAX_PICK_STATION) } });
+    expect(fits.data).toMatchObject({ pickStation: "x".repeat(MAX_PICK_STATION) });
   });
 
   // Value: protects=a pick started from station search's Pick best button, a GhostNet row's Listen, a row of the on-now list (browse), a signal station's Listen, or a NAVTEX frequency button (#216) is stored with its own source, so #61 can tell those runs apart; fails_when="search", "ghostnet", "browse", "signal" or "navtex" is missing from the sources the server takes (the answer loses its context) or is stored as another source; why_new=station search design 6bA, GhostNet owner D3/D11, then #109/#110 eng D9, then #99/#100, then #216; seam=in-memory db; no_claim=Postgres

@@ -132,8 +132,11 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * is judged by that station's transmitter and reach where 17 judged whichever
  * station the dial named (SNR when none). The button waits up to 5 s for the
  * schedule; a click with no schedule yet, or with the page's station off the
- * air there, ranks as 17 did. Which station was judged isn't stored, as for 15. Other sources are unchanged: group 6 to 18 as 17 says,
- * and read a "station" run's `ranked` order by its version.
+ * air there, ranks as 17 did. From 18 every run also records the station
+ * whose transmitter it ranked by (`station`, stored as pickStation; owner,
+ * 2026-12-05: what the ranking used, not what was picked), so those cases
+ * show as another station or none. Other sources rank as before: group 6 to
+ * 18 as 17 says, and read a "station" run's `ranked` order by its version.
  * The server still accepts 2 to 17 from tabs opened before those deploys.
  * Raise it whenever what the page records, or when it records it, changes.
  */
@@ -166,6 +169,11 @@ export type PickContext = {
   lon?: number;
   snr: number | null;
   users: number;
+  /**
+   * The station the run ranked for (PickRun.station): a catalog slug, or
+   * "eibi:<station>@<site>". Left out when it ranked by listed SNR or its own way.
+   */
+  station?: string;
 };
 
 /** The key a report names a receiver by: host lowercased, as reports.submit stores it. */
@@ -178,6 +186,7 @@ export function pickContext(
   pickSource: PickSource,
   freqKhz: number,
   pickedAtMs: number,
+  station?: string | null,
 ): PickContext {
   const key = pickKey(chosen);
   return {
@@ -192,5 +201,6 @@ export function pickContext(
     ...(chosen.lat !== undefined && chosen.lon !== undefined && { lat: chosen.lat, lon: chosen.lon }),
     snr: chosen.snr,
     users: Math.min(chosen.users, MAX_USERS),
+    ...(station && { station }),
   };
 }

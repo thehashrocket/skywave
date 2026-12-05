@@ -135,9 +135,9 @@ type Fallback = { receiver: Receiver; fromList: boolean };
 
 /**
  * What a run was asked to do, kept for the report context (pick-context).
- * `station` is the station it was ranked for, in the browser only (owner: not
- * stored): its slug from the page's transmitterAt, or null for a run ranked by
- * listed SNR. Left out, the run ranks its own way (a signal station's or a
+ * `station` is the station it was ranked for: its slug from the page's
+ * transmitterAt, or null for a run ranked by listed SNR. Reports store it as
+ * pickStation from version 18 (owner, 2026-12-05). Left out, the run ranks its own way (a signal station's or a
  * beacon's Listen, the drawer) and followStation leaves it alone (#61).
  */
 export type PickRun = { source: PickSource; freqKhz: number; station?: string | null };
@@ -307,7 +307,7 @@ export function usePickBest(
         // Moving to another receiver leaves the one a question asked about, so
         // it counts as a drop; the same receiver again just replaces it.
         if (picked.current && picked.current.key !== key) drops.current++;
-        const context = pickContext(c.ranked, r, c.run.source, c.run.freqKhz, serverNow());
+        const context = pickContext(c.ranked, r, c.run.source, c.run.freqKhz, serverNow(), c.run.station);
         picked.current = { key, context, corrections: serverClockCorrections(), station: c.run.station };
       }
       tune(r, true);

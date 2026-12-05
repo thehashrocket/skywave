@@ -237,6 +237,8 @@ export const MAX_PICK_AGE_MS = 3 * 60 * MINUTE;
 
 /** The longest key pickKey writes: a 253-character hostname, a colon, a 5-digit port. */
 const MAX_CANDIDATE_KEY = 253 + 1 + 5;
+/** The longest PickContext.station kept: "eibi:" plus an EiBi name and site key, with room to spare. */
+export const MAX_PICK_STATION = 200;
 
 /**
  * Whether a candidate is a receiver key exactly as pickKey writes it, so two
@@ -290,6 +292,8 @@ const pickInput = z
     lon: z.number().min(-180).max(180).optional(),
     snr: z.number().min(0).max(MAX_PLAUSIBLE_SNR).nullable(),
     users: z.number().int().min(0).max(MAX_USERS),
+    // PickContext.station: a catalog slug or "eibi:<station>@<site>"; only its shape is checked.
+    station: z.string().min(1).max(MAX_PICK_STATION).optional(),
   })
   // pickContext keeps a position only when both halves are known.
   .refine((p) => (p.lat === undefined) === (p.lon === undefined), { path: ["lat"], message: "lat without lon" });
@@ -495,6 +499,7 @@ function pickColumns(
     pickLon: pick.lon,
     pickSnr: pick.snr,
     pickUsers: pick.users,
+    pickStation: pick.station ?? null,
   };
 }
 

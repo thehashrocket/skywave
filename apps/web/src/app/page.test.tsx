@@ -3989,7 +3989,7 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=#61 v18 a station page's Pick best on a frequency two placed stations share ranks by that page's station (the link's st, resolved to EiBi's name on the air there), so the nearer receiver with a lower listed SNR goes first, and the run is still source "station"; fails_when=the link's st is dropped, the slug isn't matched to the on-air row's station name, or pickBestAt isn't given it (SNR order picks Freital); why_new=station-page links named no station, so a shared frequency ranked for whichever broadcaster the dial settled on (v17 ship gap, owner chose the fix 2026-12-05); seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=whether the path tests predict reception (#61 replay)
+    // Value: protects=#61 v18 a station page's Pick best on a frequency two placed stations share ranks by that page's station (the link's st, resolved to EiBi's name on the air there), so the nearer receiver with a lower listed SNR goes first, the run is still source "station", and its report names the station it ranked by (pickStation); fails_when=the report's context leaves out that station, the link's st is dropped, the slug isn't matched to the on-air row's station name, or pickBestAt isn't given it (SNR order picks Freital); why_new=station-page links named no station, so a shared frequency ranked for whichever broadcaster the dial settled on (v17 ship gap, owner chose the fix 2026-12-05); seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=whether the path tests predict reception (#61 replay)
     it("ranks a station page's Pick best by that page's station on a shared frequency", () => {
       vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
       resetServerClock();
@@ -4014,7 +4014,7 @@ describe("ListenPage", () => {
       act(() => vi.advanceTimersByTime(60_000));
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
       const [, , , pick] = submitReport.mock.lastCall!;
-      expect(pick).toMatchObject({ pickSource: "station", rankPos: 0, freqKhz: 6_640 });
+      expect(pick).toMatchObject({ pickSource: "station", rankPos: 0, freqKhz: 6_640, station: "eibi:New York Radio@USA-bg" });
       resetServerClock();
     });
 

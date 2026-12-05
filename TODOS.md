@@ -174,7 +174,7 @@
 
 ### After the station-link deploy: count pick version 18 in #61 (#61)
 
-**What:** Once this release deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 18 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 18 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 18. Version 18 changes only "station" runs: a broadcaster page's Pick best on a frequency several stations share is judged by the page's station (when on the air there), where 17 judged whichever station the dial named. Which station was judged isn't stored.
+**What:** Once this release deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 18 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 18 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 18. Version 18 changes only "station" runs: a broadcaster page's Pick best on a frequency several stations share is judged by the page's station (when on the air there), where 17 judged whichever station the dial named. From 18 every run's report also stores `pickStation`, the station whose transmitter it ranked by (null when it ranked by listed SNR), so the replay can read which station a run was judged for instead of inferring it (new column, migration `20261205000001_pick_station`).
 
 **Why:** Every Pick best answer from a current tab carries version 18 after the deploy; a filter that stops at 17 silently drops them all, and without the cutoff they're labelled by the wrong rules.
 

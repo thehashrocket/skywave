@@ -76,6 +76,16 @@ model ReceptionReport {
   pickLon      Float?
   pickSnr      Float?
   pickUsers    Int?
+  /// The station whose transmitter the run ranked receivers by (version 18 on,
+  /// owner 2026-12-05: what the ranking used, not what was picked): a signal
+  /// station's catalog slug, or "eibi:<station>@<site>" for an EiBi
+  /// broadcaster's placed site. On a shared frequency that's the station held
+  /// from Find a station, the World map or a station page, when it was on the
+  /// air there; with nothing held, the one station on the dial. Null when it
+  /// ranked by listed SNR (a held station with no placed site included), for a
+  /// source that ranks its own way (beacon, signal, drawer), and on rows from
+  /// before this column. The page sends it; the server checks only its shape.
+  pickStation  String?
   /// Which rules made the context (PICK_CONTEXT_VERSION). Null with context
   /// present: the page sent no version. Saved before PR #74's deploy
   /// (2026-11-19 02:52:57 UTC), that's PR #73's first rules; saved after it,
