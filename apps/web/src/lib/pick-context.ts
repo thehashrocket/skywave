@@ -113,7 +113,7 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * (rankForSignal, no PathRules); otherwise the run ranks as "search" does.
  * Other sources are unchanged from 15: group 6 to 16 as 15 says, and read a
  * "map" run's `ranked` order by its own source.
- * 17 (owner, 2026-12-05) changes when a choice is kept, not how runs rank: a
+ * 17 (owner, 2026-12-04) changes when a choice is kept, not how runs rank: a
  * run ranked for one station (Listen, link, search, browse, station page, map
  * with nothing at a site, the better-receiver offer) loses its context once
  * the station on the dial becomes another (a slot starting or ending, a Find

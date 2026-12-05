@@ -4181,7 +4181,7 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=a map Tune's run from New York Radio's site (nothing playing; not tracked by station) is detached once San Francisco is picked by name on the same frequency, so the answer carries no context ranked for New York Radio (#61); fails_when=noteSearchPick drops its earlier-pick check, which is all that covers runs followStation doesn't track; why_new=pre-landing review pass 1 finding 1 (owner 2026-12-05: restore the check); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
+    // Value: protects=a map Tune's run from New York Radio's site (nothing playing; not tracked by station) is detached once San Francisco is picked by name on the same frequency, so the answer carries no context ranked for New York Radio (#61); fails_when=noteSearchPick drops its earlier-pick check, which is all that covers runs followStation doesn't track; why_new=pre-landing review pass 1 finding 1 (owner 2026-12-04: restore the check); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
     it("drops a map Tune run's context once another station is picked by name there", () => {
       vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
       resetServerClock();
@@ -4216,7 +4216,7 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=a blank Listen run on 10,000 kHz (WWV, WWVH and EiBi rows share it, so no station is named) is detached when, while listening, a map Tune on WWV's catalog row names WWV in the same render that sets WWV as the signal pick, so the answer carries no listed-SNR context (#61); fails_when=stationChangeCounts lets any signal-pick change, not only a clear, hide the station change; why_new=pre-landing review pass 1 finding 2 (owner 2026-12-05: fix it); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, fake timers; no_claim=which question the page asks (its own tests)
+    // Value: protects=a blank Listen run on 10,000 kHz (WWV, WWVH and EiBi rows share it, so no station is named) is detached when, while listening, a map Tune on WWV's catalog row names WWV in the same render that sets WWV as the signal pick, so the answer carries no listed-SNR context (#61); fails_when=stationChangeCounts lets any signal-pick change, not only a clear, hide the station change; why_new=pre-landing review pass 1 finding 2 (owner 2026-12-04: fix it); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, fake timers; no_claim=which question the page asks (its own tests)
     it("drops a run's context when a map Tune names a catalog station there while listening", () => {
       timeSignals10();
       receiverList.data = { receivers: [listed, backup] };

@@ -1259,7 +1259,7 @@ describe("stationChangeCounts", () => {
     expect(stationChangeCounts(at("wwv", 10_000, wwv), at(null, 10_000, null))).toBe(false);
   });
 
-  // Value: protects=owner ruling 2026-12-05 (review finding 2): only a cleared signal pick keeps a run's context through a station change; a map Tune on a catalog row while listening sets a new signal pick in the same render as the station change, and that still counts (#61); fails_when=any signal-pick change, not just a clear, hides the station change; why_new=pre-landing review pass 1 finding 2; seam=none; no_claim=the page feeds it the right values (page tests)
+  // Value: protects=owner ruling 2026-12-04 (review finding 2): only a cleared signal pick keeps a run's context through a station change; a map Tune on a catalog row while listening sets a new signal pick in the same render as the station change, and that still counts (#61); fails_when=any signal-pick change, not just a clear, hides the station change; why_new=pre-landing review pass 1 finding 2; seam=none; no_claim=the page feeds it the right values (page tests)
   it("counts a station change that comes with a new signal pick", () => {
     expect(stationChangeCounts(at(null, 10_000, null), at("wwv", 10_000, wwv))).toBe(true);
     expect(stationChangeCounts(at("wwv", 10_000, wwv), at("wwvh", 10_000, { slug: "wwvh" }))).toBe(true);

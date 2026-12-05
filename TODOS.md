@@ -165,7 +165,7 @@
 
 **What:** Once this release deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 17 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 17 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 17. Version 17 ranks as 16 does; it changes when a choice is kept: a run ranked for one station (Listen, link, search, browse, station page, map with nothing at a site, the better-receiver offer) loses its context once the station on the dial becomes another, so a v17 answer's context was ranked for the station on the dial when it was asked, while a v16 answer on a shared frequency may carry a run ranked for another station there. The `apps/web/prisma/schema.prisma` comments already say "2 to 17".
 
-**Why:** Every Pick best answer from a current tab carries version 17 after the deploy; a filter that stops at 16 silently drops them all. The bump (owner, 2026-12-05) is what lets the replay tell pre-fix v16 answers from post-fix ones without leaning on the deploy time alone.
+**Why:** Every Pick best answer from a current tab carries version 17 after the deploy; a filter that stops at 16 silently drops them all. The bump (owner, 2026-12-04) is what lets the replay tell pre-fix v16 answers from post-fix ones without leaning on the deploy time alone.
 
 **Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, outside this worktree.
 

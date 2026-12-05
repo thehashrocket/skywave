@@ -904,7 +904,7 @@ export default function ListenPage() {
       } else if (before && onKhz(before.khz, pick.khz) && before.station !== pick.station) {
         // The same for an earlier Find a station pick of another station there: a
         // map Tune's run ranked from that pick's site isn't tracked by followStation
-        // either (owner, 2026-12-05: keep this check).
+        // either (owner, 2026-12-04: keep this check).
         detachPick();
       }
     },
