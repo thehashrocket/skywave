@@ -4181,53 +4181,20 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=a map Tune's run from New York Radio's site (nothing playing; not tracked by station) is detached once San Francisco is picked by name on the same frequency, so the answer carries no context ranked for New York Radio (#61); fails_when=noteSearchPick drops its earlier-pick check, which is all that covers runs followStation doesn't track; why_new=pre-landing review pass 1 finding 1 (owner 2026-12-04: restore the check); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
-    it("drops a map Tune run's context once another station is picked by name there", () => {
-      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
-      resetServerClock();
-      sharedSixSixForty(0);
-      const nyRow = { ...mapRow, key: "eibi:USA-bg|6640|New York Radio|E", khz: 6_640, station: "New York Radio", listed: "New York Radio" };
-      mapTuneRow.current = nyRow;
-      mapTuneSite.current = {
-        key: "eibi:USA-bg",
-        source: "eibi",
-        lat: 39.75,
-        lon: -74.3917,
-        confidence: "known",
-        name: "Bargersville",
-        label: "USA-bg",
-        rows: [nyRow],
-      };
-      radio.status = { state: "idle" };
-      radio.heardAudio = false;
-      const view = render(<ListenPage />);
-      act(() => fireEvent.click(screen.getByRole("button", { name: "map tune" })));
-      const { host, port, mode } = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number; mode: "am" }])[0];
-      radio.status = { state: "listening", host, port, freqKhz: 6_640, mode };
-      radio.heardAudio = true;
-      view.rerender(<ListenPage />);
-      act(() => vi.advanceTimersByTime(20_000));
-      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "san francisco" } });
-      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
-      act(() => vi.advanceTimersByTime(62_000));
-      expect(line().textContent).toMatch(/San Francisco R\. LDOC/);
-      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-      expect(submitReport.mock.lastCall![3]).toBeUndefined();
-      resetServerClock();
-    });
-
-    // Map Tune (nothing playing) on New York Radio's row drawn at its site, then playing.
+    // Map Tune (nothing playing) on New York Radio's row drawn at its Bargersville site, then playing.
     const mapTuneNewYork = (row: { station: string; listed: string }) => {
-      const r = { ...mapRow, key: `eibi:USA-bg|6640|${row.station}|E`, khz: 6_640, ...row };
+      const site = "USA-bg";
+      const eibiSite = `eibi:${site}`;
+      const r = { ...mapRow, key: `${eibiSite}|6640|${row.station}|E`, khz: 6_640, ...row };
       mapTuneRow.current = r;
       mapTuneSite.current = {
-        key: "eibi:USA-bg",
+        key: eibiSite,
         source: "eibi",
         lat: 39.75,
         lon: -74.3917,
         confidence: "known",
         name: "Bargersville",
-        label: "USA-bg",
+        label: site,
         rows: [r],
       };
       radio.status = { state: "idle" };
@@ -4240,6 +4207,21 @@ describe("ListenPage", () => {
       view.rerender(<ListenPage />);
       act(() => vi.advanceTimersByTime(20_000));
     };
+
+    // Value: protects=a map Tune's run from New York Radio's site (nothing playing) is detached once San Francisco is picked by name on the same frequency, so the answer carries no context ranked for New York Radio (#61); fails_when=neither followStation (the map run's station) nor noteSearchPick's earlier-pick check detaches it; why_new=pre-landing review pass 1 finding 1 (owner 2026-12-04: restore the check), kept once map runs were tracked by station; seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, system time set; no_claim=which of the two checks fires first, the path tests' accuracy (#61)
+    it("drops a map Tune run's context once another station is picked by name there", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      sharedSixSixForty(0);
+      mapTuneNewYork({ station: "New York Radio", listed: "New York Radio" });
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "san francisco" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => vi.advanceTimersByTime(62_000));
+      expect(line().textContent).toMatch(/San Francisco R\. LDOC/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
 
     // Value: protects=a map Tune's run from New York Radio's site follows the station on the dial (owner 2026-12-04: track map runs by station), so a click on a row there that isn't on yet (which clears the held pick and leaves no earlier pick to compare) followed by San Francisco picked by name detaches it, and the answer carries no context ranked for New York Radio (#61); fails_when=the map run has no station, so only noteSearchPick's earlier-pick check covers it; why_new=final review (Codex: map-at-site run, not-yet-on row, then another station); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
     it("drops a map Tune run's context after a not-yet-on row, then another station picked there", () => {
