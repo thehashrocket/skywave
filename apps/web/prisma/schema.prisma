@@ -84,7 +84,9 @@ model ReceptionReport {
   /// air there; with nothing held, the one station on the dial. Null when it
   /// ranked by listed SNR (a held station with no placed site included), for a
   /// source that ranks its own way (beacon, signal, drawer), and on rows from
-  /// before this column. The page sends it; the server checks only its shape.
+  /// before this column. The page sends it; the server checks its form (a
+  /// catalog slug that exists, or "eibi:<station>@<site>"; none from a source
+  /// that ranks its own way), not that the station was on the air there.
   pickStation  String?
   /// Which rules made the context (PICK_CONTEXT_VERSION). Null with context
   /// present: the page sent no version. Saved before PR #74's deploy

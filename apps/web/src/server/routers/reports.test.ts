@@ -508,17 +508,30 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=#61 v18 the station a run ranked by (a catalog slug or eibi:<name>@<site>) is stored as pickStation, and one longer than MAX_PICK_STATION costs only the context; fails_when=station isn't in the server's pick schema (zod strips it, so every row stores null), it's stored under another column, or an overlong one rejects the answer; why_new=final-round Codex finding (v18 rows couldn't say whether the page's station was used), owner chose to store what the ranking used 2026-12-05; seam=in-memory db, console.warn spied; no_claim=that the page sends the station it really ranked by
-  it("stores the station a run ranked by, within its length cap", async () => {
-    const station = "eibi:New York Radio@USA-bg";
-    const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
-    expect(data).toMatchObject({ ...stored, pickStation: station });
-    expect(warn).not.toHaveBeenCalled();
-    const long = await submit({ ...valid, pick: { ...pick, station: "x".repeat(MAX_PICK_STATION + 1) } });
-    for (const k of pickColumns) expect(long.data).not.toHaveProperty(k);
-    expect(long.warn).toHaveBeenCalled();
-    const fits = await submit({ ...valid, pick: { ...pick, station: "x".repeat(MAX_PICK_STATION) } });
-    expect(fits.data).toMatchObject({ pickStation: "x".repeat(MAX_PICK_STATION) });
+  // Value: protects=#61 v18 the station a run ranked by is stored as pickStation only in a form the page writes (a catalog slug that exists, or eibi:<name>@<site>, at most MAX_PICK_STATION) and never on a source that ranks its own way; anything else costs only the context; fails_when=station isn't in the server's pick schema (every row stores null), a made-up string, an unknown or miscased slug, an overlong key or a signal run's station is stored, or a bad one rejects the answer; why_new=Codex review of v18 (the column trusted any string), owner chose the tighter check 2026-12-05; seam=in-memory db, console.warn spied; no_claim=that the station was on the air there, or that the page sends the station it really ranked by
+  it("stores the station a run ranked by, only in a form the page writes", async () => {
+    for (const station of ["eibi:New York Radio@USA-bg", "wwv"]) {
+      const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
+      expect(data).toMatchObject({ ...stored, pickStation: station });
+      expect(warn).not.toHaveBeenCalled();
+    }
+    const fits = `eibi:${"x".repeat(MAX_PICK_STATION - "eibi:@USA-bg".length)}@USA-bg`;
+    expect((await submit({ ...valid, pick: { ...pick, station: fits } })).data).toMatchObject({ pickStation: fits });
+    const bad = [
+      `eibi:${"x".repeat(MAX_PICK_STATION)}@USA-bg`,
+      "New York Radio",
+      "eibi:New York Radio",
+      "eibi:@USA-bg",
+      "no-such-station",
+      "WWV",
+    ];
+    for (const station of bad) {
+      const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
+      for (const k of pickColumns) expect(data, station).not.toHaveProperty(k);
+      expect(warn).toHaveBeenCalled();
+    }
+    const own = await submit({ ...valid, pick: { ...pick, pickSource: "signal", station: "wwv" } });
+    for (const k of pickColumns) expect(own.data).not.toHaveProperty(k);
   });
 
   // Value: protects=a pick started from station search's Pick best button, a GhostNet row's Listen, a row of the on-now list (browse), a signal station's Listen, or a NAVTEX frequency button (#216) is stored with its own source, so #61 can tell those runs apart; fails_when="search", "ghostnet", "browse", "signal" or "navtex" is missing from the sources the server takes (the answer loses its context) or is stored as another source; why_new=station search design 6bA, GhostNet owner D3/D11, then #109/#110 eng D9, then #99/#100, then #216; seam=in-memory db; no_claim=Postgres

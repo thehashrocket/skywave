@@ -451,7 +451,7 @@ export default function ListenPage() {
   // is held as a Find a station pick is, so a shared frequency ranks for it.
   const [linkPick, setLinkPick] = useState<{ khz: number; station?: string } | null>(null);
   // A link naming its station holds its button for the schedule, but never longer than
-  // LINK_PICK_WAIT_MS: a request that hangs instead of failing mustn't lose the button.
+  // LINK_PICK_WAIT_MS: a request that hangs instead of failing mustn't keep it disabled.
   const linkStation = linkPick?.station !== undefined;
   const [linkWaitOver, setLinkWaitOver] = useState(false);
   useEffect(() => {
@@ -1712,6 +1712,11 @@ export default function ListenPage() {
     [eibiSchedule, priyomCopy],
   );
   onAirAtRef.current = (khz) => (schedule ? listedOn(schedule, khz, serverNow()) : []);
+  // A station page's link naming its station: its Pick best shows at once but waits,
+  // disabled, for this schedule (or its failure, or LINK_PICK_WAIT_MS), so the click
+  // knows the station (owner, 2026-12-05).
+  const linkWaiting =
+    linkPick?.station !== undefined && !schedule && !(scheduleQuery.isError && !scheduleQuery.data) && !linkWaitOver;
   const searchSchedule = useMemo(
     () => (scheduleQuery.data && schedule ? { ...scheduleQuery.data, broadcasts: schedule } : undefined),
     [scheduleQuery.data, schedule],
@@ -2503,19 +2508,17 @@ export default function ListenPage() {
           </button>
         )}
         {/* A station page's Listen (#129): its frequency, ready for the click that picks a receiver. */}
-        {/* One naming its station waits for the schedule (or its failure, or LINK_PICK_WAIT_MS), so the click knows the station. */}
-        {linkPick &&
-          !starting &&
-          !live &&
-          pickBest.settled &&
-          (!linkPick.station || schedule || (scheduleQuery.isError && !scheduleQuery.data) || linkWaitOver) && (
+        {/* One naming its station is disabled while it waits for the schedule (linkWaiting). */}
+        {linkPick && !starting && !live && pickBest.settled && (
           <button
             type="button"
             className="link-button status-pick"
+            aria-disabled={linkWaiting || undefined}
+            title={linkWaiting ? "Loading the schedule\u2026" : undefined}
             onClick={(e) => {
-              if (e.detail > 1) return;
+              if (e.detail > 1 || linkWaiting) return;
               // The page's station, if it's on the air here now (EiBi's own name for it);
-              // else, or with the schedule not read yet, the frequency alone, as before.
+              // else as before (v17): for the one station on the dial, or by listed SNR.
               const slug = linkPick.station;
               const named = slug ? onAirAtRef.current(linkPick.khz).find((r) => stationSlug(r.station) === slug) : undefined;
               pickBestAt(linkPick.khz, mode, "station", named?.station);

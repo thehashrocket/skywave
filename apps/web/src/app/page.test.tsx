@@ -4018,13 +4018,20 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=#61 v18 a station page's link naming its station holds back "Pick best for N kHz" until the schedule is read, so no click can rank before the page knows which station it's for; a schedule that failed shows it anyway, and a link without st never waits; a schedule request that hangs holds it 5 s at most; fails_when=the button shows on a cold load (an early click ranks by frequency alone and is recorded as v18), or a failed or hung schedule hides it for good (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05); seam=useRadio, useSchedule and the list hook mocked; no_claim=real load timing
-    it("waits for the schedule before offering a station page's Pick best that names its station", () => {
+    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing) until the schedule is read, so no click can rank before the page knows which station it's for; a failed schedule enables it, a hung one 5 s at most; fails_when=the button works on a cold load (an early click ranks without the station and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05) and to show the button disabled meanwhile (Codex design check, owner 2026-12-05); seam=useRadio, useSchedule and the list hook mocked; no_claim=real load timing, or how a disabled link-button looks
+    it("keeps a station page's Pick best that names its station disabled until the schedule is read", () => {
       receiverList.data = { receivers: [listed] };
       schedule.data = undefined; // A cold load: the block's schedule isn't here yet.
+      const button = () => screen.getByRole("button", { name: "Pick best for 6,640 kHz" });
+      const waits = () => button().getAttribute("aria-disabled") === "true";
       window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
       const view = render(<ListenPage />);
-      expect(screen.queryByRole("button", { name: "Pick best for 6,640 kHz" })).toBeNull();
+      expect(waits()).toBe(true);
+      expect(button().title).toBe("Loading the schedule\u2026");
+      const tunes = radio.tune.mock.calls.length;
+      act(() => fireEvent.click(button()));
+      expect(radio.tune.mock.calls.length).toBe(tunes);
+      expect(waits()).toBe(true);
       schedule.data = {
         season: "b26",
         bundled: false,
@@ -4032,24 +4039,25 @@ describe("ListenPage", () => {
         sites: { "USA-bg": { lat: 39.75, lon: -74.3917 } },
       };
       view.rerender(<ListenPage />);
-      expect(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })).toBeTruthy();
-      // A schedule request that hangs: the button shows after 5 s, never later.
+      expect(waits()).toBe(false);
+      expect(button().title).toBe("");
+      // A schedule request that hangs: the button works after 5 s, never later.
       view.unmount();
       schedule.data = undefined;
       window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
       const hung = render(<ListenPage />);
       act(() => vi.advanceTimersByTime(4_900));
-      expect(screen.queryByRole("button", { name: "Pick best for 6,640 kHz" })).toBeNull();
+      expect(waits()).toBe(true);
       act(() => vi.advanceTimersByTime(200));
-      expect(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })).toBeTruthy();
-      // A schedule that failed to load: the button shows, ranking by frequency alone as before.
+      expect(waits()).toBe(false);
+      // A schedule that failed to load: the button works at once, ranking as v17 did.
       hung.unmount();
       schedule.data = undefined;
       schedule.isError = true;
       try {
         window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
         render(<ListenPage />);
-        expect(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })).toBeTruthy();
+        expect(waits()).toBe(false);
       } finally {
         schedule.isError = false;
       }

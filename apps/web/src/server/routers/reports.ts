@@ -239,6 +239,16 @@ export const MAX_PICK_AGE_MS = 3 * 60 * MINUTE;
 const MAX_CANDIDATE_KEY = 253 + 1 + 5;
 /** The longest PickContext.station kept: "eibi:" plus an EiBi name and site key, with room to spare. */
 export const MAX_PICK_STATION = 200;
+/** Sources whose runs rank their own way and never carry a station (PickRun.station left out). */
+const OWN_WAY_SOURCES: ReadonlySet<string> = new Set(["beacon", "signal", "drawer", "ghostnet", "navtex"]);
+
+/**
+ * Whether a pick's station is one the page can write (better-receiver transmitterFor):
+ * a signal station's catalog slug, or "eibi:<station>@<site>" (owner, 2026-12-05).
+ */
+export function pickStationOk(station: string): boolean {
+  return /^eibi:.+@[^@\s]+$/.test(station) || findStation(station)?.slug === station;
+}
 
 /**
  * Whether a candidate is a receiver key exactly as pickKey writes it, so two
@@ -292,11 +302,15 @@ const pickInput = z
     lon: z.number().min(-180).max(180).optional(),
     snr: z.number().min(0).max(MAX_PLAUSIBLE_SNR).nullable(),
     users: z.number().int().min(0).max(MAX_USERS),
-    // PickContext.station: a catalog slug or "eibi:<station>@<site>"; only its shape is checked.
-    station: z.string().min(1).max(MAX_PICK_STATION).optional(),
+    // PickContext.station: a catalog slug or "eibi:<station>@<site>"; its form is checked, not that it was on the air.
+    station: z.string().max(MAX_PICK_STATION).refine(pickStationOk, "not a station key").optional(),
   })
   // pickContext keeps a position only when both halves are known.
-  .refine((p) => (p.lat === undefined) === (p.lon === undefined), { path: ["lat"], message: "lat without lon" });
+  .refine((p) => (p.lat === undefined) === (p.lon === undefined), { path: ["lat"], message: "lat without lon" })
+  .refine((p) => p.station === undefined || !OWN_WAY_SOURCES.has(p.pickSource), {
+    path: ["station"],
+    message: "a station on a source that ranks its own way",
+  });
 type PickInput = z.infer<typeof pickInput>;
 
 /**
