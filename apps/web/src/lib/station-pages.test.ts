@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import snapshot from "../server/eibi-snapshot.json";
 import { type Broadcast, forPage, parseEibi } from "./eibi";
+import { parseShareLink } from "./share-link";
 import {
+  couldBeStationSlug,
   groupName,
   groupStations,
   indexLetter,
@@ -124,6 +126,14 @@ describe("links", () => {
     expect(stationPageHref("WWV Colorado (m.ann.)")).toBe("/signals/wwv");
     expect(stationPageHref("UVB-76")).toBe("/signals/uvb-76");
     expect(stationListenHref({ khz: 9410, mode: "am" }, "bbc")).toBe("/?f=9410&m=am&pick=1&st=bbc");
+  });
+
+  // Value: protects=#61 v18 every slug stationSlug makes survives its own Listen link, the longest included (80 ASCII characters plus the hash tag a name with Cyrillic or CJK letters gets); fails_when=parseShareLink caps st below what stationSlug makes, so a long non-ASCII station's Pick best silently ranks by frequency alone; why_new=/gstack-ship review (Codex, specialist, adversarial) found an 80 cap against 88-character slugs; seam=none; no_claim=which on-air row the slug resolves to (page.test.tsx)
+  it("round-trips a long slug with a hash tag through its Listen link", () => {
+    const slug = stationSlug(`${"Radio ".repeat(20)}Голос России`);
+    expect(slug.length).toBeGreaterThan(80);
+    expect(couldBeStationSlug(slug)).toBe(true);
+    expect(parseShareLink(stationListenHref({ khz: 9410, mode: "am" }, slug).slice(2))?.station).toBe(slug);
   });
 });
 

@@ -28,9 +28,11 @@ export type SharedTuning = {
 
 // Longer than any DNS name: refused rather than shown or dialed.
 const HOST_MAX = 253;
-// A station page's slug (station-pages' stationSlug): lowercase words joined by hyphens, at most 80.
+// A station page's slug, as station-pages' couldBeStationSlug reads one (not imported:
+// station-pages imports this file): lowercase words joined by hyphens, at most 80 plus a
+// hash tag stationSlug adds for a name with letters ASCII can't spell.
 const STATION_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const STATION_SLUG_MAX = 80;
+const STATION_SLUG_MAX = 88;
 
 /** What a link's query string asks for, or null if it asks for nothing usable. */
 export function parseShareLink(search: string): SharedTuning | null {

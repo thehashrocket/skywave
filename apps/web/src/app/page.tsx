@@ -2492,7 +2492,8 @@ export default function ListenPage() {
           </button>
         )}
         {/* A station page's Listen (#129): its frequency, ready for the click that picks a receiver. */}
-        {linkPick && !starting && !live && pickBest.settled && (
+        {/* One naming its station waits for the schedule (or its failure), so the click knows the station. */}
+        {linkPick && !starting && !live && pickBest.settled && (!linkPick.station || schedule || (scheduleQuery.isError && !scheduleQuery.data)) && (
           <button
             type="button"
             className="link-button status-pick"

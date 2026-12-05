@@ -4018,6 +4018,34 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
+    // Value: protects=#61 v18 a station page's link naming its station holds back "Pick best for N kHz" until the schedule is read, so no click can rank before the page knows which station it's for; a schedule that failed shows it anyway, and a link without st never waits; fails_when=the button shows on a cold load (an early click ranks by frequency alone and is recorded as v18), or a failed schedule hides it for good; why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05); seam=useRadio, useSchedule and the list hook mocked; no_claim=real load timing
+    it("waits for the schedule before offering a station page's Pick best that names its station", () => {
+      receiverList.data = { receivers: [listed] };
+      schedule.data = undefined; // A cold load: the block's schedule isn't here yet.
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      const view = render(<ListenPage />);
+      expect(screen.queryByRole("button", { name: "Pick best for 6,640 kHz" })).toBeNull();
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" }],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 } },
+      };
+      view.rerender(<ListenPage />);
+      expect(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })).toBeTruthy();
+      // A schedule that failed to load: the button shows, ranking by frequency alone as before.
+      view.unmount();
+      schedule.data = undefined;
+      schedule.isError = true;
+      try {
+        window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+        render(<ListenPage />);
+        expect(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })).toBeTruthy();
+      } finally {
+        schedule.isError = false;
+      }
+    });
+
     // Value: protects=a Find a station pick of another station replacing an earlier one on the same frequency detaches the earlier pick's Pick best run, so the next answer carries no context ranked for the earlier station (#61); fails_when=noteSearchPick only detaches when a signal pick ends, so New York Radio's run context rides on the answer after San Francisco is picked; why_new=/ship final review (native, specialist, 2026-12-03), owner chose the fix; seam=useRadio, useSchedule, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
     it("drops a Find a station Pick best run's context once another station there is picked", () => {
       vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
