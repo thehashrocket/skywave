@@ -161,17 +161,6 @@
 
 ## Web app
 
-### After the station-follow deploy: count pick version 17 in #61 (#61)
-
-**What:** Once this release deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 17 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 17 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 17. Version 17 ranks as 16 does; it changes when a choice is kept: a run ranked for one station (Listen, link, search, browse, station page, a World map Tune, the better-receiver offer) loses its context once the station on the dial becomes another, and a map Tune keeps none unless the dial names its row's own station and site, so a v17 answer's context was ranked for the station on the dial when it was asked (except a run that clears its own signal pick as it starts: see the gaps TODO below), while a v16 answer on a shared frequency may carry a run ranked for another station there. The `apps/web/prisma/schema.prisma` comments already say "2 to 17".
-
-**Why:** Every Pick best answer from a current tab carries version 17 after the deploy; a filter that stops at 16 silently drops them all. The bump (owner, 2026-12-04) is what lets the replay tell pre-fix v16 answers from post-fix ones without leaning on the deploy time alone.
-
-**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, outside this worktree.
-
-**Effort:** XS
-**Priority:** P1
-
 ### Pick context version 17: the gaps the station-follow release left open (#61)
 
 **What:** Decide, case by case, whether each known v17 gap needs a fix or only a line in the #61 query notes. Context dropped (the answer is saved without it): a slot flip or the schedule loading under a prompt already on screen; a "Switch to …" before the clock is measured, including one whose run never starts; a station page holding two picks when one clears; a stale station-change effect resetting the own-clear flag; a schedule (or the Priyom copy) arriving just after an early click; a null-to-null station change on the dial. Kept but read loosely: a run that clears its own signal pick keeps context ranked for that pick while the dial names another station or the WWV/WWVH group question (the v17 docblock names this exception); a World map Tune on a row with no transmitter goes through the same exception; a same-receiver rerun under an open prompt keeps the older ranking for the same station; AM/USB mode isn't part of a run's identity; station-page "Pick best for N kHz" links carry no station, so a shared frequency ranks for the dial's station.
@@ -917,6 +906,18 @@ Which station a version 15 run was judged by isn't stored, and unlike 14 a share
 **Priority:** P1
 **Depends on:** The World map deploy
 **Completed:** 2026-12-03. v16 live 2026-12-04 03:01:08 UTC per Vercel "Deployment has completed" for e707ca6 (PR #235); v15 (missed earlier) live 2026-12-03 22:38:48 UTC for d54ac17 (PR #234). Both posted on #61; SQL IN list and block 1 cutoffs updated.
+
+### After the station-follow deploy: count pick version 17 in #61 (#61)
+
+**What:** Once this release deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 17 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 17 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 17. Version 17 ranks as 16 does; it changes when a choice is kept: a run ranked for one station (Listen, link, search, browse, station page, a World map Tune, the better-receiver offer) loses its context once the station on the dial becomes another, and a map Tune keeps none unless the dial names its row's own station and site, so a v17 answer's context was ranked for the station on the dial when it was asked (except a run that clears its own signal pick as it starts: see "Pick context version 17: the gaps the station-follow release left open" above), while a v16 answer on a shared frequency may carry a run ranked for another station there. The `apps/web/prisma/schema.prisma` comments already say "2 to 17".
+
+**Why:** Every Pick best answer from a current tab carries version 17 after the deploy; a filter that stops at 16 silently drops them all. The bump (owner, 2026-12-04) is what lets the replay tell pre-fix v16 answers from post-fix ones without leaning on the deploy time alone.
+
+**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, outside this worktree.
+
+**Effort:** XS
+**Priority:** P1
+**Completed:** 2026-12-05. v17 live 2026-12-05 08:01:38 UTC per Vercel "Deployment has completed" for 89737b3 (PR #255), posted on #61; the SQL IN list and block 1 cutoff were applied the same day.
 
 ### World map: offer Reload when the map's worker is gone after an upgrade
 
