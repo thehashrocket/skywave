@@ -7,7 +7,9 @@ import type { NextSeasonPlans } from "@/server/next-season-match";
 
 // The live table needs the server clock; its own test covers it.
 vi.mock("@/components/StationSchedule", () => ({
-  StationSchedule: ({ name, rows }: { name: string; rows: unknown[] }) => <p data-schedule={name} data-rows={rows.length} />,
+  StationSchedule: ({ name, slug, rows }: { name: string; slug: string; rows: unknown[] }) => (
+    <p data-schedule={name} data-slug={slug} data-rows={rows.length} />
+  ),
 }));
 const row = (station: string, over: Partial<Broadcast> = {}): Broadcast => ({
   khz: 9410,
@@ -155,7 +157,7 @@ afterEach(() => {
 });
 
 describe("/stations/[slug] (#129)", () => {
-  // Value: protects=#129 a broadcaster's page names it, lists its EiBi spellings, says how many frequencies and which languages this season, mounts its schedule with every row (DRM folded in), and links back to the index and EiBi; fails_when=the page loses its schedule, a DRM listing is dropped, or the lede miscounts; why_new=#129 page; seam=StationSchedule mocked, getSchedule mocked; no_claim=layout
+  // Value: protects=#129 a broadcaster's page names it, lists its EiBi spellings, says how many frequencies and which languages this season, mounts its schedule with every row (DRM folded in) and its own slug (#61 v18: Listen's st), and links back to the index and EiBi; fails_when=the page loses its schedule, a DRM listing is dropped, the lede miscounts, or the schedule gets the name or no slug for st; why_new=#129 page; seam=StationSchedule mocked, getSchedule mocked; no_claim=layout
   it("shows a broadcaster this season lists", async () => {
     render(await StationPage(params("bbc")));
     expect(screen.getByRole("heading", { level: 1, name: "BBC" })).toBeTruthy();
@@ -164,6 +166,7 @@ describe("/stations/[slug] (#129)", () => {
     const table = document.querySelector("[data-schedule]")!;
     expect(table.getAttribute("data-schedule")).toBe("BBC");
     expect(table.getAttribute("data-rows")).toBe("3");
+    expect(table.getAttribute("data-slug")).toBe("bbc");
     expect(screen.getByRole("link", { name: "All broadcasters" }).getAttribute("href")).toBe("/stations");
   });
 

@@ -4055,6 +4055,83 @@ describe("ListenPage", () => {
       }
     });
 
+    // Value: protects=#61 v18 a station page's Pick best holds the on-air row whose slug is the link's st, not merely the first row on that frequency, and its report names that station; fails_when=the click's lookup takes the first on-air row, or matches names loosely, so San Francisco's page ranks and reports for New York Radio; why_new=the shared-frequency test names the first row listed, so a first-row lookup passes it; seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=which receiver the path tests prefer (#61 replay)
+    it("holds the station the link names, not the first one on the air there", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      const both = (station: string, site: string, target: string) =>
+        ({ khz: 6_640, start: 0, end: 1440, days: "", station, lang: "E", target, site });
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [both("New York Radio", "USA-bg", "NAO"), both("San Francisco R. LDOC", "USA-dx", "Oc")],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      const receivers = [
+        { ...listed, snr: 30, lat: 51.0, lon: 13.65 },
+        { ...backup, snr: 10, lat: 45.5, lon: -73.6 },
+      ];
+      receiverList.data = { receivers };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=san-francisco-r-ldoc");
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      // Whichever receiver ranks first for San Francisco: this test is about the station, not the path.
+      const [last] = radio.tune.mock.lastCall as unknown as [{ host: string }];
+      const tuned = receivers.find((r) => r.host === last.host)!;
+      radio.status = { state: "listening", host: tuned.host, port: tuned.port, freqKhz: 6_640, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(60_000));
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      const [, , , pick] = submitReport.mock.lastCall!;
+      expect(pick).toMatchObject({ pickSource: "station", freqKhz: 6_640, station: "eibi:San Francisco R. LDOC@USA-dx" });
+      resetServerClock();
+    });
+
+    // Value: protects=#61 v18 a station page's Pick best still runs, by frequency alone as in v17, when its station can't be named: the link's st isn't on the air there, or the schedule never came and the 5 s wait ran out; a slug not on the air there reports no station; fails_when=a slug with no on-air row falls back to another station there, or the click does nothing without the schedule; why_new=the wait test checks only that the button shows, never what its click ranks or reports; seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=real load timing
+    it("ranks by frequency alone when the link's station can't be named", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      const both = (station: string, site: string, target: string) =>
+        ({ khz: 6_640, start: 0, end: 1440, days: "", station, lang: "E", target, site });
+      const freital = { ...listed, snr: 30, lat: 51.0, lon: 13.65 };
+      const montreal = { ...backup, snr: 10, lat: 45.5, lon: -73.6 };
+      receiverList.data = { receivers: [freital, montreal] };
+      const heardPick = (view: ReturnType<typeof render>) => {
+        act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+        expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
+        radio.status = { state: "listening", host: freital.host, port: freital.port, freqKhz: 6_640, mode: "usb" };
+        radio.heardAudio = true;
+        view.rerender(<ListenPage />);
+        act(() => vi.advanceTimersByTime(60_000));
+        fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+        const [, , , pick] = submitReport.mock.lastCall!;
+        expect(pick).toMatchObject({ pickSource: "station", rankPos: 0, freqKhz: 6_640 });
+        expect(pick).not.toHaveProperty("station");
+      };
+      // The page's station isn't on the air there; two others are, so the dial names none.
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [both("New York Radio", "USA-bg", "NAO"), both("San Francisco R. LDOC", "USA-dx", "Oc")],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=bbc");
+      heardPick(render(<ListenPage />));
+      // The schedule never comes: after the wait, the click still runs, by listed SNR.
+      cleanup();
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      radio.tune.mockClear();
+      schedule.data = undefined;
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      act(() => vi.advanceTimersByTime(5_000));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
+      resetServerClock();
+    });
+
     // Value: protects=a Find a station pick of another station replacing an earlier one on the same frequency detaches the earlier pick's Pick best run, so the next answer carries no context ranked for the earlier station (#61); fails_when=noteSearchPick only detaches when a signal pick ends, so New York Radio's run context rides on the answer after San Francisco is picked; why_new=/ship final review (native, specialist, 2026-12-03), owner chose the fix; seam=useRadio, useSchedule, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
     it("drops a Find a station Pick best run's context once another station there is picked", () => {
       vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
