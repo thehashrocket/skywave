@@ -1245,7 +1245,13 @@ describe("usePickBest with held receivers", () => {
 
 describe("stationChangeCounts", () => {
   const wwv = { slug: "wwv" };
-  const at = (station: string | null, freqKhz = 10_000, signalPick: unknown = null) => ({ station, freqKhz, signalPick });
+  // `bare`: the dial with no signal pick names the same station, or, with WWV picked on 10 MHz, none (WWVH shares it).
+  const at = (station: string | null, freqKhz = 10_000, signalPick: unknown = null, bare = signalPick === null ? station : null) => ({
+    station,
+    freqKhz,
+    signalPick,
+    bare,
+  });
 
   // Value: protects=owner's rule (2026-12-04) for which changes of the station on the dial end a Pick best run's claim on the answer: a slot, a Find a station pick or the schedule arriving count (same frequency, same signal pick, another station), while a dial move and the run clearing, as it starts, the WWV pick it ranked for keep the context (#61); fails_when=a dial move or the run's own signal-pick clear detaches it, or a slot change on the same frequency doesn't; why_new=#61 owner choices 2026-12-04 (keep context for cases 4-6, not a late schedule); seam=none; no_claim=the page feeds it the right values (page tests)
   it("counts a new station on the same frequency, not a dial move or a signal pick ending", () => {
@@ -1263,6 +1269,13 @@ describe("stationChangeCounts", () => {
   it("exempts only the signal pick the starting run cleared", () => {
     expect(stationChangeCounts(at("wwv", 10_000, wwv), at(null, 10_000, null))).toBe(true);
     expect(stationChangeCounts(at("wwv", 10_000, wwv), at(null, 10_000, null), { slug: "wwv" })).toBe(true);
+  });
+
+  // Value: protects=owner choice 2026-12-04 (review round 2): a slot or schedule change landing in the same render as a starting run's own signal-pick clear still counts, so the run doesn't keep WWV's context once the dial names another station there (#61); fails_when=the own-clear exemption hides the whole render's change, not just what the clear explains; why_new=pre-landing review round 2 (Codex adversarial blocker, native adversarial 1); seam=none; no_claim=the page feeds it the right `bare` (page tests)
+  it("counts a station change in the same render as the run's own clear", () => {
+    expect(stationChangeCounts(at("wwv", 10_000, wwv), at("eibi:New York Radio@USA-bg", 10_000, null), wwv)).toBe(true);
+    // The clear alone, with WWV the only station there: the dial still names WWV.
+    expect(stationChangeCounts(at("wwv", 10_000, wwv, "wwv"), at("wwv", 10_000, null), wwv)).toBe(false);
   });
 
   // Value: protects=owner ruling 2026-12-04 (review finding 2): only a cleared signal pick keeps a run's context through a station change; a map Tune on a catalog row while listening sets a new signal pick in the same render as the station change, and that still counts (#61); fails_when=any signal-pick change, not just a clear, hides the station change; why_new=pre-landing review pass 1 finding 2; seam=none; no_claim=the page feeds it the right values (page tests)

@@ -103,8 +103,11 @@ export type PickOutcome = "played" | "gave_up" | "service" | "full" | "stopped";
  */
 export const WATCH_MS = 15_000; // README "Using it" quotes this number too.
 
-/** What the page names on the dial for followStation, and what it can change from. */
-export type DialStation = { station: string | null; freqKhz: number; signalPick: unknown };
+/**
+ * What the page names on the dial for followStation, and what it can change
+ * from. `bare` is the station the dial would name without the signal pick.
+ */
+export type DialStation = { station: string | null; freqKhz: number; signalPick: unknown; bare: string | null };
 
 /**
  * Whether the station on the dial changed in a way that ends a run's claim on
@@ -112,10 +115,13 @@ export type DialStation = { station: string | null; freqKhz: number; signalPick:
  * or map pick, or the schedule arriving. Not when the dial moved
  * (forgetOffFrequency handles that) or when the change is a run clearing, as it
  * started, the signal pick it was ranked for (`runCleared`, that pick): those
- * keep the run's context. Any other cleared signal pick counts.
+ * keep the run's context. Any other cleared signal pick counts, and so does a
+ * slot or schedule change landing in the same render as the run's own clear:
+ * the clear excuses only the station the dial names without the pick.
  */
 export function stationChangeCounts(prev: DialStation, next: DialStation, runCleared: unknown = null): boolean {
-  const ownClear = runCleared !== null && prev.signalPick === runCleared && next.signalPick === null;
+  const ownClear =
+    runCleared !== null && prev.signalPick === runCleared && next.signalPick === null && next.station === prev.bare;
   return prev.freqKhz === next.freqKhz && !ownClear && prev.station !== next.station;
 }
 

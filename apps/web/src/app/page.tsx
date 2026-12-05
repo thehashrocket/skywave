@@ -1823,7 +1823,12 @@ export default function ListenPage() {
   const offerStation = clock === null ? null : pathStation;
   // A run ranked for one station loses its claim on the answer once a slot, a
   // Find a station pick or the schedule names another there (stationChangeCounts, #61).
-  const dialNow: DialStation = { station: pathStation?.slug ?? null, freqKhz, signalPick };
+  // Without the signal pick: what a run clearing it, as it starts, leaves the dial naming.
+  const bareStation = useMemo(
+    () => (signalPick ? (transmitterFor(freqKhz, searchPickRef.current, null)?.slug ?? null) : (pathStation?.slug ?? null)),
+    [transmitterFor, freqKhz, clock, searchPick, signalPick, pathStation],
+  );
+  const dialNow: DialStation = { station: pathStation?.slug ?? null, freqKhz, signalPick, bare: bareStation };
   const dialBefore = useRef(dialNow);
   useEffect(() => {
     const before = dialBefore.current;
