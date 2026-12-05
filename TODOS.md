@@ -161,6 +161,28 @@
 
 ## Web app
 
+### After the station-follow deploy: count pick version 17 in #61 (#61)
+
+**What:** Once this release deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 17 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 17 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 17. Version 17 ranks as 16 does; it changes when a choice is kept: a run ranked for one station (Listen, link, search, browse, station page, a World map Tune, the better-receiver offer) loses its context once the station on the dial becomes another, and a map Tune keeps none unless the dial names its row's own station and site, so a v17 answer's context was ranked for the station on the dial when it was asked, while a v16 answer on a shared frequency may carry a run ranked for another station there. The `apps/web/prisma/schema.prisma` comments already say "2 to 17".
+
+**Why:** Every Pick best answer from a current tab carries version 17 after the deploy; a filter that stops at 16 silently drops them all. The bump (owner, 2026-12-04) is what lets the replay tell pre-fix v16 answers from post-fix ones without leaning on the deploy time alone.
+
+**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph. The SQL file is local analysis data, outside this worktree.
+
+**Effort:** XS
+**Priority:** P1
+
+### Pick context version 17: the gaps the station-follow release left open (#61)
+
+**What:** Decide, case by case, whether each known v17 gap needs a fix or only a line in the #61 query notes. Context dropped (the answer is saved without it): a slot flip or the schedule loading under a prompt already on screen; a "Switch to …" before the clock is measured, including one whose run never starts; a station page holding two picks when one clears; a stale station-change effect resetting the own-clear flag; a schedule (or the Priyom copy) arriving just after an early click; a null-to-null station change on the dial. Kept but read loosely: a run that clears its own signal pick keeps context ranked for that pick while the dial names another station or the WWV/WWVH group question (the docblock and the TODO above say "ranked for the station on the dial", which this case doesn't meet); a World map Tune on a row with no transmitter goes through the same exception; a same-receiver rerun under an open prompt keeps the older ranking for the same station; AM/USB mode isn't part of a run's identity; station-page "Pick best for N kHz" links carry no station, so a shared frequency ranks for the dial's station.
+
+**Why:** The 0.77.3.0 ship (2026-12-04 and 12-05) left them open. The owner ruled the ones reviewers marked blocking (prompt on screen, pre-clock switch, null-to-null change, mode, station-page links, same-receiver rerun) as notes under the owner's rule that only a reachable wrong-station case gets a fix; the rest were non-blocking review notes. The #61 replay needs to know which v17 rows can lack context, and which carry context for one station of a shared frequency.
+
+**Context:** `apps/web/src/lib/use-pick-best.ts` (`stationChangeCounts`, `followStation`, `tuneCandidate`), `apps/web/src/app/page.tsx` (`switchToBetter`, `keptPick`, map Tune, station-change effect), `apps/web/src/lib/station-pages.ts` (`pick=1` links), `apps/web/src/lib/pick-context.ts` (v17 docblock).
+
+**Effort:** S
+**Priority:** P2
+
 ### Strong signals now: size the finished note for a 3-digit hidden count (#237 follow-up)
 
 **What:** In `apps/web/src/components/SignalList.tsx`, the second `.signals-sizer` copy reads "20 digital or noise signals aren't listed." The radio service doesn't cap `hidden` (`apps/radio/skywave_radio/scan.py` `summarize`), so a noisy or jammed receiver can report 100 or more. That finished note is then a character longer than its size copy, and at some widths its last line is cut by `contain: size; overflow: hidden` with no tooltip. Use a 3-digit count in the sizer (for example "999 …"), and correct the comment over `.signals-note > [role="status"]` in `globals.css`, which says long counts get a title (only the error note has one).
@@ -171,26 +193,6 @@
 
 **Effort:** S
 **Priority:** P3
-**Depends on:** None
-
-### Flaky test: station changes page sometimes sees a third refresh section
-
-**What:** `apps/web/src/app/stations/[slug]/page.test.tsx:347`, "schedule changes (#127) > lists the changes by refresh, and renders without them when the log can't be read", failed once on branch `worktree-issue_200` (2026-11-29):
-
-```
-AssertionError: expected [ <section …(1)>…(2)</section>, …(2) ] to have a length of 2 but got 3
- ❯ src/app/stations/[slug]/page.test.tsx:347:22
-    expect(sections).toHaveLength(2);
-```
-
-It failed 1 of 4 full `pnpm test:web` runs, the one that ran while the radio suite was also running. It passed 3 of 3 runs of the file alone and 2 of 2 later full runs. Suspected cause, not proven: the test before it (around line 334) leaves a read that never settles on purpose, and a late render from it may leave a third `region` in the DOM.
-
-**Why:** An intermittent red web lane fails CI or /ship on PRs that never touched the web app.
-
-**Context:** Look at whether the line-334 test's pending read or a late render survives `cleanup()` and `vi.resetModules()`. Check by running the file under load (`--sequence.shuffle`, or alongside `pnpm test:radio`).
-
-**Effort:** S
-**Priority:** P0
 **Depends on:** None
 
 ### Next-season preview: confirm HFCC's A27 zip address (#130 follow-up)
@@ -713,20 +715,6 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Priority:** P3
 **Depends on:** None
 
-### After the utility-reach deploy: count pick version 15 in #61 (#61)
-
-**What:** Once the Find a station pick and utility reach deploy, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 15 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 15 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 15, splitting at 14 and at 15 anything that reads the ranked order: from 15 a path ranking on a shared frequency can follow the station picked in Find a station, and an EiBi row Find a station tunes in USB (`clickMode`) is judged with a 4,000 km reach (`UTILITY_MAX_KM`) instead of 8,000. The `apps/web/prisma/schema.prisma` comments already say "2 to 15".
-
-Which station a version 15 run was judged by isn't stored, and unlike 14 a shared-frequency pick can't be inferred from the schedule: the replay can still infer the reach (USB-tuned row or not) for a frequency with one placed station, but should treat a v15 run on a shared frequency whose candidates follow neither station's path order as unknown. Only the ranked order tells a v15 path-ranked run from one ranked by listed SNR, and until the next item lands a few v15 answers on a shared frequency can carry a run ranked for another station there, so treat v15 shared-frequency rows with care.
-
-**Why:** Every Pick best answer from a current tab carries version 15 after the deploy; a filter that stops at 14 drops them all, and without the cutoff they're labelled by the wrong rules.
-
-**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph, `stationOnDial` in `apps/web/src/lib/better-receiver.ts`. The SQL file is local analysis data, outside this worktree.
-
-**Effort:** XS
-**Priority:** P1
-**Depends on:** The utility-reach deploy
-
 ### World map: say "Tuned to" only once the retune is accepted
 
 **What:** A map Tune while listening says "Tuned to 9,535 kHz, Deutsche Welle" at once, but `changeFreq` only queues the retune; if the playing receiver can't cover the frequency, the service refuses it and the dial snaps back (`page.tsx`, the rollback on a refused retune), so the line was wrong. Say "Tuning to …" first and "Tuned to …" once the service accepts the retune (nothing, or the page's own message, on a refusal).
@@ -813,18 +801,6 @@ Which station a version 15 run was judged by isn't stored, and unlike 14 a share
 **Priority:** P3
 **Depends on:** The World map deploy, and some listener use of the map cards
 
-### Pick best: remember which station a run was ranked for (#61)
-
-**What:** Have a Pick best run remember, in the browser only, the station it was ranked for (the `transmitterAt` result's slug or name, or none for a listed-SNR run), and detach the run (`detach` in `apps/web/src/lib/use-pick-best.ts`) whenever the station the question or offer now goes by differs from it, instead of the per-click checks in `noteSearchPick` (`apps/web/src/app/page.tsx`).
-
-**Why:** A "Did you hear it?" answer can still carry a context ranked for a different station on the same frequency. Two sequences found in the 0.72.0.0 final review: Pick best for New York Radio, a click on a row that isn't on yet (the pick clears without a detach), then San Francisco picked by name; and a plain Pick best on 6,640 kHz while only New York Radio is on, then San Francisco comes on and is picked by name. Each per-click patch in that review exposed a neighbouring case, because the run never knows its station.
-
-**Context:** Owner chose to ship 0.72.0.0 with this as a follow-up (2026-12-03). No database change: the station stays out of the stored context (owner: "Don't store it"). Cover both sequences above with page tests asserting the answer goes without context. A related older path: `listenAt` with no receiver list calls `forgetPick`, not `detach`.
-
-**Effort:** S
-**Priority:** P1
-**Depends on:** None
-
 ### Update bar: live check on the next listener release (#225 follow-up)
 
 **What:** Before merging the first listener release after #225, open the live site in a tab (on the build that has the update bar) with nothing playing. Merge, wait for the deploy, then go back to that tab. Within a few seconds of the tab becoming visible, or 10 minutes at most, the bar should appear and read "skywave has new features. Reload to get them." If it never appears, check Vercel Skew Protection (it pins an old tab's requests to its own deployment) and whether `x-skywave-build` reaches the browser on a HEAD to `/api/trpc/clock`. Also note `x-skywave-build` before and after the next radio- or docs-only merge: it should not change, and no bar should show (the build id hashes the web app's source, `webBuildId` in `apps/web/next.config.ts`).
@@ -879,6 +855,55 @@ Which station a version 15 run was judged by isn't stored, and unlike 14 a share
 **Depends on:** none
 
 ## Completed
+
+### Pick best: remember which station a run was ranked for (#61)
+
+**What:** Have a Pick best run remember, in the browser only, the station it was ranked for (the `transmitterAt` result's slug, or null for a listed-SNR run), and detach the run (`detach` in `apps/web/src/lib/use-pick-best.ts`) whenever the station the question or offer now goes by differs from it, instead of the earlier-pick check in `noteSearchPick` (`apps/web/src/app/page.tsx`).
+
+**Why:** A "Did you hear it?" answer can still carry a context ranked for a different station on the same frequency. Two sequences found in the 0.72.0.0 final review: Pick best for New York Radio, a click on a row that isn't on yet (the pick clears without a detach), then San Francisco picked by name; and a plain Pick best on 6,640 kHz while only New York Radio is on, then San Francisco comes on and is picked by name. Each per-click patch in that review exposed a neighbouring case, because the run never knows its station.
+
+**Context:** Owner chose to ship 0.72.0.0 with this as a follow-up (2026-12-03). No database change: the station stays out of the stored context (owner: "Don't store it"). Cover both sequences above with page tests asserting the answer goes without context. The no-list `listenAt` path called `forgetPick`; it now detaches too.
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** None
+**Completed:** 2026-12-04. Runs ranked through `transmitterAt` (and a World map Tune with nothing playing, which asks the same rule for the row it picks, `transmitterFor`) remember its slug; `followStation` detaches on a mismatch when the station on the dial changes on the same frequency (`stationChangeCounts`), unless the change is the starting run clearing the signal pick it was ranked for. Owner (2026-12-04): a slot, a Find a station or map pick or a late schedule detaches; a dial move and a run clearing the signal pick it ranked for keep their context; a map Tune keeps none unless the dial names its row's own station and site (not on the air, its station on the air only from another site, from several sites in different languages, or drawn at a site the dial doesn't name when two sites in one language merge into the first listed); an offer switch before the clock is measured keeps its listed-SNR order and goes without context when the dial names a station; `noteSearchPick` keeps its earlier-pick check for runs that aren't tracked. `PICK_CONTEXT_VERSION` is 17. Page tests cover both sequences and the map Tune ones.
+
+### Flaky test: station changes page sometimes sees a third refresh section
+
+**What:** `apps/web/src/app/stations/[slug]/page.test.tsx:347`, "schedule changes (#127) > lists the changes by refresh, and renders without them when the log can't be read", failed once on branch `worktree-issue_200` (2026-11-29):
+
+```
+AssertionError: expected [ <section …(1)>…(2)</section>, …(2) ] to have a length of 2 but got 3
+ ❯ src/app/stations/[slug]/page.test.tsx:347:22
+    expect(sections).toHaveLength(2);
+```
+
+It failed 1 of 4 full `pnpm test:web` runs, the one that ran while the radio suite was also running. It passed 3 of 3 runs of the file alone and 2 of 2 later full runs. Suspected cause, not proven: the test before it (around line 334) leaves a read that never settles on purpose, and a late render from it may leave a third `region` in the DOM.
+
+**Why:** An intermittent red web lane fails CI or /ship on PRs that never touched the web app.
+
+**Context:** Look at whether the line-334 test's pending read or a late render survives `cleanup()` and `vi.resetModules()`. Check by running the file under load (`--sequence.shuffle`, or alongside `pnpm test:radio`).
+
+**Effort:** S
+**Priority:** P0
+**Depends on:** None
+**Completed:** 2026-12-04. Not the never-settling read: the test's change-log fixture called `Date.now()` once per row, so a millisecond tick between the two rows of one refresh (likelier under load) gave them different `at`s and `byRefresh` (keyed by `at|refreshHash`) split it into three sections. Reproduced every time with a clock that ticks on each read; the fixture now takes one reading per read, as the real write gives one refresh one `at`.
+
+### After the utility-reach deploy: count pick version 15 in #61 (#61)
+
+**What:** Once the Find a station pick and utility reach deploy, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 15 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 15 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 15, splitting at 14 and at 15 anything that reads the ranked order: from 15 a path ranking on a shared frequency can follow the station picked in Find a station, and an EiBi row Find a station tunes in USB (`clickMode`) is judged with a 4,000 km reach (`UTILITY_MAX_KM`) instead of 8,000. The `apps/web/prisma/schema.prisma` comments already say "2 to 15".
+
+Which station a version 15 run was judged by isn't stored, and unlike 14 a shared-frequency pick can't be inferred from the schedule: the replay can still infer the reach (USB-tuned row or not) for a frequency with one placed station, but should treat a v15 run on a shared frequency whose candidates follow neither station's path order as unknown. Only the ranked order tells a v15 path-ranked run from one ranked by listed SNR, and until the next item lands a few v15 answers on a shared frequency can carry a run ranked for another station there, so treat v15 shared-frequency rows with care.
+
+**Why:** Every Pick best answer from a current tab carries version 15 after the deploy; a filter that stops at 14 drops them all, and without the cutoff they're labelled by the wrong rules.
+
+**Context:** `apps/web/src/lib/pick-context.ts` (`PICK_CONTEXT_VERSION` docblock), README's pickVersion paragraph, `stationOnDial` in `apps/web/src/lib/better-receiver.ts`. The SQL file is local analysis data, outside this worktree.
+
+**Effort:** XS
+**Priority:** P1
+**Depends on:** The utility-reach deploy
+**Completed:** 2026-12-03. v15 live 2026-12-03 22:38:48 UTC (d54ac17, PR #234), posted on #61 with v16; the SQL IN list and block 1 cutoff were applied with v16's (see "After the World map deploy" below). Moved here 2026-12-04.
 
 ### After the World map deploy: count pick version 16 in #61 (#61)
 

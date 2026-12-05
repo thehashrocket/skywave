@@ -3336,8 +3336,15 @@ describe("ListenPage", () => {
       expect(line().textContent).toBe("");
     });
 
-    // Value: protects=#61 a map Tune's run is recorded as source "map" (pick version 16), so it can be told from a station page's "station" run, which ranks differently; fails_when=the map Tune reuses "station" or another source; why_new=/review cycle 2 (adversarial: map runs mixed into "station"); seam=useRadio, MapPanel and useSubmitReport mocked; no_claim=the server's checks (reports.test)
+    // Value: protects=#61 a map Tune's run is recorded as source "map" (pick version 17), so it can be told from a station page's "station" run, which ranks differently; fails_when=the map Tune reuses "station" or another source; why_new=/review cycle 2 (adversarial: map runs mixed into "station"); seam=useRadio, MapPanel and useSubmitReport mocked; no_claim=the server's checks (reports.test)
     it('sends a map Tune\'s context as source "map"', () => {
+      // The map draws a row at the site its schedule row names (the dial names that station there).
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 9_580, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm", site: "K" }],
+        sites: { K: { lat: 36.3, lon: 127.4 } },
+      };
       mapTuneRow.current = {
         ...mapRow,
         key: "eibi:K|9580|KBS World Radio|E",
@@ -3364,7 +3371,7 @@ describe("ListenPage", () => {
       view.rerender(<ListenPage />);
       act(() => vi.advanceTimersByTime(60_000));
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-      expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "map", version: 16, freqKhz: 9_580 });
+      expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "map", version: 17, freqKhz: 9_580 });
     });
 
     // Value: protects=a drawer Pick best run's answer carries its own source, not "beacon" or none (#61); fails_when=the drawer call site passes the wrong source or answerReception drops the context; why_new=only beacon source was tested; seam=useRadio, picker and useSubmitReport mocked; no_claim=the server's checks (reports.test)
@@ -4035,6 +4042,408 @@ describe("ListenPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
       // The run was ranked for New York Radio alone, so the answer goes without its context (#61).
       expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
+    // New York Radio and San Francisco R. LDOC on 6,640 kHz from `sfStart` (minutes UTC), and `extra` rows.
+    const sharedSixSixForty = (sfStart: number, extra: Broadcast[] = []) => {
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [
+          { khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" },
+          {
+            khz: 6_640,
+            start: sfStart,
+            end: 1440,
+            days: "",
+            station: "San Francisco R. LDOC",
+            lang: "E",
+            target: "Oc",
+            site: "USA-dx",
+          },
+          ...extra,
+        ],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      const freital = { ...listed, snr: 30, lat: 51.0, lon: 13.65 };
+      const montreal = { ...backup, snr: 10, lat: 45.5, lon: -73.6 };
+      receiverList.data = { receivers: [freital, montreal] };
+      return montreal;
+    };
+
+    // Value: protects=a Find a station Pick best run ranked for New York Radio is detached after a click on a row there that isn't on yet (which clears the pick without a detach) and San Francisco is then picked by name, so the answer carries no context ranked for New York Radio (#61); fails_when=the run doesn't remember its station and only per-click checks detach it (the not-on-yet click leaves no earlier pick to compare); why_new=TODOS P1 "Pick best: remember which station a run was ranked for", sequence 1 from the 0.72.0.0 final review; seam=useRadio, useSchedule, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("drops a Find a station run's context after a not-yet-on row, then another station picked there", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      const montreal = sharedSixSixForty(0, [
+        { khz: 6_640, start: 1260, end: 1320, days: "", station: "Later Radio", lang: "E", target: "NAO", site: "USA-bg" },
+      ]);
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      const view = render(<ListenPage />);
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "new york" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      const { mode } = (radio.tune.mock.lastCall as unknown as [{ mode: "usb" }])[0];
+      radio.status = { state: "listening", host: montreal.host, port: montreal.port, freqKhz: 6_640, mode };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(20_000));
+      // A row there that isn't on the air until 21:00: the pick clears.
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "later radio" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      // Then San Francisco picked by name on the same frequency.
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "san francisco" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => vi.advanceTimersByTime(62_000));
+      expect(line().textContent).toMatch(/San Francisco R\. LDOC/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
+    // Value: protects=a plain Pick best ranked for New York Radio, the one station on 6,640 kHz, is detached once San Francisco's slot starts there, so a later answer (San Francisco picked by name) carries no context ranked for New York Radio (#61); fails_when=the run doesn't remember its station, so with no earlier Find a station pick nothing detaches it; why_new=TODOS P1 "Pick best: remember which station a run was ranked for", sequence 2 from the 0.72.0.0 final review; owner chose detaching on a slot change (2026-12-04); seam=useRadio, useSchedule, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("drops a plain Pick best run's context once another station comes on the air there", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30, 30));
+      resetServerClock();
+      // San Francisco comes on at 19:31, half a minute after the run.
+      const montreal = sharedSixSixForty(19 * 60 + 31);
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 6_640, mode: "usb" }));
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen" })));
+      radio.status = { state: "listening", host: montreal.host, port: montreal.port, freqKhz: 6_640, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(40_000));
+      // San Francisco's slot has started; then it's picked by name.
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "san francisco" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => vi.advanceTimersByTime(62_000));
+      expect(line().textContent).toMatch(/San Francisco R\. LDOC/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
+    // Value: protects=a blank Listen run ranked by listed SNR before the schedule loaded is detached once the schedule arrives naming New York Radio on the dial, so its answer carries no context (owner 2026-12-04: a late schedule detaches, #61); fails_when=the page's station-change effect skips a change from "nothing named" or misses a schedule update; why_new=the page tests cover a slot start and Find a station picks, not the schedule arriving; seam=useRadio, useSchedule, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("drops a listed-SNR run's context once the schedule arrives naming a station there", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      // New York Radio alone on 6,640 kHz now (San Francisco only from 23:59).
+      sharedSixSixForty(1439);
+      const loaded = schedule.data;
+      schedule.data = undefined;
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 6_640, mode: "usb" }));
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen" })));
+      const { host, port } = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number }])[0];
+      radio.status = { state: "listening", host, port, freqKhz: 6_640, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      // The schedule arrives after the run ranked by listed SNR: it names New York Radio on the dial.
+      schedule.data = loaded;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(62_000));
+      expect(line().textContent).toMatch(/New York Radio/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
+    // Value: protects=a Pick best run ranked for New York Radio keeps its claim through a hand dial move away and back while it still finds audio, so the receiver it moves on to is credited to it (owner 2026-12-04: a dial move keeps the context, #61); fails_when=the station-change effect ignores the frequency, so the move onto a dial naming nothing detaches the run; why_new=stationChangeCounts' unit row can't show the run survives the page's effect; seam=useRadio, useSchedule, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("keeps a run's context through a dial move away and back while it finds audio", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      // New York Radio alone on 6,640 kHz now (San Francisco only from 23:59).
+      sharedSixSixForty(1439);
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 6_640, mode: "usb" }));
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen" })));
+      const first = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number }])[0];
+      radio.status = { state: "connecting", host: first.host, port: first.port };
+      view.rerender(<ListenPage />);
+      // Off New York Radio's frequency by hand and back, while the first receiver still connects.
+      const dial = screen.getByRole("slider", { name: "Tuning dial" });
+      act(() => fireEvent.keyDown(dial, { key: "ArrowUp" }));
+      act(() => fireEvent.keyDown(dial, { key: "ArrowDown" }));
+      // The first receiver is full: the run moves on by itself.
+      radio.status = { state: "error", code: "busy", message: "full", host: first.host, port: first.port };
+      view.rerender(<ListenPage />);
+      const next = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number }])[0];
+      expect(next.host).not.toBe(first.host);
+      radio.status = { state: "listening", host: next.host, port: next.port, freqKhz: 6_640, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(62_000));
+      expect(line().textContent).toMatch(/New York Radio/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "listen", rankPos: 1, freqKhz: 6_640 });
+      resetServerClock();
+    });
+
+    // Map Tune (nothing playing) on New York Radio's row drawn at its Bargersville site, then playing.
+    const mapTuneNewYork = (row: { station: string; listed: string }, site = "USA-bg") => {
+      const eibiSite = `eibi:${site}`;
+      const r = { ...mapRow, key: `${eibiSite}|6640|${row.station}|E`, khz: 6_640, ...row };
+      mapTuneRow.current = r;
+      mapTuneSite.current = {
+        key: eibiSite,
+        source: "eibi",
+        ...(site === "USA-bg" ? { lat: 39.75, lon: -74.3917, name: "Bargersville" } : { lat: 38.3794, lon: -121.7639, name: "Dixon" }),
+        confidence: "known",
+        label: site,
+        rows: [r],
+      };
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "map tune" })));
+      const { host, port, mode } = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number; mode: "am" }])[0];
+      radio.status = { state: "listening", host, port, freqKhz: 6_640, mode };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(20_000));
+    };
+
+    // Value: protects=a map Tune's run from New York Radio's site (nothing playing) is detached once San Francisco is picked by name on the same frequency, so the answer carries no context ranked for New York Radio (#61); fails_when=neither followStation (the map run's station) nor noteSearchPick's earlier-pick check detaches it; why_new=pre-landing review pass 1 finding 1 (owner 2026-12-04: restore the check), kept once map runs were tracked by station; seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, system time set; no_claim=which of the two checks fires first, the path tests' accuracy (#61)
+    it("drops a map Tune run's context once another station is picked by name there", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      sharedSixSixForty(0);
+      mapTuneNewYork({ station: "New York Radio", listed: "New York Radio" });
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "san francisco" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => vi.advanceTimersByTime(62_000));
+      expect(line().textContent).toMatch(/San Francisco R\. LDOC/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
+    // Value: protects=a map Tune's run from New York Radio's site follows the station on the dial (owner 2026-12-04: track map runs by station), so a click on a row there that isn't on yet (which clears the held pick and leaves no earlier pick to compare) followed by San Francisco picked by name detaches it, and the answer carries no context ranked for New York Radio (#61); fails_when=the map run has no station, so only noteSearchPick's earlier-pick check covers it; why_new=final review (Codex: map-at-site run, not-yet-on row, then another station); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it("drops a map Tune run's context after a not-yet-on row, then another station picked there", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      sharedSixSixForty(0, [
+        { khz: 6_640, start: 1260, end: 1320, days: "", station: "Later Radio", lang: "E", target: "NAO", site: "USA-bg" },
+      ]);
+      mapTuneNewYork({ station: "New York Radio", listed: "New York Radio" });
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "later radio" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "san francisco" } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => vi.advanceTimersByTime(62_000));
+      expect(line().textContent).toMatch(/San Francisco R\. LDOC/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
+    // Value: protects=a map Tune's run on a row that isn't on the air now is ranked from that row's site while the dial can't name it, so its answer goes without context (owner 2026-12-04, #61), while a map Tune on a row that is on the air keeps it; fails_when=the off-air row's run takes the dial's station (another broadcaster's) and its context rides on that answer, or an on-air map run loses its context; why_new=final review fix (map runs tracked by station); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it.each([
+      ["Later Radio", false],
+      ["New York Radio", true],
+    ])("files a map Tune run's context on %s only when its row is on the air", (station, kept) => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      // New York Radio alone on the air (San Francisco from 23:59); Later Radio from 21:00.
+      sharedSixSixForty(1439, [
+        { khz: 6_640, start: 1260, end: 1320, days: "", station: "Later Radio", lang: "E", target: "NAO", site: "USA-bg" },
+      ]);
+      mapTuneNewYork({ station, listed: station });
+      act(() => vi.advanceTimersByTime(62_000));
+      // The off-air row's run wasn't ranked for New York Radio, so the offer may argue first.
+      const notNow = screen.queryByRole("button", { name: "Not now" });
+      if (notNow) {
+        fireEvent.click(notNow);
+        act(() => vi.advanceTimersByTime(62_000));
+      }
+      expect(line().textContent).toMatch(/New York Radio/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      if (kept) expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "map" });
+      else expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
+    // Value: protects=a map Tune run keeps its context only when the dial names the clicked row's own station and site: New York Radio's off-air Dixon row (its Bargersville row on the air) or New York Radio on the air from both sites in two languages (the dial names none), or its Dixon row while both sites are on the air in one language (the dial names Bargersville, listed first), goes without context (owner 2026-12-04, #61); fails_when=the run keeps context whenever the station is held by name, so it is filed under another site's station or under none; why_new=pre-landing review pass 1 (Codex structured P1 and adversarial); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, system time set; no_claim=the path tests' accuracy (#61)
+    it.each([
+      ["its station is on the air only from another site", "USA-dx", 1260, "E"],
+      // Two sites in one language merge into the first listed (scheduledBetween); in two, the dial names none.
+      ["its station is on the air from two sites in two languages", "USA-bg", 0, "F"],
+      // In one language the dial names the first-listed site, so the other site's row goes without (owner 2026-12-04).
+      ["it is drawn at the site the dial doesn't name, both on the air in one language", "USA-dx", 0, "E"],
+    ])("files no map Tune context when %s", (_case, clicked, dixonStart, dixonLang) => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      sharedSixSixForty(1439, [
+        { khz: 6_640, start: dixonStart, end: 1440, days: "", station: "New York Radio", lang: dixonLang, target: "NAO", site: "USA-dx" },
+      ]);
+      mapTuneNewYork({ station: "New York Radio", listed: "New York Radio" }, clicked);
+      act(() => vi.advanceTimersByTime(62_000));
+      const notNow = screen.queryByRole("button", { name: "Not now" });
+      if (notNow) {
+        fireEvent.click(notNow);
+        act(() => vi.advanceTimersByTime(62_000));
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
+    // Value: protects=a blank Listen run on 10,000 kHz (WWV, WWVH and EiBi rows share it, so no station is named) is detached when, while listening, a map Tune on WWV's catalog row names WWV in the same render that sets WWV as the signal pick, so the answer carries no listed-SNR context (#61); fails_when=stationChangeCounts lets any signal-pick change, not only a clear, hide the station change; why_new=pre-landing review pass 1 finding 2 (owner 2026-12-04: fix it); seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, fake timers; no_claim=which question the page asks (its own tests)
+    it("drops a run's context when a map Tune names a catalog station there while listening", () => {
+      timeSignals10();
+      receiverList.data = { receivers: [listed, backup] };
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 10_000, mode: "am" }));
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen" })));
+      const first = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number }])[0];
+      radio.status = { state: "listening", host: first.host, port: first.port, freqKhz: 10_000, mode: "am" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(16_000));
+      mapTuneRow.current = { ...mapRow, key: "wwv", slug: "wwv", khz: 10_000, mode: "am", station: "WWV", listed: "WWV" };
+      mapTuneSite.current = null;
+      act(() => fireEvent.click(screen.getByRole("button", { name: "map tune" })));
+      act(() => vi.advanceTimersByTime(62_000));
+      const heard = screen.getAllByRole("button").find((b) => /^Heard/.test(b.textContent ?? ""));
+      fireEvent.click(heard!);
+      const calls = [...submitReport.mock.calls, ...submitGroupReport.mock.calls];
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.at(-1)![3]).toBeUndefined();
+    });
+
+    // Value: protects=a map Tune on WWV's catalog row with nothing playing, WWV on the air on 10,000 kHz (shared with WWVH and EiBi rows), keeps its "map" context in the answer (#61); fails_when=tuneStation's on-air check treats an on-air catalog row as off the air (the held Find a station pick decides it here), so catalog map Tunes are detached; why_new=the map Tune context tests cover EiBi rows at a site only; seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, fake timers; no_claim=which question the page asks (its own tests)
+    it("keeps a catalog map Tune run's context when its station is on the air", () => {
+      timeSignals10();
+      receiverList.data = { receivers: [listed, backup] };
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 10_000, mode: "am" }));
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      mapTuneRow.current = { ...mapRow, key: "wwv", slug: "wwv", khz: 10_000, mode: "am", station: "WWV", listed: "WWV" };
+      mapTuneSite.current = null;
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "map tune" })));
+      const first = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number }])[0];
+      radio.status = { state: "listening", host: first.host, port: first.port, freqKhz: 10_000, mode: "am" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(62_000));
+      const heard = screen.getAllByRole("button").find((b) => /^Heard/.test(b.textContent ?? ""));
+      fireEvent.click(heard!);
+      const calls = [...submitReport.mock.calls, ...submitGroupReport.mock.calls];
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.at(-1)![3]).toMatchObject({ pickSource: "map", freqKhz: 10_000 });
+    });
+
+    // Value: protects=a Pick best from the error link after WWV's Listen, ranked for WWV, keeps its context although starting it clears the WWV pick and leaves WWV and WWVH sharing the dial (owner 2026-12-04, #61); fails_when=the station-change effect stops comparing the signal pick, so the run's own clear detaches it; why_new=stationChangeCounts' unit row can't show the page passes the signal pick; seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
+    it("keeps a Pick best run's context after it clears the WWV Listen pick it was ranked for", () => {
+      timeSignals10();
+      receiverList.data = { receivers: [listed, backup] };
+      window.history.replaceState(null, "", "/?f=10000&m=am&sig=wwv");
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen" })));
+      const first = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number }])[0];
+      radio.status = { state: "listening", host: first.host, port: first.port, freqKhz: 10_000, mode: "am" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(16_000)); // Past the 15 s watch (WATCH_MS).
+      // The receiver drops out; its error offers Pick best, ranked for WWV, the pick still standing.
+      radio.status = { state: "error", code: "down", message: "down", host: first.host, port: first.port };
+      radio.heardAudio = false;
+      view.rerender(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best receiver" })));
+      const { host, port } = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number }])[0];
+      radio.status = { state: "listening", host, port, freqKhz: 10_000, mode: "am" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(62_000));
+      // The run cleared the WWV pick, so the question asks which was heard; the run's context stays.
+      expect(line().textContent).toMatch(/^Which did you hear on the receiver .* on 10,000 kHz: WWV or WWVH\?/);
+      fireEvent.click(screen.getByRole("button", { name: "Heard WWV (a man's voice)" }));
+      expect((submitGroupReport.mock.lastCall as unknown[])[3]).toMatchObject({ pickSource: "link" });
+    });
+
+    // Value: protects=a GhostNet Listen with no receiver list while a Pick best run is still finding audio on that frequency detaches the run, so the receiver it moves on to is not credited to it in the answer (#61); fails_when=listenAt's no-list branch only forgets the current choice (forgetPick), so the run's next tune records a fresh context; why_new=the no-list tests cover an earlier, finished choice only; seam=useRadio, useSchedule, the list hook and both submit hooks mocked, system time set; no_claim=the GhostNet no-start path with a list (its own test)
+    it("drops a running Pick best's context once a GhostNet Listen there finds no list", () => {
+      vi.setSystemTime(Date.UTC(2026, 10, 27, 1, 10, 3));
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 7_107, start: 0, end: 1440, days: "", station: "Test Station", lang: "E", target: "NAm" }],
+      };
+      const list = { receivers: [listed, backup] };
+      receiverList.data = list;
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 7_107, mode: "usb" }));
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "pick best" })));
+      const first = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number }])[0];
+      radio.status = { state: "connecting", host: first.host, port: first.port };
+      view.rerender(<ListenPage />);
+      // The list goes missing while the run waits on its first receiver; GhostNet Listen on the same frequency.
+      receiverList.data = undefined;
+      view.rerender(<ListenPage />);
+      openSectionStrip("ghostnet");
+      act(() =>
+        fireEvent.click(screen.getByRole("button", { name: "Listen to North America net, JS8Call on 7.107 MHz USB" })),
+      );
+      receiverList.data = list;
+      view.rerender(<ListenPage />);
+      // The first receiver is full: the run moves on by itself.
+      radio.status = { state: "error", code: "busy", message: "full", host: first.host, port: first.port };
+      view.rerender(<ListenPage />);
+      const next = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number }])[0];
+      expect(next.host).not.toBe(first.host);
+      radio.status = { state: "listening", host: next.host, port: next.port, freqKhz: 7_107, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(60_000));
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      const [, , , pick] = submitReport.mock.lastCall!;
+      expect(pick ?? null).toBeNull();
+      resetServerClock();
+    });
+
+    // Value: protects=a switch to the offered receiver while the dial names New York Radio is tracked by that station, so once San Francisco's slot starts there (and it is then picked by name, with no earlier Find a station pick to compare) the answer carries no "better" context, while with New York Radio still the one station named the context is kept (#61, pick version 17); fails_when=switchToBetter stops passing offerStation's slug to pickFrom, so the offer's run is untracked and followStation leaves its context on an answer about another station; why_new=the station-follow page tests cover Listen, Find a station, map Tune and link runs, not the offer's (ship coverage audit); seam=useRadio, useSchedule, the list hook and both submit hooks mocked, system time set; no_claim=the offer before the clock is measured (owner-accepted gap), the path tests' accuracy
+    it.each([
+      ["San Francisco's slot starts there", 19 * 60 + 31, "san francisco", false],
+      ["New York Radio stays the one station there", 1439, "new york", true],
+    ])("files a better-receiver switch's context only while the dial names its station: %s", (_case, sfStart, name, kept) => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30, 30));
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      const montreal = sharedSixSixForty(sfStart);
+      // K1VL (pinned, playing) stops short of 6,640 kHz, so Backup is offered.
+      receiverList.data = { receivers: [{ ...listed, maxKhz: 6_000 }, montreal] };
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 6_640, mode: "usb" }));
+      savePin({ host: listed.host, port: listed.port, fromList: true, label: "K1VL" });
+      radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 6_640, mode: "usb" };
+      const view = render(<ListenPage />);
+      act(() => vi.advanceTimersByTime(1_500));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Switch to Backup" })));
+      radio.status = { state: "listening", host: montreal.host, port: montreal.port, freqKhz: 6_640, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(40_000));
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: name } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => vi.advanceTimersByTime(62_000));
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      if (kept) expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "better", freqKhz: 6_640 });
+      else expect(submitReport.mock.lastCall![3]).toBeUndefined();
       resetServerClock();
     });
 

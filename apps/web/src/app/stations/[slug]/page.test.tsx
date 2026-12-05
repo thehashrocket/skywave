@@ -84,11 +84,13 @@ const changes = { fail: false, hang: false };
 const DAY = 24 * 60 * 60_000;
 /** Rows a test adds ahead of the shared ones (newest first, as the read returns them). */
 const extraRows: object[] = [];
-const changeRows = () => [
+// One clock reading per read: rows of one refresh share their `at`, as the real
+// write gives them, so a millisecond tick between rows can't split a refresh.
+const changeRows = (now = Date.now()) => [
   ...extraRows,
   {
     id: 2,
-    at: new Date(Date.now() - DAY),
+    at: new Date(now - DAY),
     season: "b26",
     refreshHash: "h2",
     kind: "changed",
@@ -98,7 +100,7 @@ const changeRows = () => [
   },
   {
     id: 3,
-    at: new Date(Date.now() - DAY),
+    at: new Date(now - DAY),
     season: "b26",
     refreshHash: "h2",
     kind: "dropped",
@@ -108,7 +110,7 @@ const changeRows = () => [
   },
   {
     id: 1,
-    at: new Date(Date.now() - 2 * DAY),
+    at: new Date(now - 2 * DAY),
     season: "b26",
     refreshHash: "h1",
     kind: "new",
