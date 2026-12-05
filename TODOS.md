@@ -172,9 +172,20 @@
 **Effort:** S
 **Priority:** P2
 
+### Keep a pick's context when only its station is refused (#61)
+
+**What:** In `apps/web/src/server/routers/reports.ts`, give `pickInput`'s `station` its own `.catch(undefined)` (keeping the refusal on sources that rank their own way), so a station the server refuses (a catalog slug renamed or removed after a tab opened, a key over 200 characters) drops only `pickStation`, not the run's rank, candidates, SNR and version.
+
+**Why:** #61 v18 review (run 12, adversarial; #61 stop rule: data loss is a note + TODO): today any refused station fails the whole pick, and `pickField`'s catch then drops all of the context. The answer itself is kept.
+
+**Context:** `pickStationOk` and `pickField` in `reports.ts`; `reports.test.ts` "stores the station a run ranked by, only in a form the page writes".
+
+**Effort:** XS
+**Priority:** P3
+
 ### After the station-link deploy: count pick version 18 in #61 (#61)
 
-**What:** Once this release deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 18 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 18 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 18. Version 18 changes only "station" runs: a broadcaster page's Pick best on a frequency several stations share is judged by the page's station (when on the air there), where 17 judged whichever station the dial named. From 18 every run's report also stores `pickStation`, the station whose transmitter it ranked by (null when it ranked by listed SNR), so the replay can read which station a run was judged for instead of inferring it (new column, migration `20261205000001_pick_station`).
+**What:** Once this release deploys, record the web app's deploy time (Vercel "Deployment has completed") on #61, add 18 to the `"pickVersion" IN (...)` filter in the `step0_base` view and a version 18 cutoff to block 1's `server_rules` CASE in `.local-data/61-step0.sql`, and update the #61 query notes to group versions 6 to 18. Version 18 changes mainly "station" runs: a broadcaster page's Pick best on a frequency several stations share is judged by the page's station (when on the air there), where 17 judged whichever station the dial named. It also holds a picked station across its EiBi spellings for every source, so two spellings of one station on that frequency from two sites at once rank by listed SNR (pickStation null) where 17 ranked by the picked spelling's site. From 18 every run's report also stores `pickStation`, the station whose transmitter it ranked by (null when it ranked by listed SNR), so the replay can read which station a run was judged for instead of inferring it (new column, migration `20261205000001_pick_station`). One station can be stored under several spellings (`eibi:New York Radio@USA-bg`, `eibi:NEW YORK RADIO@USA-bg`): group `pickStation` by the station's slug (`stationSlug` in `apps/web/src/lib/station-pages.ts`) and site, never by the exact string (owner, 2026-12-05: a note, not a fix). The server checks the key's form only, so a forged report can carry a false one, or one on a pre-18 context; read `pickStation` only on version 18 rows.
 
 **Why:** Every Pick best answer from a current tab carries version 18 after the deploy; a filter that stops at 17 silently drops them all, and without the cutoff they're labelled by the wrong rules.
 
