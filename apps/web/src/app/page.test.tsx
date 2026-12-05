@@ -4417,6 +4417,36 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
+    // Value: protects=a switch to the offered receiver while the dial names New York Radio is tracked by that station, so once San Francisco's slot starts there (and it is then picked by name, with no earlier Find a station pick to compare) the answer carries no "better" context, while with New York Radio still the one station named the context is kept (#61, pick version 17); fails_when=switchToBetter stops passing offerStation's slug to pickFrom, so the offer's run is untracked and followStation leaves its context on an answer about another station; why_new=the station-follow page tests cover Listen, Find a station, map Tune and link runs, not the offer's (ship coverage audit); seam=useRadio, useSchedule, the list hook and both submit hooks mocked, system time set; no_claim=the offer before the clock is measured (owner-accepted gap), the path tests' accuracy
+    it.each([
+      ["San Francisco's slot starts there", 19 * 60 + 31, "san francisco", false],
+      ["New York Radio stays the one station there", 1439, "new york", true],
+    ])("files a better-receiver switch's context only while the dial names its station: %s", (_case, sfStart, name, kept) => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30, 30));
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      const montreal = sharedSixSixForty(sfStart);
+      // K1VL (pinned, playing) stops short of 6,640 kHz, so Backup is offered.
+      receiverList.data = { receivers: [{ ...listed, maxKhz: 6_000 }, montreal] };
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 6_640, mode: "usb" }));
+      savePin({ host: listed.host, port: listed.port, fromList: true, label: "K1VL" });
+      radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 6_640, mode: "usb" };
+      const view = render(<ListenPage />);
+      act(() => vi.advanceTimersByTime(1_500));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Switch to Backup" })));
+      radio.status = { state: "listening", host: montreal.host, port: montreal.port, freqKhz: 6_640, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(40_000));
+      fireEvent.change(screen.getByLabelText("Station name"), { target: { value: name } });
+      fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
+      act(() => vi.advanceTimersByTime(62_000));
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      if (kept) expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "better", freqKhz: 6_640 });
+      else expect(submitReport.mock.lastCall![3]).toBeUndefined();
+      resetServerClock();
+    });
+
     // Value: protects=a later pick of another kind (a Signal stations Listen) ends an earlier Find a station pick on the same frequency, so once a run or a hand switch clears the signal pick the offer doesn't fall back to judging the older station; fails_when=listenToSignal stops clearing searchPick, so a WWVH found by name comes back after a WWV Listen and a hand switch; why_new=/ship adversarial review (2026-12-03), owner chose the fix; seam=useRadio, useSchedule, the list hook and the receiver table mocked, system time set; no_claim=the path tests' accuracy (#61)
     it("drops a Find a station pick once a Signal stations Listen picks another station there", () => {
       // 06:00 UTC at the equinox: K1VL in Sydney is about 8,100 km from WWVH, past the reach.
