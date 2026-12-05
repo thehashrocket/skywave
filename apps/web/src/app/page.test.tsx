@@ -4293,6 +4293,29 @@ describe("ListenPage", () => {
       expect(calls.at(-1)![3]).toBeUndefined();
     });
 
+    // Value: protects=a map Tune on WWV's catalog row with nothing playing, WWV on the air on 10,000 kHz (shared with WWVH and EiBi rows), keeps its "map" context in the answer (#61); fails_when=tuneStation's on-air check treats an on-air catalog row as off the air (the held Find a station pick decides it here), so catalog map Tunes are detached; why_new=the map Tune context tests cover EiBi rows at a site only; seam=useRadio, useSchedule, MapPanel, the list hook and both submit hooks mocked, fake timers; no_claim=which question the page asks (its own tests)
+    it("keeps a catalog map Tune run's context when its station is on the air", () => {
+      timeSignals10();
+      receiverList.data = { receivers: [listed, backup] };
+      localStorage.setItem("skywave.tuning", JSON.stringify({ freqKhz: 10_000, mode: "am" }));
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      mapTuneRow.current = { ...mapRow, key: "wwv", slug: "wwv", khz: 10_000, mode: "am", station: "WWV", listed: "WWV" };
+      mapTuneSite.current = null;
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "map tune" })));
+      const first = (radio.tune.mock.lastCall as unknown as [{ host: string; port: number }])[0];
+      radio.status = { state: "listening", host: first.host, port: first.port, freqKhz: 10_000, mode: "am" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(62_000));
+      const heard = screen.getAllByRole("button").find((b) => /^Heard/.test(b.textContent ?? ""));
+      fireEvent.click(heard!);
+      const calls = [...submitReport.mock.calls, ...submitGroupReport.mock.calls];
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.at(-1)![3]).toMatchObject({ pickSource: "map", freqKhz: 10_000 });
+    });
+
     // Value: protects=a Pick best from the error link after WWV's Listen, ranked for WWV, keeps its context although starting it clears the WWV pick and leaves WWV and WWVH sharing the dial (owner 2026-12-04, #61); fails_when=the station-change effect stops comparing the signal pick, so the run's own clear detaches it; why_new=stationChangeCounts' unit row can't show the page passes the signal pick; seam=useRadio, the list hook and both submit hooks mocked, fake timers; no_claim=the dwell rules (use-reception-prompt.test)
     it("keeps a Pick best run's context after it clears the WWV Listen pick it was ranked for", () => {
       timeSignals10();
