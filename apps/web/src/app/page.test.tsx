@@ -2917,8 +2917,14 @@ describe("ListenPage", () => {
           { khz: 9_580, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm" },
         ],
       };
+      // Priyom's copy here (none on these frequencies): with none, a station page's Pick best
+      // waits the full 5 s (owner, run 20); tests of that set null themselves.
+      priyomSchedule.current = [];
     });
-    afterEach(() => vi.useRealTimers());
+    afterEach(() => {
+      vi.useRealTimers();
+      priyomSchedule.current = null;
+    });
 
     const line = () => document.querySelector(".switch-prompt")!;
 
@@ -3317,6 +3323,7 @@ describe("ListenPage", () => {
 
     // Value: protects=with Priyom unavailable a frequency E11 shares with a broadcaster asks today's EiBi question about the broadcaster only (D12, D9), while the readout shows E11 marked unconfirmed (D4), and a frequency with only E11's fallback row asks nothing (D5); fails_when=the prompt reads the merged list, names E11 by EiBi's name, or skips the broadcaster; why_new=#148 D5/D12 on the page; seam=useRadio, useSchedule, usePriyomSchedule and useSubmitReport mocked, fake timers; no_claim=the server's refusal (reports.test)
     it("asks about the broadcaster, not E11's unconfirmed row, when Priyom is unavailable", () => {
+      priyomSchedule.current = null;
       schedule.data!.broadcasts = [
         { khz: 11_100, start: 0, end: 1440, days: "", station: "E11 Polish Spy Numbers", lang: "E", target: "" },
         { khz: 11_100, start: 0, end: 1440, days: "", station: "Sound of Hope", lang: "M", target: "CHN" },
@@ -4019,7 +4026,7 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing, the status line and title saying "Preparing the best receiver for this station…" until it works) until the schedule, Priyom's copy (or either's failure) and the measured server clock are all here, so no click can pick who is on the air before the page knows; a failed schedule needs only the clock, and a hung schedule or clock releases it after 5 s at most, for a click that then ranks (a clock never measured isn't waited for again); fails_when=the first wait is explained only by a hover title, or its line stays once the button works, or the button works on a cold load, before Priyom's copy is in (a station sharing a numbers station's frequency looks alone there) or before the clock is measured (an early click names the wrong station, or none, and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05), to show the button disabled meanwhile (Codex design check) to wait for the clock too (Codex round 2 of run 11) and for Priyom's copy (Codex, run 15), all 2026-12-05; seam=useRadio, useSchedule, usePriyomCopy and the list hook mocked, the clock settled with noteResponse; no_claim=real load timing, a clock jump after sleep, or how a disabled link-button looks
+    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing, the status line and title saying "Preparing the best receiver for this station…" until it works) until the schedule (or its failure), Priyom's copy and the measured server clock are all here (with no Priyom copy, the full 5 s: owner, run 20), so no click can pick who is on the air before the page knows; a failed schedule needs only the clock, and a hung schedule or clock releases it after 5 s at most, for a click that then ranks (a clock never measured isn't waited for again); fails_when=the first wait is explained only by a hover title, or its line stays once the button works, or the button works on a cold load, before Priyom's copy is in, or at once when Priyom has none (a station sharing a numbers station's frequency looks alone there) or before the clock is measured (an early click names the wrong station, or none, and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05), to show the button disabled meanwhile (Codex design check) to wait for the clock too (Codex round 2 of run 11) and for Priyom's copy (Codex, run 15), all 2026-12-05; seam=useRadio, useSchedule, usePriyomCopy and the list hook mocked, the clock settled with noteResponse; no_claim=real load timing, a clock jump after sleep, or how a disabled link-button looks
     it("keeps a station page's Pick best that names its station disabled until the schedule and clock are read", async () => {
       receiverList.data = { receivers: [listed] };
       resetServerClock(); // A cold load: neither the clock nor the block's schedule is here yet.
@@ -4075,6 +4082,19 @@ describe("ListenPage", () => {
       } finally {
         priyomCopyState.loading = false;
       }
+      // No Priyom copy (Priyom down, said at once): it waits the full 5 s all the same, then
+      // works (owner, 2026-12-06 run 20).
+      cleanup();
+      priyomSchedule.current = null;
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      expect(waits()).toBe(true);
+      expect(document.querySelector(".status")?.textContent).toContain("Preparing the best receiver for this station…");
+      act(() => vi.advanceTimersByTime(4_900));
+      expect(waits()).toBe(true);
+      act(() => vi.advanceTimersByTime(200));
+      expect(waits()).toBe(false);
+      priyomSchedule.current = [];
       // A schedule request (and clock) that hangs: the button works after 5 s, never later.
       cleanup();
       resetServerClock();

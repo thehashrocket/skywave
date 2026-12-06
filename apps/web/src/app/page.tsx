@@ -1736,10 +1736,12 @@ export default function ListenPage() {
   // A station page's link naming its station: its Pick best shows at once but waits,
   // disabled, for this schedule (or its failure) and the measured clock, or at most
   // LINK_PICK_WAIT_MS, so the click knows the station (owner, 2026-12-05). The schedule
-  // includes Priyom's copy (or its failure): until then numbers stations aren't on it, and
-  // a station sharing their frequency would look like the only one there (owner, run 15).
+  // includes Priyom's copy: until then numbers stations aren't on it, and a station sharing
+  // their frequency would look like the only one there (owner, run 15). With none (Priyom
+  // down, which the server says at once) it waits the full LINK_PICK_WAIT_MS all the same
+  // (owner, 2026-12-06 run 20), then ranks by listed SNR as the fallback does.
   const linkScheduleLoading =
-    (!schedule && !(scheduleQuery.isError && !scheduleQuery.data)) || priyomCopy === undefined;
+    (!schedule && !(scheduleQuery.isError && !scheduleQuery.data)) || priyomCopy == null;
   const linkWaiting = linkPick?.station !== undefined && !linkWaitOver && (!linkClockReady || linkScheduleLoading);
   // Said on screen and in the button's title while it waits (owner, 2026-12-05 run 14).
   const linkWaitText = "Preparing the best receiver for this station\u2026";

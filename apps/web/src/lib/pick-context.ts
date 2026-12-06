@@ -131,7 +131,7 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * station pick (searchPick), so on a frequency several stations share the run
  * is judged by that station's transmitter and reach where 17 judged whichever
  * station the dial named (SNR when none). The button waits up to 5 s for the
- * schedule; a click with no schedule yet, or with the page's station off the
+ * schedule (the full 5 s when Priyom's copy is missing; owner, run 20); a click with no schedule yet, or with the page's station off the
  * air there, ranks as 17 did. From 18 every run also records the station
  * whose transmitter it ranked by (`station`, stored as pickStation; owner,
  * 2026-12-05: what the ranking used, not what was picked), so those cases
