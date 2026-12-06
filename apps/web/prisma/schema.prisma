@@ -307,3 +307,24 @@ model EibiChange {
   @@index([slug, at])
   @@index([kind, at])
 }
+
+/// Site-wide listen tallies (#261): one row per UTC day and listed station.
+/// No listener id, IP, receiver or time of day: only how many listens of 30 s
+/// or more started on a frequency while this server's schedule listed this
+/// station there. Never receivers (a popular-receivers list would herd
+/// listeners onto a few volunteer Kiwis).
+model ListenTally {
+  /// "YYYY-MM-DD", UTC
+  day     String
+  /// "eibi" | "signal" | "none" (nothing listed, several listed, or no live schedule)
+  txKind  String
+  /// EiBi station page name (groupName) or catalog slug; "" for "none"
+  txName  String
+  /// The broadcaster's ITU code (#263); "" when unknown
+  country String
+  /// MHz, floor(freqKhz / 1000), so an unlisted frequency still counts toward a band
+  band    Int
+  n       Int    @default(0)
+
+  @@id([day, txKind, txName, country, band])
+}

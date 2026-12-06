@@ -83,6 +83,7 @@ import { useHeld } from "@/lib/use-held";
 import { offerText, stationOnDial, type OfferStation, type SearchPick } from "@/lib/better-receiver";
 import { useBetterReceiver } from "@/lib/use-better-receiver";
 import { useMapAdmission } from "@/lib/use-map-admission";
+import { useListenCount } from "@/lib/use-listen-count";
 import { useListenTracking } from "@/lib/use-listen-tracking";
 import { signalAsk, signalGroupAsk, type BeaconPick, type GroupAnswer, type Outcome } from "@/lib/reception";
 import { useRadio, type DecodedOrigin } from "@/lib/use-radio";
@@ -1890,6 +1891,8 @@ export default function ListenPage() {
   // Pick best reads it without waiting for the clock (pathStation); the offer waits.
   const pathStation = useMemo(() => transmitterAt(freqKhz), [transmitterAt, freqKhz, clock]);
   const offerStation = clock === null ? null : pathStation;
+  // One anonymous site-wide count per 30 s listen (#261), with the station the dial names; never the receiver.
+  useListenCount(status, radio.heardAudio, pathStation?.slug ?? null);
   // A run ranked for one station loses its claim on the answer once a slot, a
   // Find a station pick or the schedule names another there (stationChangeCounts, #61).
   // Without the signal pick: what a run clearing it, as it starts, leaves the dial naming.
