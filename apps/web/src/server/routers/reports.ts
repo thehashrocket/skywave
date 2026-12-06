@@ -766,6 +766,12 @@ export const reportsRouter = router({
     // share frequencies too (WWV and WWVH): each is its own.
     const sameChannel = { txKind: input.txKind, ...(input.txKind !== "eibi" && { txName: input.txName }) };
     if (!(await withinLimits(ctx.db, input, sameChannel, now))) return { accepted: false };
+    // The pick station's lookups (a cold server's schedule load, Priyom's shared record) only
+    // for an answer the limits take, then the limits again, so the lookups don't widen the
+    // gap between counting this answer's channel and saving it (owner, 2026-12-06 run 19).
+    const [pickSchedule, pickCopy] = await Promise.all([pickListed(pick), pickPriyom(ctx.db, pick, now)]);
+    if ((pickSchedule !== undefined || pickCopy !== undefined) && !(await withinLimits(ctx.db, input, sameChannel, now)))
+      return { accepted: false };
     // NCDXF's word on the beacon now, from this server's cached copy (null until it has one).
     const official =
       input.txKind === "beacon" ? (await getBeaconStatus())?.beacons.find((b) => b.call === input.txName) : undefined;
@@ -803,8 +809,8 @@ export const reportsRouter = router({
           { ...input, slotStartMs: input.txKind === "beacon" ? slot : undefined },
           served,
           now,
-          await pickListed(pick),
-          await pickPriyom(ctx.db, pick, now),
+          pickSchedule,
+          pickCopy,
         ),
       },
     });
@@ -843,16 +849,20 @@ export const reportsRouter = router({
     if (!askedTogether(slugs, freqKhz, priyom, now)) return { accepted: false };
     const served = await servedList();
     if (!served || !findReceiver(served, receiverHost, receiverPort)) return { accepted: false };
-    if (!(await withinLimits(ctx.db, input, { txKind: "signal", txName: { in: slugs } }, now, outcomes.length)))
-      return { accepted: false };
+    const limits = () => withinLimits(ctx.db, input, { txKind: "signal", txName: { in: slugs } }, now, outcomes.length);
+    if (!(await limits())) return { accepted: false };
+    // The pick station's lookups only for an answer the limits take, then the limits again,
+    // as for one answer (owner, run 19).
+    const [pickSchedule, pickCopy] = await Promise.all([pickListed(pick), pickPriyom(ctx.db, pick, now)]);
+    if ((pickSchedule !== undefined || pickCopy !== undefined) && !(await limits())) return { accepted: false };
     const picked = pickColumns(
       "submitGroup",
       pick,
       { receiverHost, receiverPort, freqKhz, txKind: "signal" },
       served,
       now,
-      await pickListed(pick),
-      await pickPriyom(ctx.db, pick, now),
+      pickSchedule,
+      pickCopy,
     );
     const askGroup = crypto.randomUUID();
     await ctx.db.receptionReport.createMany({

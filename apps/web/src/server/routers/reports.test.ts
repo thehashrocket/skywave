@@ -710,6 +710,41 @@ describe("reports.submit with Pick best's context (#61)", () => {
     }
   });
 
+  // Value: protects=a pick station's lookups (a cold server's schedule load, Priyom's shared record) run only for an answer the rate limits take, and the limits are counted again after them, so a repeat of the same answer sent while the first waited on its lookups is refused, not stored twice; fails_when=a report the limits refuse still loads the schedule or reads the database, or two quick copies of one answer both pass the duplicate check across the lookups and both are saved; why_new=run 19 (adversarial: the lookups widened the duplicate check's gap; owner chose to close it and asked that refused reports never run them, 2026-12-06); seam=in-memory db, getSchedule mocked with held loads; no_claim=Postgres transaction isolation
+  it("looks a pick station up only for an answer the limits take, then counts again", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { caller, receptionReport } = setup();
+    cache.broadcasts = [on(10_000, "Time Signal", "0000", "2400", "USA-bg")];
+    const input = {
+      ...valid,
+      freqKhz: 10_000,
+      txKind: "signal" as const,
+      txName: "wwv",
+      pick: { ...pick, freqKhz: 10_000, station: "eibi:Time Signal@USA-bg" },
+    };
+    const held: (() => void)[] = [];
+    const hold = () => new Promise<never>((resolve) => held.push(() => resolve(undefined as never)));
+    vi.mocked(getSchedule).mockClear().mockImplementationOnce(hold).mockImplementationOnce(hold);
+    // Two copies of one answer at once: both pass the first count while their lookups wait.
+    const first = caller.reports.submit(input);
+    const second = caller.reports.submit(input);
+    for (let i = 0; i < 50 && held.length < 2; i++) await Promise.resolve();
+    expect(held).toHaveLength(2);
+    held[0]!();
+    await expect(first).resolves.toEqual({ accepted: true });
+    held[1]!();
+    await expect(second).resolves.toEqual({ accepted: false });
+    expect(receptionReport.create).toHaveBeenCalledTimes(1);
+    // A third, refused by the limits at once, looks nothing up.
+    vi.mocked(getSchedule).mockClear();
+    vi.mocked(readPriyomFeed).mockClear();
+    await expect(caller.reports.submit({ ...input, pick: { ...input.pick, station: "e11" } })).resolves.toEqual({
+      accepted: false,
+    });
+    expect(vi.mocked(getSchedule)).not.toHaveBeenCalled();
+    expect(vi.mocked(readPriyomFeed)).not.toHaveBeenCalled();
+  });
+
   // Value: protects=a pick started from station search's Pick best button, a GhostNet row's Listen, a row of the on-now list (browse), a signal station's Listen, or a NAVTEX frequency button (#216) is stored with its own source, so #61 can tell those runs apart; fails_when="search", "ghostnet", "browse", "signal" or "navtex" is missing from the sources the server takes (the answer loses its context) or is stored as another source; why_new=station search design 6bA, GhostNet owner D3/D11, then #109/#110 eng D9, then #99/#100, then #216; seam=in-memory db; no_claim=Postgres
   it.each(["search", "ghostnet", "browse", "signal", "navtex"] as const)("stores context from a %s pick", async (pickSource) => {
     const { data, warn } = await submit({ ...valid, pick: { ...pick, pickSource } });
