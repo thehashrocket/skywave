@@ -795,6 +795,26 @@ describe("ListenPage", () => {
     expect(await screen.findByRole("button", { name: "Link copied" })).toBeTruthy();
   });
 
+  // Value: protects=#61 v18 Copy link, pressed while a station page's offer shows (its Pick best for the link's frequency), carries that offer (pick=1) and its station (st), so whoever opens it gets the same station held on a shared frequency; once the offer is gone (the dial moved) it copies a plain tuning, as before; fails_when=the copied link drops pick or st during the offer (the recipient's Pick best ranks with no station, the pre-v18 wrong-station case), or keeps them after the offer ends; why_new=Codex review of run 20, owner chose to carry pick and st (2026-12-06); seam=navigator.clipboard, the schedule and list hooks mocked; no_claim=real clipboard permissions
+  it("copies a station page's offer and station while the offer shows", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    window.history.replaceState(null, "", "/?f=6640&m=am&pick=1&st=new-york-radio");
+    render(<ListenPage />);
+    expect(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/?f=6640&m=am&pick=1&st=new-york-radio`);
+    // The dial moved: the offer is gone, and so is it from the link.
+    fireEvent.click(await screen.findByRole("button", { name: "Link copied" }));
+    const readout = screen.getByLabelText("Frequency in kilohertz") as HTMLInputElement;
+    act(() => readout.focus());
+    fireEvent.change(readout, { target: { value: "9580" } });
+    fireEvent.submit(readout.form!);
+    expect(screen.queryByRole("button", { name: "Pick best for 6,640 kHz" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Copy link|Link copied/ }));
+    expect(String((writeText.mock.lastCall as unknown as [string])[0])).not.toMatch(/pick=|st=/);
+  });
+
   // Value: protects=folding Find a station hides its body (out of the tab order and screen-reader tree), keeps the heading, is saved, and comes back folded on the next visit, while every other section stays open; fails_when=the fold isn't remembered, hides the heading, or folds the wrong section; why_new=collapsible sections (owner 2026-11-25: open by default, remember folds); seam=localStorage; no_claim=layout
   it("folds a section, keeps its heading, and remembers it on the next visit", () => {
     const view = render(<ListenPage />);
@@ -4023,6 +4043,39 @@ describe("ListenPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
       const [, , , pick] = submitReport.mock.lastCall!;
       expect(pick).toMatchObject({ pickSource: "station", rankPos: 0, freqKhz: 6_640, station: "eibi:New York Radio@USA-bg" });
+      resetServerClock();
+    });
+
+    // Value: protects=#61 v18 a station page's Pick best ranks its station by the link's own mode (its row's: AM for a broadcaster, so the broadcaster's reach), even when the listener switched the dial to USB before the click, which would rank it with a utility's shorter reach; the tune stays in the listener's mode; fails_when=the click holds the station in the dial's mode (a USB switch reorders receivers by the 4,000 km utility reach) or tunes back to the link's mode; why_new=Codex review of run 20 (the click reused the live mode), owner chose to keep the row's mode for ranking (2026-12-06); seam=useRadio, useSchedule and the list hook mocked, the clock settled with noteResponse; no_claim=which receiver a real broadcaster is heard on
+    it("ranks a station page's Pick best by the link's mode, not one the listener switched to", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      const both = (station: string, site: string, target: string) =>
+        ({ khz: 6_640, start: 0, end: 1440, days: "", station, lang: "E", target, site });
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [both("New York Radio", "USA-bg", "NAO"), both("San Francisco R. LDOC", "USA-dx", "Oc")],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      const freital = { ...listed, snr: 30, lat: 51.0, lon: 13.65 };
+      const montreal = { ...backup, snr: 10, lat: 45.5, lon: -73.6 };
+      receiverList.data = { receivers: [freital, montreal] };
+      const click = (switchTo?: "USB") => {
+        cleanup();
+        radio.tune.mockClear();
+        window.history.replaceState(null, "", "/?f=6640&m=am&pick=1&st=new-york-radio");
+        render(<ListenPage />);
+        if (switchTo) act(() => fireEvent.click(screen.getByRole("radio", { name: switchTo })));
+        act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+        return (radio.tune.mock.lastCall as unknown as [{ host: string; mode: string }])[0];
+      };
+      // In AM, the broadcaster's reach: Freital (6,500 km, stronger) goes first.
+      expect(click()).toMatchObject({ host: freital.host, mode: "am" });
+      // Switched to USB first: still ranked as the broadcaster (not Montreal by the 4,000 km
+      // utility reach), and tuned in the listener's USB.
+      expect(click("USB")).toMatchObject({ host: freital.host, mode: "usb" });
       resetServerClock();
     });
 

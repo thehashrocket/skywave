@@ -448,8 +448,10 @@ export default function ListenPage() {
   // offers Pick best for that frequency, whatever is pinned, until something plays or
   // the dial moves. A link can't start audio, so it's the listener's click. `station`
   // is the page's slug (`st`): at the click, the station of that slug on the air there
-  // is held as a Find a station pick is, so a shared frequency ranks for it.
-  const [linkPick, setLinkPick] = useState<{ khz: number; station?: string } | null>(null);
+  // is held as a Find a station pick is, so a shared frequency ranks for it, in the
+  // link's mode (`mode`, its row's), whatever the dial's mode by the click (owner,
+  // 2026-12-06 run 20).
+  const [linkPick, setLinkPick] = useState<{ khz: number; mode: Mode; station?: string } | null>(null);
   // A link naming its station holds its button for the schedule and the measured server
   // clock, which says who is on the air (owner, 2026-12-05), but never longer than
   // LINK_PICK_WAIT_MS: a request that hangs instead of failing mustn't keep it disabled.
@@ -550,9 +552,10 @@ export default function ListenPage() {
     const stationCh = station && linkKhz === undefined ? activeChannelAt(station, serverNow()) : null;
     const startKhz = linkKhz ?? stationCh?.khz ?? t.freqKhz;
     setFreqKhz(startKhz);
-    setMode(shared?.mode ?? linkCh?.mode ?? stationCh?.mode ?? t.mode);
+    const startMode = shared?.mode ?? linkCh?.mode ?? stationCh?.mode ?? t.mode;
+    setMode(startMode);
     if (station) setScrollToSignals(true);
-    if (shared?.pick) setLinkPick({ khz: startKhz, ...(shared.station && { station: shared.station }) });
+    if (shared?.pick) setLinkPick({ khz: startKhz, mode: startMode, ...(shared.station && { station: shared.station }) });
     // Header Listen ranks by the station's path only when the dial is on a frequency of
     // it: a catalog channel, its channel now, or (for a numbers station, whose
     // frequencies come from Priyom's schedule) the one the link gives. A station off the
@@ -660,6 +663,10 @@ export default function ListenPage() {
       mode,
       receiver: rx,
       signal: signalPick?.slug,
+      // While a station page's offer shows, so whoever opens it gets the same offer and
+      // station (owner, 2026-12-06 run 20).
+      pick: linkPick !== null,
+      station: linkPick?.station,
     });
     navigator.clipboard?.writeText(url).then(
       () => setCopied(true),
@@ -1018,9 +1025,17 @@ export default function ListenPage() {
    * tunes read the dial from here.
    */
   const pickBestAt = useCallback(
-    (khz: number, m: Mode, from: "search" | "browse" | "station" | "map", station?: string, bySnr = false): boolean => {
+    (
+      khz: number,
+      m: Mode,
+      from: "search" | "browse" | "station" | "map",
+      station?: string,
+      bySnr = false,
+      // The mode the station is held in, which sets its reach (a station page's link: its row's).
+      heldMode: Mode = m,
+    ): boolean => {
       const k = clampKhz(khz);
-      noteSearchPick(station === undefined ? null : { station, khz: k, mode: m });
+      noteSearchPick(station === undefined ? null : { station, khz: k, mode: heldMode });
       latest.current = { freqKhz: k, mode: m };
       setFreqKhz(k);
       setMode(m);
@@ -2582,7 +2597,7 @@ export default function ListenPage() {
                 pickBestAt(linkPick.khz, mode, "station", undefined, true);
                 return;
               }
-              pickBestAt(linkPick.khz, mode, "station", named?.station);
+              pickBestAt(linkPick.khz, mode, "station", named?.station, false, linkPick.mode);
             }}
           >
             Pick best for {linkPick.khz.toLocaleString("en-US", { maximumFractionDigits: 2 })} kHz
