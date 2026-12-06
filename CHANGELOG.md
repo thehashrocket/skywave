@@ -2,6 +2,16 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.78.0.0] - 2026-12-06
+
+### Changed
+- **Pick best on a broadcaster's page now picks the receiver for that page's station.** When several stations share the frequency, the Listen link from a station page ranks receivers by where that station transmits from, in the mode its schedule row lists, instead of by whichever station the dial happened to name. A DRM listing is never the one it ranks for, and a station listed under several spellings stays the same station.
+- **While it gets ready, the button says so.** For up to 5 seconds after you open such a link, Pick best is greyed out with "Preparing the best receiver for this station…" while the schedule and the server's clock load. If the computer slept, a click checks the time again first ("Checking the time…"). If the schedule or clock never arrive, it ranks by listed signal strength as before.
+- **Copy link keeps the page's offer.** While a station page's Pick best offer shows, Copy link copies the same offer, station and mode, so the person you send it to gets the same pick even if you switched modes.
+
+### Fixed
+- **Reception answers record which station a Pick best run ranked for,** checked against the schedule on the server, so the receiver-ranking study can tell runs for one station on a shared frequency from another. Nothing you see or hear changes.
+
 ## [0.77.3.1] - 2026-12-05
 
 ### Changed
