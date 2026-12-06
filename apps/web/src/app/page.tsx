@@ -1731,10 +1731,10 @@ export default function ListenPage() {
   // A station page's link naming its station: its Pick best shows at once but waits,
   // disabled, for this schedule (or its failure) and the measured clock, or at most
   // LINK_PICK_WAIT_MS, so the click knows the station (owner, 2026-12-05).
-  const linkWaiting =
-    linkPick?.station !== undefined &&
-    !linkWaitOver &&
-    (!linkClockReady || (!schedule && !(scheduleQuery.isError && !scheduleQuery.data)));
+  const linkScheduleLoading = !schedule && !(scheduleQuery.isError && !scheduleQuery.data);
+  const linkWaiting = linkPick?.station !== undefined && !linkWaitOver && (!linkClockReady || linkScheduleLoading);
+  // What the wait is for, said on screen and in the button's title (owner, 2026-12-05 run 13).
+  const linkWaitText = linkScheduleLoading ? "Loading the schedule\u2026" : "Checking the time\u2026";
   // Waiting again after a click found the clock gone back to the computer's: say why
   // the click did nothing (owner, 2026-12-05).
   const linkRewait = linkWaiting && linkWaitRound > 0;
@@ -2507,7 +2507,7 @@ export default function ListenPage() {
             <span className="status-message">Checking the time after a pause. Click again in a moment.</span>
           )}
           {/* The first wait says why Pick best is greyed, on screens with no hover too (owner, 2026-12-05 run 13). */}
-          {linkWaiting && !linkRewait && !message && <span className="status-message">Loading the schedule…</span>}
+          {linkWaiting && !linkRewait && !message && <span className="status-message">{linkWaitText}</span>}
         </div>
         {/* Outside the live region, so a new Back target isn't announced. */}
         {backTo && (
@@ -2540,7 +2540,7 @@ export default function ListenPage() {
             type="button"
             className="link-button status-pick"
             aria-disabled={linkWaiting || undefined}
-            title={linkRewait ? "Checking the time\u2026" : linkWaiting ? "Loading the schedule\u2026" : undefined}
+            title={linkRewait ? "Checking the time\u2026" : linkWaiting ? linkWaitText : undefined}
             onClick={(e) => {
               if (e.detail > 1 || linkWaiting) return;
               // Measured once but not now: wait again rather than name who's on from the
