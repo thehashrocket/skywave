@@ -265,8 +265,9 @@ export function pickStationOk(station: string): boolean {
 
 /**
  * Whether a pick's station (a form pickStationOk passed) was on the air where and
- * when the pick says (owner, 2026-12-05 run 14): a catalog station with a channel
- * on the pick's frequency, or an EiBi listing there at `pickedAtMs` from that site
+ * when the pick says (owner, 2026-12-05 runs 14 and 15): a catalog station the
+ * signal question's rule (signalAsk) has on the air there at `pickedAtMs` (a
+ * numbers station by this server's Priyom copy, never fetched), or an EiBi listing there at `pickedAtMs` from that site
  * under that name or another EiBi spelling of it (heldStationRow, never its DRM
  * listing). Checked against `listed` when the answer already read the schedule,
  * else this server's copy as it stands (getSchedule.peek: no fetch). One that
@@ -277,7 +278,13 @@ export function stationVouched(pick: PickInput, listed?: readonly ListedBroadcas
   if (station === undefined || station === STATION_REFUSED) return false;
   try {
     const eibi = EIBI_KEY.exec(station);
-    if (!eibi) return (findStation(station)?.channels ?? []).some((c) => Math.abs(c.khz - freqKhz) <= MATCH_KHZ);
+    if (!eibi) {
+      // A catalog station by the signal question's own rule (its channels, hours or day/night
+      // pair), a numbers station by this server's Priyom copy (peek: no fetch; none, not vouched).
+      const st = findStation(station);
+      const priyom = st?.priyom ? (getPriyomSchedule.peek()?.transmissions ?? null) : null;
+      return st !== undefined && signalAsk(st, freqKhz, priyom, pickedAtMs) !== null;
+    }
     const name = station.slice("eibi:".length, station.length - eibi[1]!.length - 1);
     const rows = listedOn(listed ?? getSchedule.peek().listed, freqKhz, pickedAtMs);
     return rows.some((r) => r.site === eibi[1] && heldStationRow({ station: r.station, source: "eibi" }, name));

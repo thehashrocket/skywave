@@ -195,7 +195,10 @@ export function priyomScheduleSource({
     return cached;
   }
 
-  return Object.assign(get, { status, refreshNow });
+  /** The copy this server has now, never starting a fetch: a report's pick-station check (#61 v18, owner 2026-12-05). */
+  const peek = (): PriyomSchedule | null => cached;
+
+  return Object.assign(get, { status, refreshNow, peek });
 }
 
 /** The one row PriyomFeed holds. */

@@ -85,8 +85,8 @@ model ReceptionReport {
   /// ranked by listed SNR (a held station with no placed site included), for a
   /// source that ranks its own way (beacon, signal, drawer), and on rows from
   /// before this column. The page sends it; the server keeps it only when it
-  /// was on the air there then by the server's schedule (a catalog station with a
-  /// channel on the frequency, or an EiBi listing from that site under that name
+  /// was on the air there then by the server's schedule (a catalog station by the
+  /// signal question's rule, a numbers station by its Priyom copy, or an EiBi listing from that site under that name
   /// or another spelling of it) and never from a source that ranks its own way or
   /// a version before 18. One it can't vouch for is stored as null with
   /// pickStationRefused set, so null alone still means ranked by listed SNR.

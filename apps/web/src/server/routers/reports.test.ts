@@ -56,7 +56,10 @@ vi.mock("./stations", async (actual) => ({
 }));
 vi.mock("./signals", async (actual) => ({
   ...(await actual<typeof import("./signals")>()),
-  getPriyomSchedule: vi.fn(async () => cache.priyom && { transmissions: cache.priyom, fetchedAt: 0 }),
+  getPriyomSchedule: Object.assign(
+    vi.fn(async () => cache.priyom && { transmissions: cache.priyom, fetchedAt: 0 }),
+    { peek: vi.fn(() => cache.priyom && { transmissions: cache.priyom, fetchedAt: 0 }) },
+  ),
 }));
 vi.mock("./receivers", async (actual) => ({
   ...(await actual<typeof import("./receivers")>()),
@@ -512,7 +515,7 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=#61 v18 pickStation keeps only a station the server's schedule has on the air where and when the pick says (a catalog station with a channel on the frequency; an EiBi listing at pickedAtMs from that site under that name or another EiBi spelling, read from the answer's schedule or else getSchedule.peek), of a form the page writes (at most MAX_PICK_STATION), never on a source that ranks its own way or before PICK_STATION_SINCE; any other station costs only itself: stored null with pickStationRefused true and, when well formed, pickStationRefusedKey kept for a later re-check, the rest of the context and the answer kept, also when the schedule can't be read; fails_when=a station not on the air there then (another site, another station, outside its hours, a catalog station off that frequency) is stored as pickStation, a refused one drops the whole context or is stored as a plain null (read as a listed-SNR run), a well-formed refused key is lost, a malformed one is kept as a key, a spelling of the listed name is refused, an unreadable schedule fails the answer, or a signal run's or pre-v18 station is stored; why_new=Codex reviews of v18 (any string, then any well-formed key, was trusted; an older site table lost real stations), owner chose the on-air check and the kept refused key in run 14 (2026-12-05); seam=in-memory db, getSchedule and getSchedule.peek mocked, console.warn spied; no_claim=that the page sends the station it really ranked by, or a numbers station's Priyom slot times
+  // Value: protects=#61 v18 pickStation keeps only a station the server's schedule has on the air where and when the pick says (a catalog station by the signal question's own rule, a numbers station by this server's Priyom copy, never fetched; an EiBi listing at pickedAtMs from that site under that name or another EiBi spelling, read from the answer's schedule or else getSchedule.peek), of a form the page writes (at most MAX_PICK_STATION), never on a source that ranks its own way or before PICK_STATION_SINCE; any other station costs only itself: stored null with pickStationRefused true and, when well formed, pickStationRefusedKey kept for a later re-check, the rest of the context and the answer kept, also when the schedule can't be read; fails_when=a station not on the air there then (another site, another station, outside its hours, a catalog station off that frequency, a numbers station Priyom doesn't have on there then, or a real one on there refused) is stored as pickStation, a refused one drops the whole context or is stored as a plain null (read as a listed-SNR run), a well-formed refused key is lost, a malformed one is kept as a key, a spelling of the listed name is refused, an unreadable schedule fails the answer, or a signal run's or pre-v18 station is stored; why_new=Codex reviews of v18 (any string, then any well-formed key, was trusted; an older site table lost real stations), owner chose the on-air check and the kept refused key in run 14 and the catalog stations' real on-air rule in run 15 (2026-12-05); seam=in-memory db, getSchedule and getSchedule.peek mocked, console.warn spied; no_claim=that the page sends the station it really ranked by, or a numbers station's Priyom slot times
   it("stores the station a run ranked by only when the schedule has it on the air there, keeping a refused one aside", async () => {
     cache.broadcasts = [
       on(9_580, "KBS World Radio", "0000", "2400", "KOR-k"),
@@ -559,6 +562,17 @@ describe("reports.submit with Pick best's context (#61)", () => {
     const wwv = { ...valid, freqKhz: 10_000, txKind: "signal" as const, txName: "wwv" };
     const atWwv = { ...pick, freqKhz: 10_000 };
     expect((await submit({ ...wwv, pick: { ...atWwv, station: "wwv" } })).data).toMatchObject({ pickStation: "wwv" });
+    // A catalog station off that frequency, or a numbers station Priyom (this server's copy, never
+    // fetched) doesn't have on the air there at the pick, is refused; one it has is kept.
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "chu" } })).data).toMatchObject(refused("chu"));
+    const e11Tx = { station: "E11", startMs: NOON - 3 * 60_000, khz: 10_000, mode: "usb" as const, summary: "E11" };
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "e11" } })).data).toMatchObject(refused("e11"));
+    cache.priyom = [{ ...e11Tx, startMs: NOON + 60 * 60_000 }];
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "e11" } })).data).toMatchObject(refused("e11"));
+    cache.priyom = [e11Tx];
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "e11" } })).data).toMatchObject({ pickStation: "e11" });
+    expect(vi.mocked(getPriyomSchedule.peek)).toHaveBeenCalled();
+    cache.priyom = null;
     cache.broadcasts = [on(10_000, "Time Signal", "0000", "2400", "USA-bg")];
     expect((await submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } })).data).toMatchObject({
       pickStation: "eibi:Time Signal@USA-bg",
