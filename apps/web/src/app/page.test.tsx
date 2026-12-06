@@ -4019,7 +4019,7 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing, the status line and title saying "Loading the schedule…" while the schedule loads and "Checking the time…" once only the clock is left) until both the schedule is read and the server clock is measured, so no click can pick who is on the air before the page knows; a failed schedule needs only the clock, and a hung schedule or clock releases it after 5 s at most, for a click that then ranks (a clock never measured isn't waited for again); fails_when=the first wait is explained only by a hover title or names the schedule when only the clock is left, or its line stays once the button works, or the button works on a cold load or before the clock is measured (an early click names the wrong station, or none, and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05), to show the button disabled meanwhile (Codex design check) and to wait for the clock too (Codex round 2 of run 11), all 2026-12-05; seam=useRadio, useSchedule and the list hook mocked, the clock settled with noteResponse; no_claim=real load timing, a clock jump after sleep, or how a disabled link-button looks
+    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing, the status line and title saying "Preparing the best receiver for this station…" until it works) until both the schedule is read and the server clock is measured, so no click can pick who is on the air before the page knows; a failed schedule needs only the clock, and a hung schedule or clock releases it after 5 s at most, for a click that then ranks (a clock never measured isn't waited for again); fails_when=the first wait is explained only by a hover title, or its line stays once the button works, or the button works on a cold load or before the clock is measured (an early click names the wrong station, or none, and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05), to show the button disabled meanwhile (Codex design check) and to wait for the clock too (Codex round 2 of run 11), all 2026-12-05; seam=useRadio, useSchedule and the list hook mocked, the clock settled with noteResponse; no_claim=real load timing, a clock jump after sleep, or how a disabled link-button looks
     it("keeps a station page's Pick best that names its station disabled until the schedule and clock are read", async () => {
       receiverList.data = { receivers: [listed] };
       resetServerClock(); // A cold load: neither the clock nor the block's schedule is here yet.
@@ -4033,9 +4033,9 @@ describe("ListenPage", () => {
       window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
       const view = render(<ListenPage />);
       expect(waits()).toBe(true);
-      expect(button().title).toBe("Loading the schedule\u2026");
+      expect(button().title).toBe("Preparing the best receiver for this station\u2026");
       // Said on screen too, for screens with no hover.
-      expect(document.querySelector(".status")?.textContent).toContain("Loading the schedule\u2026");
+      expect(document.querySelector(".status")?.textContent).toContain("Preparing the best receiver for this station\u2026");
       const tunes = radio.tune.mock.calls.length;
       act(() => fireEvent.click(button()));
       expect(radio.tune.mock.calls.length).toBe(tunes);
@@ -4048,14 +4048,13 @@ describe("ListenPage", () => {
       };
       view.rerender(<ListenPage />);
       expect(waits()).toBe(true); // The schedule alone isn't enough: the clock says who's on.
-      // And it says so: what's left is the clock.
-      expect(button().title).toBe("Checking the time\u2026");
-      expect(document.querySelector(".status")?.textContent).toContain("Checking the time\u2026");
-      expect(document.querySelector(".status")?.textContent).not.toContain("Loading the schedule");
+      // Still said while only the clock is left.
+      expect(button().title).toBe("Preparing the best receiver for this station\u2026");
+      expect(document.querySelector(".status")?.textContent).toContain("Preparing the best receiver for this station\u2026");
       await settle();
       expect(waits()).toBe(false);
       expect(button().title).toBe("");
-      expect(document.querySelector(".status")?.textContent).not.toContain("Loading the schedule");
+      expect(document.querySelector(".status")?.textContent).not.toContain("Preparing the best receiver");
       // A clock already measured and the schedule here: it works at once.
       view.unmount();
       window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
@@ -4191,8 +4190,8 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=#61 v18 a station page's Pick best still runs, by frequency alone as in v17, when its station can't be named: the link's st isn't on the air there (only its DRM listing is, which no KiwiSDR decodes), or the schedule never came and the 5 s wait ran out; a slug not on the air there reports no station; fails_when=a slug with no on-air row falls back to another station there, the click names the station's DRM listing, or the click does nothing without the schedule; why_new=the wait test checks only that the button shows, never what its click ranks or reports; seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=real load timing
-    it("ranks by frequency alone when the link's station can't be named", () => {
+    // Value: protects=#61 v18 a station page's Pick best still runs, by frequency alone as in v17, when its station can't be named: the link's st isn't on the air there (only its DRM listing is, which no KiwiSDR decodes), or the schedule never came and the 5 s wait ran out; a slug not on the air there reports no station; fails_when=a click whose clock never settled (the wait ran out) names the page's station from the computer's clock, or a slug with no on-air row falls back to another station there, the click names the station's DRM listing, or the click does nothing without the schedule; why_new=Codex review of run 14 (a hung clock let the computer's clock name the station; owner: by listed SNR then, 2026-12-05); the wait test checks only that the button shows, never what its click ranks or reports; seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=real load timing
+    it("ranks by frequency alone when the link's station can't be named", async () => {
       vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
       resetServerClock();
       noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now()); // A measured clock.
@@ -4245,6 +4244,25 @@ describe("ListenPage", () => {
       window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
       render(<ListenPage />);
       act(() => vi.advanceTimersByTime(5_000));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
+      // The page's station is on the air, but the clock never settles: after the wait who's on
+      // can't be known, so by listed SNR, naming no station (from its New Jersey site it'd be Montreal).
+      cleanup();
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      radio.tune.mockClear();
+      resetServerClock();
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [both("New York Radio", "USA-bg", "NAO")],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 } },
+      };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      act(() => vi.advanceTimersByTime(5_000));
+      await act(async () => {});
       act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
       resetServerClock();

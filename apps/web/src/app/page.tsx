@@ -986,14 +986,15 @@ export default function ListenPage() {
    * covers the frequency.
    */
   const startPickBest = useCallback(
-    (from: "listen" | "link" | "search" | "browse" | "station" | "map"): boolean => {
+    (from: "listen" | "link" | "search" | "browse" | "station" | "map", bySnr = false): boolean => {
       acted.current++;
       if (receivers) {
         const khz = latest.current.freqKhz;
         // A station there with a known transmitter (a signal station, or an EiBi
         // broadcaster's placed site) is ranked by the path from it, as signal
         // Listen does, so the better-receiver offer doesn't argue with the pick.
-        const station = transmitterAtRef.current(khz);
+        // `bySnr`: by listed SNR alone, naming no station.
+        const station = bySnr ? null : transmitterAtRef.current(khz);
         const ranked = station
           ? rankForSignal(receivers, station.tx, khz, sunPosition(serverNow()), noiseRef.current, station.rules)
           : rankByNoise(rankReceivers(receivers, khz), noiseRef.current, khz);
@@ -1013,7 +1014,7 @@ export default function ListenPage() {
    * tunes read the dial from here.
    */
   const pickBestAt = useCallback(
-    (khz: number, m: Mode, from: "search" | "browse" | "station" | "map", station?: string): boolean => {
+    (khz: number, m: Mode, from: "search" | "browse" | "station" | "map", station?: string, bySnr = false): boolean => {
       const k = clampKhz(khz);
       noteSearchPick(station === undefined ? null : { station, khz: k, mode: m });
       latest.current = { freqKhz: k, mode: m };
@@ -1021,7 +1022,7 @@ export default function ListenPage() {
       setMode(m);
       // Nothing to try (no list, or nothing covers it): whatever plays is asked for
       // the frequency instead, so the dial settles on what really plays, as beacon Listen does.
-      const started = startPickBest(from);
+      const started = startPickBest(from, bySnr);
       if (!started) sendRetune({ freqKhz: k, mode: m });
       return started;
     },
@@ -1733,8 +1734,8 @@ export default function ListenPage() {
   // LINK_PICK_WAIT_MS, so the click knows the station (owner, 2026-12-05).
   const linkScheduleLoading = !schedule && !(scheduleQuery.isError && !scheduleQuery.data);
   const linkWaiting = linkPick?.station !== undefined && !linkWaitOver && (!linkClockReady || linkScheduleLoading);
-  // What the wait is for, said on screen and in the button's title (owner, 2026-12-05 run 13).
-  const linkWaitText = linkScheduleLoading ? "Loading the schedule\u2026" : "Checking the time\u2026";
+  // Said on screen and in the button's title while it waits (owner, 2026-12-05 run 14).
+  const linkWaitText = "Preparing the best receiver for this station\u2026";
   // Waiting again after a click found the clock gone back to the computer's: say why
   // the click did nothing (owner, 2026-12-05).
   const linkRewait = linkWaiting && linkWaitRound > 0;
@@ -2547,6 +2548,12 @@ export default function ListenPage() {
               // computer's clock. A clock never measured (the wait ran out) isn't asked again.
               if (linkPick.station && linkClockReady && !serverClockSettled()) {
                 setLinkWaitRound((n) => n + 1);
+                return;
+              }
+              // A clock never measured (the wait ran out): who's on the air can't be known, so
+              // rank by listed SNR alone, naming no station (owner, 2026-12-05 run 14).
+              if (linkPick.station && !serverClockSettled()) {
+                pickBestAt(linkPick.khz, mode, "station", undefined, true);
                 return;
               }
               // The page's station, if it's on the air here now (EiBi's own name for it, never
