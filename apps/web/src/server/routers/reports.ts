@@ -30,7 +30,7 @@ import { groupName, heldStationRow } from "@/lib/station-pages";
 import { publicProcedure, router, type createContext } from "../trpc";
 import { getBeaconStatus, rbnDays } from "./beacons";
 import { getReceivers, servedReceivers } from "./receivers";
-import { getPriyomSchedule } from "./signals";
+import { getPriyomSchedule, readPriyomFeed } from "./signals";
 import { getSchedule, getSites } from "./stations";
 
 const MINUTE = 60_000;
@@ -277,17 +277,22 @@ export function pickStationOk(station: string): boolean {
  * else this server's copy as it stands (getSchedule.peek: no fetch). One that
  * can't be checked isn't vouched for; the answer is kept either way.
  */
-export function stationVouched(pick: PickInput, listed?: readonly ListedBroadcast[]): boolean {
+export function stationVouched(
+  pick: PickInput,
+  listed?: readonly ListedBroadcast[],
+  priyom?: readonly PriyomTx[] | null,
+): boolean {
   const { station, freqKhz, pickedAtMs } = pick;
   if (station === undefined || station === STATION_REFUSED) return false;
   try {
     const eibi = EIBI_KEY.exec(station);
     if (!eibi) {
       // A catalog station by the signal question's own rule (its channels, hours or day/night
-      // pair), a numbers station by this server's Priyom copy (peek: no fetch; none, not vouched).
+      // pair), a numbers station by Priyom's copy (`priyom`, pickPriyom's; else this
+      // server's, peeked: no fetch; none, not vouched).
       const st = findStation(station);
-      const priyom = st?.priyom ? (getPriyomSchedule.peek()?.transmissions ?? null) : null;
-      return st !== undefined && signalAsk(st, freqKhz, priyom, pickedAtMs) !== null;
+      const copy = st?.priyom ? (priyom !== undefined ? priyom : (getPriyomSchedule.peek()?.transmissions ?? null)) : null;
+      return st !== undefined && signalAsk(st, freqKhz, copy, pickedAtMs) !== null;
     }
     const name = station.slice("eibi:".length, station.length - eibi[1]!.length - 1);
     // The page never holds a DRM listing ("… DIGITAL"), which no KiwiSDR decodes (owner, run 15).
@@ -568,6 +573,7 @@ function pickColumns(
   served: readonly Receiver[],
   now: number,
   listed?: readonly ListedBroadcast[],
+  priyom?: readonly PriyomTx[] | null,
 ) {
   if (!pick) return {};
   if (!pickChecks(pick, report, now)) {
@@ -585,8 +591,28 @@ function pickColumns(
     pickLon: pick.lon,
     pickSnr: pick.snr,
     pickUsers: pick.users,
-    ...stationColumns(procedure, pick, listed),
+    ...stationColumns(procedure, pick, listed, priyom),
   };
+}
+
+/**
+ * The Priyom copy a pick naming a numbers station is checked against: this server's
+ * (peek), else the copy every instance shares in the database (readPriyomFeed, #147), so
+ * a cold instance doesn't refuse one the page really ranked by (owner, 2026-12-05 run 16).
+ * Neither fetches from Priyom. undefined when the pick names no numbers station; null
+ * when there's no copy anywhere or the record can't be read (the answer is kept).
+ */
+async function pickPriyom(db: Db, pick: PickInput | undefined): Promise<readonly PriyomTx[] | null | undefined> {
+  const station = pick?.station;
+  if (station === undefined || station === STATION_REFUSED || !findStation(station)?.priyom) return undefined;
+  const own = getPriyomSchedule.peek();
+  if (own) return own.transmissions;
+  try {
+    return (await readPriyomFeed(db))?.transmissions ?? null;
+  } catch (error) {
+    console.warn("reports: couldn't read the shared Priyom copy for a pick station:", error);
+    return null;
+  }
 }
 
 /**
@@ -595,10 +621,15 @@ function pickColumns(
  * writes, the key kept as pickStationRefusedKey, so a schedule this server lacked
  * (an older copy than the page's) loses nothing (owner, 2026-12-05 run 14).
  */
-function stationColumns(procedure: "submit" | "submitGroup", pick: PickInput, listed?: readonly ListedBroadcast[]) {
+function stationColumns(
+  procedure: "submit" | "submitGroup",
+  pick: PickInput,
+  listed?: readonly ListedBroadcast[],
+  priyom?: readonly PriyomTx[] | null,
+) {
   const { station } = pick;
   if (station === undefined) return { pickStation: null, pickStationRefused: null, pickStationRefusedKey: null };
-  if (stationVouched(pick, listed)) return { pickStation: station, pickStationRefused: null, pickStationRefusedKey: null };
+  if (stationVouched(pick, listed, priyom)) return { pickStation: station, pickStationRefused: null, pickStationRefusedKey: null };
   if (station !== STATION_REFUSED) console.warn(`reports.${procedure}: pick station not on the air there then`);
   return {
     pickStation: null,
@@ -711,7 +742,15 @@ export const reportsRouter = router({
         // The question's rule and region, for a station only; a region only with a rule.
         ...(input.txKind === "eibi" && askRule !== undefined && { askRule, ...(askRegion && { askRegion }) }),
         // Only a beacon's slot bounds when the pick was made (PICK_IN_SLOT_MS).
-        ...pickColumns("submit", pick, { ...input, slotStartMs: input.txKind === "beacon" ? slot : undefined }, served, now, listed),
+        ...pickColumns(
+          "submit",
+          pick,
+          { ...input, slotStartMs: input.txKind === "beacon" ? slot : undefined },
+          served,
+          now,
+          listed,
+          await pickPriyom(ctx.db, pick),
+        ),
       },
     });
     return { accepted: true };
@@ -751,7 +790,15 @@ export const reportsRouter = router({
     if (!served || !findReceiver(served, receiverHost, receiverPort)) return { accepted: false };
     if (!(await withinLimits(ctx.db, input, { txKind: "signal", txName: { in: slugs } }, now, outcomes.length)))
       return { accepted: false };
-    const picked = pickColumns("submitGroup", pick, { receiverHost, receiverPort, freqKhz, txKind: "signal" }, served, now);
+    const picked = pickColumns(
+      "submitGroup",
+      pick,
+      { receiverHost, receiverPort, freqKhz, txKind: "signal" },
+      served,
+      now,
+      undefined,
+      await pickPriyom(ctx.db, pick),
+    );
     const askGroup = crypto.randomUUID();
     await ctx.db.receptionReport.createMany({
       data: outcomes.map(({ slug, outcome }, i) => {
