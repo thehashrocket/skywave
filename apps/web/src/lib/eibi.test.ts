@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import snapshot from "@/server/eibi-snapshot.json";
 import {
   type Broadcast,
+  describe as describeBroadcast,
   forPage,
   languageChoices,
   languageNames,
@@ -36,8 +37,8 @@ const b = (over: Partial<Broadcast>): Broadcast => ({
 });
 
 describe("EiBi schedule", () => {
-  // Value: protects=each parsed row keeps its country (ITU column) and site key from Remarks (own country, "/ABC-x" relay, blank as the country, non-codes as none), and the page's copy drops both; fails_when=a relay site is keyed to the station's country, or site data reaches the page; why_new=#72 sites; seam=none; no_claim=the README knowing the key
-  it("keeps each row's country and transmitter site, for the server only", () => {
+  // Value: protects=each parsed row keeps its country (ITU column) and site key from Remarks (own country, "/ABC-x" relay, blank as the country, non-codes as none), and the page's copy keeps the broadcaster's ITU country and a relay's host country (only when it differs) while forPage still drops the site key; fails_when=a relay site is keyed to the station's country, the country is lost on the page's copy, a domestic row gets a site country, or a site key leaks unplaced; why_new=#72 sites; #263 reverses the #72 country strip; seam=forPage and parseEibi on fixture rows; no_claim=EiBi's own accuracy
+  it("keeps each row's country for the page and its transmitter site for the server", () => {
     const parsed = parseEibi(
       csv(
         "9580;0000-2400;;KOR;KBS World Radio;E;NAm;k;1;;",
@@ -61,7 +62,12 @@ describe("EiBi schedule", () => {
       station: "BBC",
       lang: "E",
       target: "Eu",
+      country: "G",
+      siteCountry: "RUS",
     });
+    // Its own country's site, or a blank or non-site remark: no site country.
+    expect([parsed[0], parsed[2], parsed[3]].map((p) => forPage(p!))).not.toContainEqual(expect.objectContaining({ siteCountry: expect.anything() }));
+    expect(forPage(parsed[0]!)).not.toHaveProperty("site");
   });
 
   // Value: protects=the season names EiBi publishes under switch on the last Sundays of March and October, and January to March belongs to the winter that began the year before; fails_when=the server fetches a file that doesn't exist (wrong letter or year) around a switch; why_new=station names; seam=none; no_claim=EiBi publishing on time
@@ -334,6 +340,26 @@ describe("EiBi schedule", () => {
       all: "Radio X · English\nRadio Y · Mandarin",
       station: "Radio X",
     });
+  });
+
+  // Value: protects=#263 the readout shows the broadcaster's country and, separately, the transmitter's country when it differs (the BBC from Cyprus, placed or not), a domestic broadcaster's country once, and no country for a row without one or a code with no name; fails_when=the site country is shown as the station's, a raw ITU code or "undefined" shows, or a row with no country gets one; why_new=new copy; seam=stationLine/describe; no_claim=that the station is on the air
+  it("names the broadcaster's country and a relay site's", () => {
+    const names = { countryNames: { G: "United Kingdom", CYP: "Cyprus", ROU: "Romania", J: "Japan" } };
+    const bbc = b({ station: "BBC", country: "G", siteCountry: "CYP" });
+    expect(stationLine([bbc], names)!.text).toBe("BBC (United Kingdom) · English · from Cyprus");
+    // A domestic broadcaster: its country once.
+    expect(describeBroadcast(b({ station: "Radio Romania", country: "ROU" }), names)).toBe("Radio Romania (Romania) · English");
+    // A transmitter country with no name: the broadcaster's alone.
+    expect(describeBroadcast(b({ station: "NHK World", country: "J", siteCountry: "XYZ" }), names)).toBe("NHK World (Japan) · English");
+    // No country (a Priyom or catalog row), or a code with no name: none, never the code.
+    expect(describeBroadcast(b({ station: "E11" }), names)).toBe("E11 · English");
+    expect(describeBroadcast(b({ country: "KRE" }), names)).toBe("Radio X · English");
+    // Every listing on the frequency, for the tooltip and "+1 more".
+    expect(stationLine([bbc, b({ station: "Radio Y", lang: "M", country: "J" })], names)!.all).toBe(
+      "BBC (United Kingdom) · English · from Cyprus\nRadio Y (Japan) · Mandarin",
+    );
+    // Without names (an older server), the line is as before.
+    expect(describeBroadcast(bbc)).toBe("BBC · English");
   });
 
   // Value: protects=a broadcast matches a picked language if any of its codes is picked ("F,E" and " E" both count for English), one with no language only under Any, and a non-voice one follows the toggle with or without a language picked; fails_when=the whole field is compared, a blank language slips through a pick, or the toggle is ignored under Any; why_new=#110 Done-when, eng D7; seam=none; no_claim=none beyond protects

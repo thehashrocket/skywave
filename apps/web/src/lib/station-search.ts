@@ -29,6 +29,13 @@ export type FoundBroadcast = {
   unconfirmed?: true;
   /** Priyom's listed frequency for an RTTY slot (#148), shown before the dial. */
   listedKhz?: number;
+  /**
+   * The broadcaster's ITU country code and the transmitter's when it's another
+   * (#263), when every listing merged into this row gives the same one; absent
+   * otherwise, so a row never names a country one of its listings doesn't have.
+   */
+  country?: string;
+  siteCountry?: string;
 };
 
 /**
@@ -160,7 +167,7 @@ export function findBroadcasts(
   const cutAt = season === seasonFor(ms) ? season : null;
   const names = new Set<string>();
   // Listings alike but for days, dates or target, each with when it's on.
-  type Listing = { target: string; onNow: boolean; startsAt?: number };
+  type Listing = { target: string; onNow: boolean; startsAt?: number; country?: string; siteCountry?: string };
   type Merged = { khz: number; station: string; lang: string; mode?: Mode; unconfirmed?: true; listedKhz?: number; listings: Listing[] };
   const merged = new Map<string, Merged>();
   for (const b of schedule) {
@@ -190,17 +197,29 @@ export function findBroadcasts(
           ...(b.listedKhz !== undefined && { listedKhz: b.listedKhz }),
         }),
       );
-    m.listings.push({ target: b.target.trim(), onNow, startsAt });
+    m.listings.push({ target: b.target.trim(), onNow, startsAt, country: b.country, siteCountry: b.siteCountry });
   }
   // One row per frequency, station, language and "on now" or start time, as the
   // page keys them; listings that overlap but differ in their times share it.
   const rows = new Map<string, FoundBroadcast>();
+  /** Rows whose listings disagree on a country (#263): those stay unnamed. */
+  const mixed = { country: new Set<FoundBroadcast>(), siteCountry: new Set<FoundBroadcast>() };
+  const agree = (row: FoundBroadcast, field: "country" | "siteCountry", value: string | undefined, first: boolean) => {
+    if (first) {
+      if (value !== undefined) row[field] = value;
+      else mixed[field].add(row);
+    } else if (!mixed[field].has(row) && row[field] !== value) {
+      delete row[field];
+      mixed[field].add(row);
+    }
+  };
   for (const m of merged.values()) {
     const onNow = m.listings.some((l) => l.onNow);
     const startsAt = onNow ? undefined : Math.min(...m.listings.map((l) => l.startsAt!));
     const atThen = m.listings.filter((l) => (onNow ? l.onNow : l.startsAt === startsAt));
     const key = `${m.khz}|${m.station}|${m.lang}|${startsAt ?? "now"}|${m.unconfirmed ? "?" : ""}`;
     let row = rows.get(key);
+    const first = !row;
     if (!row) {
       row = { khz: m.khz, station: m.station, lang: m.lang, targets: [], onNow };
       if (m.mode) row.mode = m.mode;
@@ -209,6 +228,10 @@ export function findBroadcasts(
       if (startsAt !== undefined) row.startsAt = startsAt;
       rows.set(key, row);
     }
+    atThen.forEach((l, i) => {
+      agree(row, "country", l.country, first && i === 0);
+      agree(row, "siteCountry", l.siteCountry, first && i === 0);
+    });
     for (const { target } of atThen) if (target && !row.targets.includes(target)) row.targets.push(target);
   }
   const all = [...rows.values()];

@@ -1783,9 +1783,11 @@ export default function ListenPage() {
   const [finderRegion, setFinderRegion] = useState<BroadRegion | undefined>(undefined);
   const receiverRegion = receiverPlace ? broadRegionAt(receiverPlace.lat, receiverPlace.lon) : undefined;
   const audioRegion = playingNow ? receiverRegion : finderRegion;
+  // The readout names each station's country and, when it's another, its transmitter's (#263).
+  const countryNames = scheduleQuery.data?.countryNames;
   const stationNow = useMemo(
-    () => (schedule && clock !== null ? stationLine(scheduledOn(schedule, freqKhz, clock, audioRegion)) : null),
-    [schedule, clock, freqKhz, audioRegion],
+    () => (schedule && clock !== null ? stationLine(scheduledOn(schedule, freqKhz, clock, audioRegion), { countryNames }) : null),
+    [schedule, clock, freqKhz, audioRegion, countryNames],
   );
   // In the weeks before a season change, the readout links the named station's filed plans (#130).
   const nextSeasonHints = useNextSeasonHints(clock).data;

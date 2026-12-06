@@ -265,6 +265,27 @@ describe("StationSearch", () => {
     expect(statusLine()).toMatch(/^1 broadcast on now to West-northwest,/);
   });
 
+  // Value: protects=#263 a Find a station row names the broadcaster's country beside the station and, on the second line, a relay site's country before the target ("from Cyprus to Europe"), a domestic one once, and none for a code with no name; fails_when=the site country is shown as the station's, a raw code shows, or the spoken label leaves the country out; why_new=new copy; seam=none; no_claim=that the station is on the air
+  it("names each row's country and a relay site's", () => {
+    const placed: SearchSchedule = {
+      ...SCHEDULE,
+      countryNames: { G: "United Kingdom", CYP: "Cyprus", ROU: "Romania" },
+      broadcasts: [
+        b("BBC", 9410, 660, 780, { country: "G", siteCountry: "CYP" }),
+        b("Radio Romania", 9500, 660, 780, { country: "ROU" }),
+        b("Mystery", 9600, 660, 780, { country: "XYZ" }),
+      ],
+    };
+    show({ schedule: placed });
+    expect(rowNames()).toEqual([
+      "9,410 kHz, BBC (United Kingdom), English, on now, from Cyprus, to Europe",
+      "9,500 kHz, Radio Romania (Romania), English, on now, to Europe",
+      "9,600 kHz, Mystery, English, on now, to Europe",
+    ]);
+    expect(screen.getByText("BBC (United Kingdom) · English")).toBeTruthy();
+    expect(screen.getByText("from Cyprus to Europe")).toBeTruthy();
+  });
+
   // Value: protects=a schedule cached from a server older than this deploy (no targetNames) still lists rows, just without a "to" line; fails_when=the list crashes on deploy skew; why_new=station search build review (correctness reviewer); seam=none; no_claim=react-query's cache lifetime
   it("lists rows from a schedule without target names", () => {
     const old = { ...SCHEDULE, targetNames: undefined } as unknown as SearchSchedule;

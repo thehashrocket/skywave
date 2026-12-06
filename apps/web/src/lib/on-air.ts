@@ -23,6 +23,9 @@
  *   on frequencies the catalog doesn't list stay plain EiBi rows (WWV on 25 MHz, D7).
  * - everything else: EiBi, unchanged.
  *
+ * A row built for a catalog station (Priyom's, the catalog's) takes the broadcaster
+ * country its EiBi rows give, when they all give the same one; otherwise none (#263).
+ *
  * Pure: the page passes the schedules it holds, and every lookup takes its time.
  */
 
@@ -89,7 +92,7 @@ export function unmappedNumbers(eibi: readonly Broadcast[], stations: readonly S
 const akaOf = (s: SignalStation): readonly string[] => [...s.aka, ...(s.eibi ?? [])];
 
 /** A Priyom transmission as a row: on its ten minutes only, on its dial. */
-function priyomRow(tx: PriyomTx, s: SignalStation, like: Broadcast | undefined): OnAirRow | null {
+function priyomRow(tx: PriyomTx, s: SignalStation, like: Broadcast | undefined, country: string | undefined): OnAirRow | null {
   if (tx.khz === null || tx.mode === null) return null;
   const start = Math.floor((((tx.startMs % DAY) + DAY) % DAY) / MINUTE);
   const end = start + ON_AIR_MINUTES;
@@ -103,6 +106,7 @@ function priyomRow(tx: PriyomTx, s: SignalStation, like: Broadcast | undefined):
     // EiBi language and target, so the filters treat it as they did EiBi's rows.
     lang: tx.data ? "-TY" : (like?.lang ?? ""),
     target: like?.target ?? "",
+    ...(country && { country }),
     validFromMs: tx.startMs,
     validToMs: tx.startMs + PRIYOM_ON_AIR_MS,
     source: "priyom",
@@ -132,6 +136,12 @@ export function onAirSchedule(
   const first = new Map<string, Broadcast>();
   /** EiBi rows of Priyom stations, for the fallback. */
   const priyomRows = new Map<string, Broadcast[]>();
+  /**
+   * Each catalog station's broadcaster country (#263), from the EiBi rows under its
+   * EiBi names: null when they disagree, so a row built for it shows none rather than
+   * a wrong one.
+   */
+  const countries = new Map<string, string | null>();
 
   for (const b of eibi) {
     const s = stationNamed(b.station, stations);
@@ -140,6 +150,9 @@ export function onAirSchedule(
       continue;
     }
     if (!first.has(s.slug)) first.set(s.slug, b);
+    const held = countries.get(s.slug);
+    if (held === undefined) countries.set(s.slug, b.country ?? null);
+    else if (held !== b.country) countries.set(s.slug, null);
     if (s.priyom) {
       const held = priyomRows.get(s.slug);
       if (held) held.push(b);
@@ -158,7 +171,16 @@ export function onAirSchedule(
   for (const s of stations) {
     if (s.priyom || s.schedule.kind === "defunct" || s.schedule.kind === "dayNight") continue;
     const like = first.get(s.slug);
-    const base = { station: s.name, lang: like?.lang ?? "", target: like?.target ?? "", source: "catalog" as const, slug: s.slug, aka: akaOf(s) };
+    const country = countries.get(s.slug) ?? undefined;
+    const base = {
+      station: s.name,
+      lang: like?.lang ?? "",
+      target: like?.target ?? "",
+      ...(country && { country }),
+      source: "catalog" as const,
+      slug: s.slug,
+      aka: akaOf(s),
+    };
     if (s.schedule.kind === "always")
       for (const c of s.channels) rows.push({ ...base, khz: c.khz, start: 0, end: 1440, days: "", mode: c.mode });
     else if (s.schedule.kind === "windows")
@@ -185,7 +207,7 @@ export function onAirSchedule(
     const byDesignator = new Map(priyomStations.map((s) => [s.priyom!, s]));
     for (const tx of priyom.transmissions) {
       const s = byDesignator.get(tx.station);
-      const row = s && priyomRow(tx, s, first.get(s.slug));
+      const row = s && priyomRow(tx, s, first.get(s.slug), countries.get(s.slug) ?? undefined);
       if (row) rows.push(row);
     }
     const span = priyomSpan(priyom.fetchedAt);

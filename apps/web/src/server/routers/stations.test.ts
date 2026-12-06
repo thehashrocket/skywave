@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/server/db", () => ({ db: {} }));
 
 const { forPageSchedule, scheduleSource, siteSource } = await import("./stations");
+const { forPage } = await import("@/lib/eibi");
 const { MIN_SITES } = await import("@/lib/eibi-sites");
 
 const HEADER = "kHz:75;Time(UTC):93;Days:59;ITU:49;Station:201;Lng:49;Target:62;Remarks:135;P:35;Start:60;Stop:60;";
@@ -260,15 +261,16 @@ describe("scheduleSource onFresh (#129)", () => {
 });
 
 describe("stations.schedule for the page (#72)", () => {
-  // Value: protects=the page gets broadcasts with no country or listed rows, plus the target names (station search), and a site key only where the table places it, with one point per site (a group's centre, marked; a group wider than the approx slack left unplaced), while the server keeps each broadcast's own country and the full listing (with an empty country list, a placed site carries no country either); fails_when=a broadcast's country or the listing leaks to the page, an unplaced key reaches it, a group isn't averaged and marked, or a wide group is placed; why_new=#72 D7/D13 kept sites server-only; the owner opened placed sites to the page for the better-receiver offer's path tests; seam=fetch; no_claim=compressed transfer size
-  it("keeps country on the server and gives the page placed sites", async () => {
+  // Value: protects=the page gets broadcasts with their broadcaster country (#263) but no listed rows, plus the target and country names, and a site key only where the table places it, with one point per site (a group's centre, marked; a group wider than the approx slack left unplaced), while the server keeps the full listing (with an empty country list, a placed site carries no country either); fails_when=the listing leaks to the page, the country is dropped, an unplaced key reaches it, a group isn't averaged and marked, or a wide group is placed; why_new=#72 D7/D13 kept sites server-only; the owner opened placed sites to the page for the better-receiver offer's path tests; #263 opened the country; seam=fetch; no_claim=compressed transfer size
+  it("keeps the listing on the server and gives the page countries and placed sites", async () => {
     const { get } = setup();
     const schedule = await get();
     expect(schedule.listed[0]).toMatchObject({ station: "Fetched", country: "KOR", site: "KOR-k" });
-    const plain = { khz: 9580, start: 0, end: 1440, days: "", station: "Fetched", lang: "E", target: "FE" };
+    const plain = { khz: 9580, start: 0, end: 1440, days: "", station: "Fetched", lang: "E", target: "FE", country: "KOR" };
     // No table, or one that doesn't place the key: no site at all.
     const bare = forPageSchedule(schedule);
-    expect(Object.keys(bare).sort()).toEqual(["broadcasts", "bundled", "season", "sites", "targetNames"]);
+    expect(Object.keys(bare).sort()).toEqual(["broadcasts", "bundled", "countryNames", "season", "sites", "targetNames"]);
+    expect(bare.countryNames).toEqual({ KOR: "South Korea" });
     expect(bare.broadcasts[0]).toEqual(plain);
     expect(bare.sites).toEqual({});
     expect(forPageSchedule(schedule, new Map([["KOR-k", { country: "KOR", coords: [] }]])).broadcasts[0]).toEqual(plain);
@@ -277,7 +279,6 @@ describe("stations.schedule for the page (#72)", () => {
     const page = forPageSchedule(schedule, table, {});
     expect(page.broadcasts[0]).toEqual({ ...plain, site: "KOR-k" });
     expect(page.sites).toEqual({ "KOR-k": { lat: 37.25, lon: 127.25, group: true } });
-    expect(page.broadcasts[0]).not.toHaveProperty("country");
     // A group spread wider than the approximate slack (Townsville to Darwin) isn't placed:
     // its centre could be where no transmitter stands (owner, 2026-12-03).
     const wide = new Map([["KOR-k", { country: "AUS", coords: [[-19.2, 146.8], [-12.4, 131.0]] as [number, number][] }]]);
@@ -315,6 +316,25 @@ describe("stations.schedule for the page (#72)", () => {
       country: "Germany",
     });
   });
+  // Value: protects=#263 countryNames covers every broadcaster and transmitter code the rows use, through the same names as the map (SHORT_COUNTRY, displayName), and nothing else: an unused code isn't sent, an unlisted code gets no name; fails_when=a row's code has no name while the list has one, unused names are sent, or a raw code stands in; why_new=new field; seam=forPageSchedule with a small table; no_claim=README name spelling
+  it("names the countries the rows use and no others", () => {
+    const row = (station: string, country: string, site?: string) => ({
+      khz: 9580,
+      start: 0,
+      end: 1440,
+      days: "",
+      station,
+      lang: "E",
+      target: "Eu",
+      country,
+      ...(site && { site }),
+    });
+    const listed = [row("BBC", "G", "CYP"), row("BBC", "G"), row("Radio Myanmar", "MYA"), row("Mystery", "XYZ")];
+    const schedule = { season: "b26", bundled: false, targetNames: {}, listed, broadcasts: listed.map(forPage) };
+    const countries = { G: "United Kingdom of Great Britain", MYA: "Myanmar (Burma)", CYP: "Cyprus", D: "Germany" };
+    expect(forPageSchedule(schedule, undefined, countries).countryNames).toEqual({ G: "United Kingdom", CYP: "Cyprus", MYA: "Myanmar" });
+  });
+
 });
 
 describe("stations.schedule target names (station search)", () => {

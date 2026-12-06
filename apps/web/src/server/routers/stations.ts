@@ -31,8 +31,9 @@ export type Schedule = {
 };
 
 /**
- * The schedule as the server keeps it: `broadcasts` for the page, and the
- * same rows with their country and site in `listed`, for reports.submit.
+ * The schedule as the server keeps it: `broadcasts` for the page (with each
+ * row's country since #263, without its site key), and the same rows with
+ * their site in `listed`, for reports.submit.
  * Both are made once per refresh (#72 eng review, D13).
  */
 export type ListedSchedule = Schedule & { listed: ListedBroadcast[] };
@@ -308,6 +309,24 @@ export const SHORT_COUNTRY: Readonly<Record<string, string>> = {
   BES: "Caribbean Netherlands",
 };
 
+/**
+ * The schedule as stations.schedule sends it: placed sites, and the names of
+ * the broadcaster and transmitter countries its rows use ("G" → "United Kingdom", #263).
+ */
+export type PageSchedule = Schedule & { sites: Record<string, PageSite>; countryNames: Record<string, string> };
+
+/** Names for the broadcaster and transmitter countries these rows use, as the page shows them; a code with no listed name is left out. */
+function countryNamesFor(broadcasts: readonly Broadcast[], countries: Readonly<Record<string, string>>): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const { country, siteCountry } of broadcasts)
+    for (const code of [country, siteCountry]) {
+      if (code === undefined || Object.hasOwn(names, code)) continue;
+      const name = countryName(countries, code);
+      if (name) names[code] = name;
+    }
+  return names;
+}
+
 /** An ITU country code's name for the page ("D" → "Germany", "G" → "United Kingdom"); undefined when unlisted. */
 function countryName(countries: Readonly<Record<string, string>>, code: string): string | undefined {
   if (!Object.hasOwn(countries, code)) return undefined;
@@ -316,22 +335,26 @@ function countryName(countries: Readonly<Record<string, string>>, code: string):
 
 /**
  * What the page gets: the schedule without the server-only listing (#72 eng
- * review, D7), but with each broadcast's transmitter site when the site table
- * places it and its transmitters lie close together (placeSite; its key on the
- * row, the point once in `sites`), for the better-receiver offer's path tests
- * and the world map. A placed site carries its place name and its host
- * country's name, from `countries` (the README's country list bundled in the
- * snapshot), for the map's caption and list headings (D31). A broadcast's own
- * country (ITU column), the full listing, and a site the table doesn't
- * place stay on the server. Worked out once per schedule and tables: keyed
- * on the broadcasts array, which each getSchedule() call shares, since the
+ * review, D7), with each broadcast's own country (ITU column) and its
+ * transmitter's when that's another, and in `countryNames` a name for every
+ * code the rows use and no others (#263 reversed #72's server-only country),
+ * and with each broadcast's transmitter
+ * site when the site table places it and its transmitters lie close together
+ * (placeSite; its key on the row, the point once in `sites`), for the
+ * better-receiver offer's path tests and the world map. A placed site carries
+ * its place name and its host country's name, both names from `countries` (the
+ * README's country list bundled in the snapshot), for the readout, the map's
+ * caption and list headings (D31). The full listing and a site the table
+ * doesn't place stay on the server. Worked out once per schedule and tables:
+ * keyed on the broadcasts array, which each getSchedule() call shares (this
+ * season's copy and last season's alike, both made by fromCsv), since the
  * object it returns is new every time.
  */
 export function forPageSchedule(
   schedule: ListedSchedule,
   sites?: SiteTable,
   countries: Readonly<Record<string, string>> = snapshot.targets.countries,
-): Schedule & { sites: Record<string, PageSite> } {
+): PageSchedule {
   const cached = placed.get(schedule.broadcasts);
   if (cached && cached.table === sites && cached.countries === countries) return cached.page;
   const { listed, ...rest } = schedule;
@@ -353,7 +376,7 @@ export function forPageSchedule(
     }
     return { ...b, site: key };
   });
-  const page = { ...rest, broadcasts, sites: points };
+  const page = { ...rest, broadcasts, sites: points, countryNames: countryNamesFor(rest.broadcasts, countries) };
   placed.set(schedule.broadcasts, { table: sites, countries, page });
   return page;
 }
@@ -375,7 +398,7 @@ function placeSite(coords: readonly (readonly [number, number])[]): PageSite | n
 }
 const placed = new WeakMap<
   Schedule["broadcasts"],
-  { table: SiteTable | undefined; countries: Readonly<Record<string, string>>; page: Schedule & { sites: Record<string, PageSite> } }
+  { table: SiteTable | undefined; countries: Readonly<Record<string, string>>; page: PageSchedule }
 >();
 
 type SiteOptions = Pick<Options, "fetchImpl" | "now" | "defer"> & {

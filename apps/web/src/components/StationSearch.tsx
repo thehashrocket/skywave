@@ -11,7 +11,10 @@ import {
   MATCH_KHZ,
   NON_VOICE,
   pickedNames,
+  type PlaceNames,
+  placesOf,
   UNCONFIRMED,
+  withCountry,
 } from "@/lib/eibi";
 import {
   areaCodes,
@@ -43,8 +46,8 @@ import type { ScanSignal } from "@/lib/use-radio";
 import { LanguagePicker } from "./LanguagePicker";
 import { PHONE_ROWS } from "./SignalList";
 
-/** The schedule as the page gets it (stations.schedule). */
-export type SearchSchedule = { broadcasts: readonly SearchRow[]; season: string; targetNames: Record<string, string> };
+/** The schedule as the page gets it (stations.schedule); an older server sends no country names. */
+export type SearchSchedule = { broadcasts: readonly SearchRow[]; season: string; targetNames: Record<string, string> } & PlaceNames;
 
 type Props = {
   /** Folding this section (collapsible sections); without it the heading is a plain h2. */
@@ -96,13 +99,15 @@ const onlyIn = (lang: string, codes: readonly string[]) => {
   return own.length > 0 && own.every((c) => codes.includes(c) && !NON_VOICE.has(c));
 };
 /**
- * A row's name and language, "BBC · English". With one language picked
+ * A row's name, its broadcaster's country when the page has its name (#263),
+ * and language: "BBC (United Kingdom) · English". With one language picked
  * (`picked`, its codes), a row in just that language shows the station alone,
  * since the filter already says it (#180); other languages, rows with another
  * code too, and non-voice kinds ("Time signal") keep theirs.
  */
-const title = (f: FoundBroadcast, picked?: readonly string[]) => {
-  const text = f.lang && !(picked && onlyIn(f.lang, picked)) ? `${f.station} · ${language(f.lang)}` : f.station;
+const title = (f: FoundBroadcast, names: PlaceNames, picked?: readonly string[]) => {
+  const station = withCountry(f.station, placesOf(f, names).country);
+  const text = f.lang && !(picked && onlyIn(f.lang, picked)) ? `${station} · ${language(f.lang)}` : station;
   return f.unconfirmed ? `${text} (${UNCONFIRMED})` : text;
 };
 
@@ -203,14 +208,16 @@ function spokenLabel(
   when: { time: string; until: string } | null,
   to: string,
   strongHere: boolean,
+  places: { country?: string; from?: string },
 ) {
   return [
     f.listedKhz !== undefined
       ? `${khz(f.listedKhz)} kHz RTTY, dial ${khz(f.khz)} ${mode.toUpperCase()}`
       : `${khz(f.khz)} kHz${mode === "am" ? "" : ` ${mode.toUpperCase()}`}`,
-    f.station,
+    withCountry(f.station, places.country),
     f.lang && language(f.lang),
     when ? `starts ${when.time}, ${when.until}` : "on now",
+    places.from && `from ${places.from}`,
     to && `to ${to}`,
     strongHere && "strong here",
   ]
@@ -288,6 +295,7 @@ export function StationSearch({
   const savedCode = area && "code" in area ? area.code : undefined;
   // An older server sends no targetNames; its codes show as themselves.
   const targetNames = schedule?.targetNames ?? NO_NAMES;
+  const placeNames = useMemo<PlaceNames>(() => ({ countryNames: schedule?.countryNames }), [schedule?.countryNames]);
   const codes = useMemo(() => areaCodes(broadcasts ?? [], targetNames, savedCode), [broadcasts, targetNames, savedCode]);
   const areaName = !area ? undefined : "region" in area ? regionName(area.region) : codes.find((c) => c.code === area.code)?.name;
   const described = describeFilters(filters, choices, areaName);
@@ -376,8 +384,8 @@ export function StationSearch({
         ? `This receiver doesn't reach ${khz(note.khz)} kHz.`
         : note?.kind === "later" && note.row.startsAt !== undefined && clock !== null
           ? note.row.startsAt > clock
-            ? `${title(note.row)} ${startsSentence(note.row.startsAt, clock)}.`
-            : `${title(note.row)} should be on now.`
+            ? `${title(note.row, placeNames)} ${startsSentence(note.row.startsAt, clock)}.`
+            : `${title(note.row, placeNames)} should be on now.`
           : "";
   const offerPick = note !== null && note.kind !== "later" && noteText !== "";
 
@@ -390,10 +398,13 @@ export function StationSearch({
       .map((t) => (Object.hasOwn(targetNames, t) ? displayName(targetNames[t]!) : undefined))
       .filter((n): n is string => !!n);
     const to = [...new Set(targets)].join(", ");
+    const places = placesOf(f, placeNames);
+    // Where it's sent from when that's another country than the broadcaster's (#263), then where to.
+    const route = [places.from && `from ${places.from}`, to && `to ${to}`].filter(Boolean).join(" ");
     const strongHere = isStrong(f);
     const when = f.onNow ? null : startsParts(f.startsAt!, clock!);
     const current = Math.abs(f.khz - freqKhz) < 0.005;
-    const spoken = spokenLabel(f, mode, when, to, strongHere);
+    const spoken = spokenLabel(f, mode, when, to, strongHere, places);
     const rowId = [f.khz, f.station, f.lang, f.startsAt ?? "now"].join("|");
     return (
       <li key={rowId} data-current={current || undefined} data-beyond={i >= PHONE_ROWS || undefined}>
@@ -421,11 +432,11 @@ export function StationSearch({
           </span>
           <span className="signal-what">
             <span className="signal-station">
-              <span className="signal-station-name">{title(f, onlyLanguage)}</span>
+              <span className="signal-station-name">{title(f, placeNames, onlyLanguage)}</span>
             </span>
-            {(to || strongHere) && (
+            {(route || strongHere) && (
               <span className="station-second">
-                {to && <span className="station-to">to {to}</span>}
+                {route && <span className="station-to">{route}</span>}
                 {strongHere && (
                   <span className="station-strong" title="This receiver's scan heard a strong signal on this frequency.">
                     Strong here
