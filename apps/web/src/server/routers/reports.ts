@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { listedOn, MATCH_KHZ, onAirBetween, scheduledOn, type Broadcast, type ListedBroadcast } from "@/lib/eibi";
 import { byKey, candidateFor, type SiteCandidate, type SiteTable } from "@/lib/eibi-sites";
@@ -628,24 +629,44 @@ async function pickPriyom(
   return fresh(newest) ? newest!.transmissions : null;
 }
 
+/** How long a report waits for a cold server's schedule load before refusing its pick station (owner, run 18). */
+export const PICK_SCHEDULE_WAIT_MS = 1_000;
+
 /**
  * The EiBi listings a pick's EiBi station is checked against: this server's live copy for
- * this season, loaded first if the server has none (getSchedule, as a Listen page load
- * does: at most one EiBi fetch per server a day; owner, 2026-12-05 run 17). Never the
- * bundled copy getSchedule falls back to when the fetch fails. undefined when the pick
- * names no EiBi station; null when no live copy can be had (not vouched; the answer is kept).
+ * the season the pick was made in, loaded if the server has none (getSchedule, as a Listen
+ * page load does: at most one EiBi fetch per server a day; owner, 2026-12-05 run 17). The
+ * answer waits for that load PICK_SCHEDULE_WAIT_MS at most, so a slow EiBi never holds a
+ * report up; a load still out then finishes after the response, for the next report
+ * (owner, 2026-12-06 run 18). Never the bundled copy getSchedule falls back to when the
+ * fetch fails. undefined when the pick names no EiBi station; null when no live copy is
+ * had in time (not vouched; the key is kept, and the answer).
  */
 async function pickListed(pick: PickInput | undefined): Promise<readonly ListedBroadcast[] | null | undefined> {
   const station = pick?.station;
   if (station === undefined || station === STATION_REFUSED || !EIBI_KEY.test(station)) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await getSchedule();
+    const load = getSchedule().then(() => true);
+    const late = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), PICK_SCHEDULE_WAIT_MS);
+    });
+    if (!(await Promise.race([load, late]))) {
+      const rest = load.catch((error: unknown) => console.warn("reports: couldn't load the schedule:", error));
+      try {
+        after(rest);
+      } catch {
+        // Not in a request (a test): it runs on regardless.
+      }
+    }
     // The copy for the season the pick was made in: a pick up to MAX_PICK_AGE_MS old can
     // predate the season's turn (owner, run 18).
     return getSchedule.peek(pick!.pickedAtMs)?.listed ?? null;
   } catch (error) {
     console.warn("reports: couldn't load the schedule for a pick station:", error);
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
