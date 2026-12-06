@@ -2572,10 +2572,11 @@ export default function ListenPage() {
               const named = slug
                 ? onAirAtRef.current(linkPick.khz).find((r) => !groupName(r.station).drm && stationSlug(r.station) === slug)
                 : undefined;
-              // Not on the air here, past the wait with no Priyom copy (Priyom slow or down):
-              // numbers stations are missing from the schedule, so the one station left on the
-              // dial may not be alone; by listed SNR, naming none (owner, 2026-12-05 run 16).
-              if (slug && !named && priyomCopy === undefined) {
+              // Not on the air here, past the wait with no Priyom copy: still loading (numbers
+              // stations are missing from the schedule, so the one station left on the dial
+              // may not be alone; owner, 2026-12-05 run 16) or failed (EiBi's season rows stand
+              // in for them, less sure; owner, 2026-12-06 run 18): by listed SNR, naming none.
+              if (slug && !named && priyomCopy == null) {
                 pickBestAt(linkPick.khz, mode, "station", undefined, true);
                 return;
               }
