@@ -208,6 +208,14 @@ describe("stationOnDial", () => {
     expect(stationOnDial([{ station: "No TX", slug: "notx", source: "priyom", khz: 9_500, lang: "" }], sites, catalog)).toBeNull();
   });
 
+  // Value: protects=a DRM listing ("… DIGITAL"), which no KiwiSDR decodes, is never the station the page names, even alone on the dial at a placed site, so Pick best ranks it by listed SNR and the report names no station (the server refuses DRM keys); a DRM listing beside another station still leaves the dial unnamed, as before; fails_when=a lone DRM listing is ranked by its site and sent as "eibi:… DIGITAL@<site>" (stored as refused, read as an old-copy refusal), or the analogue station beside one becomes named; why_new=run 16 specialist review, owner chose the page skip DRM too (2026-12-05); seam=none; no_claim=whether EiBi's DIGITAL suffix marks every DRM listing
+  it("never names a DRM listing", () => {
+    expect(stationOnDial([eibi("DW DIGITAL", "D-n")], sites, catalog)).toBeNull();
+    expect(stationOnDial([eibi("DW DIGITAL", "D-n"), eibi("DW DIGITAL", "D-n")], sites, catalog)).toBeNull();
+    expect(stationOnDial([eibi("DW", "D-n"), eibi("DW DIGITAL", "D-n")], sites, catalog)).toBeNull();
+    expect(stationOnDial([eibi("DW", "D-n")], sites, catalog)?.slug).toBe("eibi:DW@D-n");
+  });
+
   // Value: protects=on a shared frequency the station picked in Find a station is judged from its own site, and a pick not on the air there changes nothing; fails_when=the picked name is ignored (shared frequency stays null) or a stale pick hides the frequency's one station; why_new=owner chose (2026-12-03) that a Find a station pick wins on a shared frequency (New York Radio and San Francisco Radio on 6640 kHz); seam=none; no_claim=whether the picked station is the one audible
   it("judges the station picked in Find a station on a shared frequency", () => {
     const shared = [eibi("DW", "D-n"), eibi("AWR", "UAE-d")];
