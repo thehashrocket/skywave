@@ -660,7 +660,9 @@ export default function ListenPage() {
     const rx = host.trim() ? { host: host.trim(), port: Number(port) || DEFAULT_KIWI_PORT, secure } : null;
     const url = buildShareLink(`${window.location.origin}${window.location.pathname}`, {
       freqKhz,
-      mode,
+      // While a station page's offer shows (nothing plays yet), the link's own mode, so the
+      // station is ranked as it is here (owner, 2026-12-06 run 20).
+      mode: linkPick?.mode ?? mode,
       receiver: rx,
       signal: signalPick?.slug,
       // While a station page's offer shows, so whoever opens it gets the same offer and

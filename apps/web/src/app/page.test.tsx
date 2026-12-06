@@ -795,7 +795,7 @@ describe("ListenPage", () => {
     expect(await screen.findByRole("button", { name: "Link copied" })).toBeTruthy();
   });
 
-  // Value: protects=#61 v18 Copy link, pressed while a station page's offer shows (its Pick best for the link's frequency), carries that offer (pick=1) and its station (st), so whoever opens it gets the same station held on a shared frequency; once the offer is gone (the dial moved) it copies a plain tuning, as before; fails_when=the copied link drops pick or st during the offer (the recipient's Pick best ranks with no station, the pre-v18 wrong-station case), or keeps them after the offer ends; why_new=Codex review of run 20, owner chose to carry pick and st (2026-12-06); seam=navigator.clipboard, the schedule and list hooks mocked; no_claim=real clipboard permissions
+  // Value: protects=#61 v18 Copy link, pressed while a station page's offer shows (its Pick best for the link's frequency), carries that offer (pick=1), its station (st) and the link's own mode (m, even after a switch to USB), so whoever opens it gets the same station held, ranked the same way, on a shared frequency; once the offer is gone (the dial moved) it copies a plain tuning, as before; fails_when=the copied link drops pick or st during the offer, or writes the dial's switched mode (the recipient ranks a broadcaster with the utility reach), (the recipient's Pick best ranks with no station, the pre-v18 wrong-station case), or keeps them after the offer ends; why_new=Codex review of run 20, owner chose to carry pick and st (2026-12-06); seam=navigator.clipboard, the schedule and list hooks mocked; no_claim=real clipboard permissions
   it("copies a station page's offer and station while the offer shows", async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -803,6 +803,11 @@ describe("ListenPage", () => {
     render(<ListenPage />);
     expect(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/?f=6640&m=am&pick=1&st=new-york-radio`);
+    // Switched to USB first: still the link's AM, so whoever opens it ranks the station as here.
+    fireEvent.click(await screen.findByRole("button", { name: "Link copied" }));
+    act(() => fireEvent.click(screen.getByRole("radio", { name: "USB" })));
+    fireEvent.click(screen.getByRole("button", { name: /Copy link|Link copied/ }));
     expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/?f=6640&m=am&pick=1&st=new-york-radio`);
     // The dial moved: the offer is gone, and so is it from the link.
     fireEvent.click(await screen.findByRole("button", { name: "Link copied" }));
