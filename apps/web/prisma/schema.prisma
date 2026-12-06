@@ -99,6 +99,14 @@ model ReceptionReport {
   /// slug or "eibi:<station>@<site>"), so one refused only because this server's
   /// schedule was older than the page's can be re-checked later; null otherwise.
   pickStationRefusedKey String?
+  /// With pickStation set: true when it is one of the stations the answer is about
+  /// (the same station under any spelling, or the catalog station EiBi's name is),
+  /// false when it isn't, which a real run can be (a held pick on a frequency the
+  /// WWV/WWVH group question covers, a fourth station the question doesn't name,
+  /// version 17's kept context) but which is also all a forged client can make it,
+  /// since the server can't see what the page ranked by: read false as unconfirmed.
+  /// Null when pickStation is null (owner, 2026-12-06 run 20).
+  pickStationAnswered Boolean?
   /// Which rules made the context (PICK_CONTEXT_VERSION). Null with context
   /// present: the page sent no version. Saved before PR #74's deploy
   /// (2026-11-19 02:52:57 UTC), that's PR #73's first rules; saved after it,

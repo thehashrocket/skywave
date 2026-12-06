@@ -138,7 +138,9 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * show as another station or none; one the server's live schedule (never the
  * bundled copy) doesn't have on the air there then (an EiBi one from a single site and never its DRM
  * listing, as the page names it) is stored as none with pickStationRefused set and its key
- * kept as pickStationRefusedKey. A click whose clock was never measured since
+ * kept as pickStationRefusedKey. A kept one is marked pickStationAnswered: whether
+ * it is one of the stations the answer is about (owner, 2026-12-06 run 20; false is
+ * unconfirmed, and real for a held pick the question doesn't name). A click whose clock was never measured since
  * its wait began (the 5 s wait ran out) ranks by listed SNR, naming none, as does one past the wait
  * with no Priyom copy (loading or failed) whose station isn't on the air there. 18 also holds a picked station across
  * its EiBi spellings ("New York Radio", "NEW YORK RADIO") for every source:

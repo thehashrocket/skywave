@@ -16,6 +16,7 @@ import {
   MAX_PICK_STATION,
   PICK_SCHEDULE_WAIT_MS,
   MAX_PICK_AGE_MS,
+  pickStationAnswered,
   PICK_STATION_SINCE,
   PICK_IN_SLOT_MS,
   RECEIVER_REPORTS_PER_HOUR,
@@ -558,8 +559,21 @@ describe("reports.submit with Pick best's context (#61)", () => {
       ["KOR-k", { country: "KOR", coords: [[37.5, 127]] }],
       ["USA-far", { country: "USA", coords: [[40.5, -75.4], [34, -118]] }],
     ]);
-    const kept = (station: string) => ({ ...stored, pickStation: station, pickStationRefused: null, pickStationRefusedKey: null });
-    const refused = (key: string | null) => ({ ...stored, pickStation: null, pickStationRefused: true, pickStationRefusedKey: key });
+    // The answer here is about KBS World Radio: a station kept is marked as not the answered one.
+    const kept = (station: string) => ({
+      ...stored,
+      pickStation: station,
+      pickStationRefused: null,
+      pickStationRefusedKey: null,
+      pickStationAnswered: false,
+    });
+    const refused = (key: string | null) => ({
+      ...stored,
+      pickStation: null,
+      pickStationRefused: true,
+      pickStationRefusedKey: key,
+      pickStationAnswered: null,
+    });
     // On the air there then, under its listed name or another EiBi spelling of it.
     for (const station of [
       "eibi:New York Radio@USA-bg",
@@ -742,6 +756,44 @@ describe("reports.submit with Pick best's context (#61)", () => {
       const early = await submit({ ...valid, pick: { ...pick, version, station: "wwv" } });
       for (const k of pickColumns) expect(early.data, String(version)).not.toHaveProperty(k);
     }
+  });
+
+  // Value: protects=#61 v18 pickStationAnswered marks a vouched pick station true when it is one of the stations the answer is about (a signal answer's slug, a group answer's slugs, one of an EiBi answer's " / " names under any EiBi spelling with DRM kept apart, or the catalog station EiBi's name is), false when it isn't (a real held pick on a WWV/WWVH group frequency, or a station a forged client named), and null when no station is stored; a false is never refused (owner, 2026-12-06 run 20: mark, don't refuse); fails_when=a station under another spelling, in a multi-name question or by its catalog/EiBi name is marked false, a station not answered about is marked true, a refused or absent station gets true/false, or a mismatch refuses the station; why_new=Codex Step 11 review of run 20 (a forged client could store another on-air station as vouched), owner chose the marker after real mismatches were found; seam=in-memory db, schedule mocked; no_claim=that a true marker proves the page ranked by that station
+  it("marks whether a pick station is one the answer is about, refusing none", async () => {
+    const answered = (slugs: string[], eibi: string[]) => ({ slugs, eibi });
+    // Unit: the comparison.
+    expect(pickStationAnswered("wwv", answered(["wwvh", "wwv"], []))).toBe(true);
+    expect(pickStationAnswered("wwv", answered(["wwvh"], []))).toBe(false);
+    expect(pickStationAnswered("eibi:New York Radio@USA-bg", answered([], ["KBS World Radio", "NEW YORK RADIO"]))).toBe(true);
+    expect(pickStationAnswered("eibi:New York Radio@USA-bg", answered([], ["KBS World Radio"]))).toBe(false);
+    expect(pickStationAnswered("eibi:New York Radio DIGITAL@USA-bg", answered([], ["New York Radio"]))).toBe(false);
+    expect(pickStationAnswered("eibi:BPM Xian@CHN-p", answered(["wwv", "wwvh"], []))).toBe(false);
+    const wwvName = findStation("wwv")!.eibi![0]!;
+    expect(pickStationAnswered("wwv", answered([], [wwvName]))).toBe(true);
+    expect(pickStationAnswered(`eibi:${wwvName}@USA-ftc`, answered(["wwv"], []))).toBe(true);
+    // Stored: an EiBi answer naming the pick's station (another spelling, among others) is true.
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { caller, receptionReport } = setup();
+    cache.broadcasts = [
+      on(9_580, "KBS World Radio", "0000", "2400", "KOR-k"),
+      on(9_580, "New York Radio", "0000", "2400", "USA-bg"),
+    ];
+    const last = () => receptionReport.create.mock.lastCall![0].data as Record<string, unknown>;
+    const as = (n: number) => `0f8fad5b-d9cb-469f-a165-7086772895${String(n).padStart(2, "0")}`;
+    // (The pick holds another EiBi spelling of a station the question names.)
+    await caller.reports.submit({
+      ...valid,
+      listenerId: as(1),
+      txName: "KBS World Radio / New York Radio",
+      pick: { ...pick, station: "eibi:NEW YORK RADIO@USA-bg" },
+    });
+    expect(last()).toMatchObject({ pickStation: "eibi:NEW YORK RADIO@USA-bg", pickStationAnswered: true });
+    // Not answered about: kept, marked false.
+    await caller.reports.submit({ ...valid, listenerId: as(2), pick: { ...pick, station: "eibi:New York Radio@USA-bg" } });
+    expect(last()).toMatchObject({ pickStation: "eibi:New York Radio@USA-bg", pickStationAnswered: false });
+    // No station: null.
+    await caller.reports.submit({ ...valid, listenerId: as(3), pick });
+    expect(last()).toMatchObject({ pickStation: null, pickStationAnswered: null });
   });
 
   // Value: protects=a pick station's lookups (a cold server's schedule load, Priyom's shared record) run only for an answer the rate limits take, and the limits are counted again after them, so a repeat of the same answer sent while the first waited on its lookups is refused, not stored twice; fails_when=a report the limits refuse still loads the schedule or reads the database, or two quick copies of one answer both pass the duplicate check across the lookups and both are saved; why_new=run 19 (adversarial: the lookups widened the duplicate check's gap; owner chose to close it and asked that refused reports never run them, 2026-12-06); seam=in-memory db, getSchedule mocked with held loads; no_claim=Postgres transaction isolation
@@ -1423,6 +1475,32 @@ describe("a shared-frequency report (#150)", () => {
       caller.reports.submitGroup({ ...group, freqKhz: 15_000, pick: { ...pick, freqKhz: 15_000, rankPos: 1.5, pickSource: "search" } }),
     ).resolves.toEqual({ accepted: true });
     expect(warn).toHaveBeenCalledWith("reports.submitGroup: dropped malformed pick context:", "rankPos");
+  });
+
+  // Value: protects=#61 v18 a group answer's rows mark a vouched pick station true when it is one of the group's stations (a held WWV) and false when it isn't (a held EiBi station sharing the frequency, as BPM Xian does WWV's 10 MHz, which is real and kept), never refusing either (owner, 2026-12-06 run 20); fails_when=a group's own station is marked false, another station on the frequency true, or a mismatch refused; why_new=Codex Step 11 review of run 20, owner chose the marker; seam=in-memory db, schedule mocked; no_claim=that the page ranked by that station
+  it("marks a group answer's pick station by whether it is one of the group", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    cache.broadcasts = [on(10_000, "BPM Xian", "0000", "2400", "CHN-p")];
+    const pick = {
+      version: PICK_CONTEXT_VERSION,
+      pickedAtMs: NOON - 90_000,
+      pickSource: "search" as const,
+      rankPos: 0,
+      candidates: ["kiwi.example.org:8073"],
+      freqKhz: 10_000,
+      snr: 20,
+      users: 1,
+    };
+    const { caller, receptionReport } = setup();
+    await caller.reports.submitGroup({ ...group, pick: { ...pick, station: "wwv" } });
+    for (const r of rowsOf(receptionReport.createMany)) expect(r).toMatchObject({ pickStation: "wwv", pickStationAnswered: true });
+    await caller.reports.submitGroup({
+      ...group,
+      listenerId: "0f8fad5b-d9cb-469f-a165-708677289501",
+      pick: { ...pick, station: "eibi:BPM Xian@CHN-p" },
+    });
+    for (const r of rowsOf(receptionReport.createMany))
+      expect(r).toMatchObject({ pickStation: "eibi:BPM Xian@CHN-p", pickStationAnswered: false });
   });
 
   // Value: protects=a WWV/WWVH answer never waits on Priyom's schedule (a fresh server's first fetch can take 10 s), as a single WWV answer doesn't; fails_when=submitGroup fetches Priyom for every group, so a slow or unreachable Priyom delays or times out answers that don't depend on it; why_new=#150 review; seam=getPriyomSchedule mocked; no_claim=Priyom's latency

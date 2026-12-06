@@ -580,6 +580,7 @@ function pickColumns(
   report: Parameters<typeof pickChecks>[1],
   served: readonly Receiver[],
   now: number,
+  answered: Answered,
   listed?: readonly ListedBroadcast[] | null,
   priyom?: readonly PriyomTx[] | null,
 ) {
@@ -599,7 +600,7 @@ function pickColumns(
     pickLon: pick.lon,
     pickSnr: pick.snr,
     pickUsers: pick.users,
-    ...stationColumns(procedure, pick, listed, priyom),
+    ...stationColumns(procedure, pick, answered, listed, priyom),
   };
 }
 
@@ -691,18 +692,43 @@ async function pickListed(pick: PickInput | undefined): Promise<readonly ListedB
  * writes, the key kept as pickStationRefusedKey, so a schedule this server lacked
  * (an older copy than the page's) loses nothing (owner, 2026-12-05 run 14).
  */
+/** The stations an answer is about: catalog slugs (a signal or group question) and EiBi names. */
+export type Answered = { slugs: readonly string[]; eibi: readonly string[] };
+
+/**
+ * Whether a vouched pick station is one the answer is about (pickStationAnswered; owner,
+ * 2026-12-06 run 20): the same catalog slug, or an EiBi name that is that station's
+ * (stationNamed); for an EiBi key, a name the question gave that is its station under any
+ * spelling (heldStationRow, DRM kept apart), or the catalog station EiBi's name is. The
+ * site isn't compared: stationVouched has placed the station. A real run's station needn't
+ * be answered about (a held pick on a frequency the WWV/WWVH group question covers, a
+ * fourth station the EiBi question doesn't name, version 17's kept context), so a false
+ * isn't refused; it marks a station only the client vouches for.
+ */
+export function pickStationAnswered(station: string, answered: Answered): boolean {
+  const eibi = EIBI_KEY.exec(station);
+  if (!eibi) return answered.slugs.includes(station) || answered.eibi.some((n) => stationNamed(n)?.slug === station);
+  const name = station.slice("eibi:".length, station.length - eibi[1]!.length - 1);
+  if (answered.eibi.some((n) => heldStationRow({ station: n, source: "eibi" }, name))) return true;
+  const catalog = stationNamed(name)?.slug;
+  return catalog !== undefined && answered.slugs.includes(catalog);
+}
+
 function stationColumns(
   procedure: "submit" | "submitGroup",
   pick: PickInput,
+  answered: Answered,
   listed?: readonly ListedBroadcast[] | null,
   priyom?: readonly PriyomTx[] | null,
 ) {
   const { station } = pick;
-  if (station === undefined) return { pickStation: null, pickStationRefused: null, pickStationRefusedKey: null };
-  if (stationVouched(pick, listed, priyom)) return { pickStation: station, pickStationRefused: null, pickStationRefusedKey: null };
+  const none = { pickStation: null, pickStationRefused: null, pickStationRefusedKey: null, pickStationAnswered: null };
+  if (station === undefined) return none;
+  if (stationVouched(pick, listed, priyom))
+    return { ...none, pickStation: station, pickStationAnswered: pickStationAnswered(station, answered) };
   if (station !== STATION_REFUSED) console.warn(`reports.${procedure}: pick station not on the air there then`);
   return {
-    pickStation: null,
+    ...none,
     pickStationRefused: true,
     pickStationRefusedKey: station === STATION_REFUSED ? null : station,
   };
@@ -824,6 +850,10 @@ export const reportsRouter = router({
           { ...input, slotStartMs: input.txKind === "beacon" ? slot : undefined },
           served,
           now,
+          {
+            slugs: input.txKind === "signal" ? [input.txName] : [],
+            eibi: input.txKind === "eibi" ? input.txName.split(TX_NAME_SEPARATOR) : [],
+          },
           pickSchedule,
           pickCopy,
         ),
@@ -876,6 +906,7 @@ export const reportsRouter = router({
       { receiverHost, receiverPort, freqKhz, txKind: "signal" },
       served,
       now,
+      { slugs, eibi: [] },
       pickSchedule,
       pickCopy,
     );
