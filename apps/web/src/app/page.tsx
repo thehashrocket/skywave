@@ -2566,6 +2566,13 @@ export default function ListenPage() {
               const named = slug
                 ? onAirAtRef.current(linkPick.khz).find((r) => !groupName(r.station).drm && stationSlug(r.station) === slug)
                 : undefined;
+              // Not on the air here, past the wait with no Priyom copy (Priyom slow or down):
+              // numbers stations are missing from the schedule, so the one station left on the
+              // dial may not be alone; by listed SNR, naming none (owner, 2026-12-05 run 16).
+              if (slug && !named && priyomCopy === undefined) {
+                pickBestAt(linkPick.khz, mode, "station", undefined, true);
+                return;
+              }
               pickBestAt(linkPick.khz, mode, "station", named?.station);
             }}
           >

@@ -4205,7 +4205,7 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=#61 v18 a station page's Pick best still runs, by frequency alone as in v17, when its station can't be named: the link's st isn't on the air there (only its DRM listing is, which no KiwiSDR decodes), or the schedule never came and the 5 s wait ran out; a slug not on the air there reports no station; fails_when=a click whose clock never settled (the wait ran out) names the page's station from the computer's clock, or a slug with no on-air row falls back to another station there, the click names the station's DRM listing, or the click does nothing without the schedule; why_new=Codex review of run 14 (a hung clock let the computer's clock name the station; owner: by listed SNR then, 2026-12-05); the wait test checks only that the button shows, never what its click ranks or reports; seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=real load timing
+    // Value: protects=#61 v18 a station page's Pick best still runs, by frequency alone as in v17, when its station can't be named: the link's st isn't on the air there (only its DRM listing is, which no KiwiSDR decodes), or the schedule never came and the 5 s wait ran out; past the wait with no Priyom copy, a station off the air there ranks by listed SNR rather than from the one station left on the dial (numbers stations could be missing); a slug not on the air there reports no station; fails_when=a click whose clock never settled (the wait ran out) names the page's station from the computer's clock, or a slug with no on-air row falls back to another station there, the click names the station's DRM listing, a Priyom-less click ranks from a station that may share the frequency with a numbers station, or the click does nothing without the schedule; why_new=Codex review of run 14 (a hung clock let the computer's clock name the station; owner: by listed SNR then, 2026-12-05); Codex run 16 (owner: by listed SNR without Priyom); the wait test checks only that the button shows, never what its click ranks or reports; seam=useRadio, useSchedule, usePriyomCopy, the list hook and useSubmitReport mocked, system time set; no_claim=real load timing
     it("ranks by frequency alone when the link's station can't be named", async () => {
       vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
       resetServerClock();
@@ -4280,6 +4280,30 @@ describe("ListenPage", () => {
       await act(async () => {});
       act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
+      // The page's station isn't on the air and one other station is, alone: with Priyom's copy
+      // in, it's ranked from its New Jersey site (Montreal); past the wait with no Priyom copy, a
+      // numbers station sharing the frequency could be missing, so by listed SNR (Freital).
+      const alone = (loading: boolean) => {
+        cleanup();
+        radio.status = { state: "idle" };
+        radio.heardAudio = false;
+        radio.tune.mockClear();
+        resetServerClock();
+        noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+        priyomCopyState.loading = loading;
+        window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=bbc");
+        render(<ListenPage />);
+        act(() => vi.advanceTimersByTime(5_000));
+        act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      };
+      try {
+        alone(false);
+        expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: montreal.host, freqKhz: 6_640 }));
+        alone(true);
+        expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
+      } finally {
+        priyomCopyState.loading = false;
+      }
       resetServerClock();
     });
 
