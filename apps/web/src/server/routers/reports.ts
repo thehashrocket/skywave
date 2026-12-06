@@ -26,12 +26,12 @@ import {
 } from "@/lib/reception";
 import { stationNamed } from "@/lib/on-air";
 import { findStation, SIGNAL_STATIONS, type SignalStation } from "@/lib/signal-stations";
-import { heldStationRow } from "@/lib/station-pages";
+import { groupName, heldStationRow } from "@/lib/station-pages";
 import { publicProcedure, router, type createContext } from "../trpc";
 import { getBeaconStatus, rbnDays } from "./beacons";
 import { getReceivers, servedReceivers } from "./receivers";
 import { getPriyomSchedule } from "./signals";
-import { getSchedule, getSites, sitePlaced } from "./stations";
+import { getSchedule, getSites } from "./stations";
 
 const MINUTE = 60_000;
 
@@ -252,7 +252,7 @@ export const PICK_STATION_SINCE = 18; // pregate-literal: PICK_CONTEXT_VERSION=1
  */
 const STATION_REFUSED = "\u0000refused";
 /** An EiBi key: a name of printable characters, not blank at either end, then "@" and a site key. */
-const EIBI_KEY = /^eibi:\S(?:[^\x00-\x1f\x7f]*\S)?@([^@\s]+)$/;
+const EIBI_KEY = /^eibi:\S(?:[^\x00-\x1f\x7f]*\S)?@([^@\s\x00-\x1f\x7f]+)$/;
 
 /**
  * Whether a pick's station has a form the page writes (better-receiver transmitterFor):
@@ -269,8 +269,8 @@ export function pickStationOk(station: string): boolean {
  * signal question's rule (signalAsk) has on the air there at `pickedAtMs` (a
  * numbers station by this server's Priyom copy, never fetched), or an EiBi listing there at `pickedAtMs` from that site
  * under that name or another EiBi spelling of it (heldStationRow, never its DRM
- * listing), with none of its listings there then from another site and the site
- * placed by this server's site table (stationOnDial's rules; owner, run 15). On a
+ * listing, nor a DRM key at all), with none of its listings there then from
+ * another site (stationOnDial's rule; owner, run 15). On a
  * frequency several stations share, a held Listen or Find a station pick lets the
  * page name one of them, which the server can't see: it doesn't ask that the
  * station was the only one there (owner, run 15). Checked against `listed` when the answer already read the schedule,
@@ -290,13 +290,16 @@ export function stationVouched(pick: PickInput, listed?: readonly ListedBroadcas
       return st !== undefined && signalAsk(st, freqKhz, priyom, pickedAtMs) !== null;
     }
     const name = station.slice("eibi:".length, station.length - eibi[1]!.length - 1);
+    // The page never holds a DRM listing ("… DIGITAL"), which no KiwiSDR decodes (owner, run 15).
+    if (groupName(name).drm) return false;
     // As the page names one (stationOnDial): every listing of that station on the dial then
-    // from the one site, which this server's site table places (peek: no fetch).
+    // from the one site. Whether the site is placed isn't asked: this server's site table can
+    // be older than the page's (owner, run 15).
     const site = eibi[1]!;
     const rows = listedOn(listed ?? getSchedule.peek().listed, freqKhz, pickedAtMs).filter((r) =>
       heldStationRow({ station: r.station, source: "eibi" }, name),
     );
-    return rows.length > 0 && rows.every((r) => r.site === site) && sitePlaced(getSites.peek(), site);
+    return rows.length > 0 && rows.every((r) => r.site === site);
   } catch (error) {
     console.warn("reports: couldn't check a pick station against the schedule:", error);
     return false;
