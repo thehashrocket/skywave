@@ -26,6 +26,19 @@ function setup(start = Date.parse("2026-11-10T12:00:00Z")) {
 }
 
 describe("scheduleSource", () => {
+  // Value: protects=getSchedule.peek (a report's pick-station check, #61 v18) reads the copy this server has, the bundled one before any fetch and the fetched one after, and never starts or schedules a fetch itself; fails_when=peek fetches from eibispace.de (a report adding load on a volunteer site), returns nothing before the first fetch, or ignores the fetched copy; why_new=run 14 (owner: check a pick's station against the schedule without a fetch, 2026-12-05); seam=fetch, clock and defer injected; no_claim=Vercel instances sharing a copy
+  it("peeks at the copy it has without fetching", async () => {
+    const { get, fetchImpl, defer } = setup();
+    expect(get.peek()).toMatchObject({ season: "b26", bundled: true });
+    expect(get.peek().broadcasts[0]!.station).toBe("Bundled");
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(defer).not.toHaveBeenCalled();
+    await get();
+    expect(get.peek()).toMatchObject({ bundled: false });
+    expect(get.peek().broadcasts[0]!.station).toBe("Fetched");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   // Value: protects=a live season file naming a numbers station the catalog doesn't know (a rename like "E11 Polish Numbers" next season) logs one warning naming it, while known names (E11 Polish Spy Numbers) and ordinary broadcasters stay quiet and the schedule is still served (#148, owner); fails_when=a renamed numbers station brings its season grid back silently, or known names warn; why_new=owner: warn on the live file, the drift test covers only the bundled season; seam=fetch; no_claim=EiBi's naming next season
   it("warns once about numbers stations no catalog station names", async () => {
     const { names, fetchImpl } = setup();

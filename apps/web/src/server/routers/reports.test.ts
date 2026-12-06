@@ -45,12 +45,10 @@ vi.mock("./beacons", async (actual) => ({
 }));
 vi.mock("./stations", async (actual) => ({
   ...(await actual<typeof import("./stations")>()),
-  getSchedule: vi.fn(async () => ({
-    season: "b26",
-    bundled: false,
-    broadcasts: cache.broadcasts,
-    listed: cache.broadcasts,
-  })),
+  getSchedule: Object.assign(
+    vi.fn(async () => ({ season: "b26", bundled: false, broadcasts: cache.broadcasts, listed: cache.broadcasts })),
+    { peek: vi.fn(() => ({ season: "b26", bundled: false, broadcasts: cache.broadcasts, listed: cache.broadcasts })) },
+  ),
   getSites: Object.assign(
     vi.fn(() => cache.sites),
     { peek: vi.fn(() => cache.sites) },
@@ -495,6 +493,7 @@ describe("reports.submit with Pick best's context (#61)", () => {
     pickUsers: 1,
     pickStation: null,
     pickStationRefused: null,
+    pickStationRefusedKey: null,
     pickVersion: PICK_CONTEXT_VERSION,
   };
   const pickColumns = Object.keys(stored);
@@ -513,41 +512,67 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=#61 v18 the station a run ranked by is stored as pickStation only in a form the page writes (a catalog slug that exists, or eibi:<name>@<site> with a printable name not blank at either end and a site in the server's table, at most MAX_PICK_STATION), never on a source that ranks its own way and never on context from a version before PICK_STATION_SINCE; a key it can't vouch for (bad form, unknown slug or site, overlong, or the site table unreadable) is stored as null with pickStationRefused true (so a null station alone still means ranked by listed SNR) and costs only the station, the rest of the context kept, while a station on such a source or such a version costs the whole context; fails_when=a refused station is stored as a plain null (read as a listed-SNR run), a refused key drops the whole context (cache skew between server instances losing rank, candidates and SNR), an unreadable site table fails the answer, or station isn't in the server's pick schema (every row stores null), a made-up string, an unknown or miscased slug, an unknown site, a blank or control-character name, an overlong key, a signal run's station or a pre-v18 station is stored, or a bad one rejects the answer; why_new=Codex review of v18 (the column trusted any string), owner chose the tighter check 2026-12-05, the site and version checks in run 13, and dropping only the station plus the read guard after run 13's Codex review, and the refused flag 2026-12-05; seam=in-memory db, console.warn spied; no_claim=that the station was on the air there, or that the page sends the station it really ranked by
-  it("stores the station a run ranked by, only in a form the page writes, dropping only a station it can't vouch for", async () => {
-    cache.sites = new Map([["USA-bg", { country: "USA", coords: [[40.7, -74]] }]]);
-    for (const station of ["eibi:New York Radio@USA-bg", "wwv"]) {
-      const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
-      expect(data).toMatchObject({ ...stored, pickStation: station });
-      expect(warn).not.toHaveBeenCalled();
+  // Value: protects=#61 v18 pickStation keeps only a station the server's schedule has on the air where and when the pick says (a catalog station with a channel on the frequency; an EiBi listing at pickedAtMs from that site under that name or another EiBi spelling, read from the answer's schedule or else getSchedule.peek), of a form the page writes (at most MAX_PICK_STATION), never on a source that ranks its own way or before PICK_STATION_SINCE; any other station costs only itself: stored null with pickStationRefused true and, when well formed, pickStationRefusedKey kept for a later re-check, the rest of the context and the answer kept, also when the schedule can't be read; fails_when=a station not on the air there then (another site, another station, outside its hours, a catalog station off that frequency) is stored as pickStation, a refused one drops the whole context or is stored as a plain null (read as a listed-SNR run), a well-formed refused key is lost, a malformed one is kept as a key, a spelling of the listed name is refused, an unreadable schedule fails the answer, or a signal run's or pre-v18 station is stored; why_new=Codex reviews of v18 (any string, then any well-formed key, was trusted; an older site table lost real stations), owner chose the on-air check and the kept refused key in run 14 (2026-12-05); seam=in-memory db, getSchedule and getSchedule.peek mocked, console.warn spied; no_claim=that the page sends the station it really ranked by, or a numbers station's Priyom slot times
+  it("stores the station a run ranked by only when the schedule has it on the air there, keeping a refused one aside", async () => {
+    cache.broadcasts = [
+      on(9_580, "KBS World Radio", "0000", "2400", "KOR-k"),
+      on(9_580, "New York Radio", "0000", "2400", "USA-bg"),
+      on(9_580, "Late Show", "1300", "1400", "USA-bg"),
+    ];
+    const kept = (station: string) => ({ ...stored, pickStation: station, pickStationRefused: null, pickStationRefusedKey: null });
+    const refused = (key: string | null) => ({ ...stored, pickStation: null, pickStationRefused: true, pickStationRefusedKey: key });
+    // On the air there then, under its listed name or another EiBi spelling of it.
+    for (const station of ["eibi:New York Radio@USA-bg", "eibi:NEW YORK RADIO@USA-bg"]) {
+      const { data } = await submit({ ...valid, pick: { ...pick, station } });
+      expect(data, station).toMatchObject(kept(station));
     }
-    const fits = `eibi:${"x".repeat(MAX_PICK_STATION - "eibi:@USA-bg".length)}@USA-bg`;
-    expect((await submit({ ...valid, pick: { ...pick, station: fits } })).data).toMatchObject({ pickStation: fits });
-    const bad = [
+    // Well formed but not on the air there then: the key is kept aside, with the rest of the context.
+    for (const station of [
+      "eibi:New York Radio@USA-zz",
+      "eibi:Radio Free Asia@USA-bg",
+      "eibi:Late Show@USA-bg",
+      "eibi:New York Radio DIGITAL@USA-bg",
+      "wwv",
+    ]) {
+      const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
+      expect(data, station).toMatchObject(refused(station));
+      expect(warn).toHaveBeenCalled();
+    }
+    // A form the page never writes: refused, no key kept.
+    for (const station of [
       `eibi:${"x".repeat(MAX_PICK_STATION)}@USA-bg`,
       "New York Radio",
       "eibi:New York Radio",
       "eibi:@USA-bg",
       "no-such-station",
       "WWV",
-      "eibi:New York Radio@USA-zz",
       "eibi: @USA-bg",
       "eibi:New York Radio @USA-bg",
       "eibi:New\nYork Radio@USA-bg",
-    ];
-    // One the server can't vouch for costs only the station: the rest of the context is kept.
-    for (const station of bad) {
+    ]) {
       const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
-      expect(data, station).toMatchObject({ ...stored, pickStation: null, pickStationRefused: true });
+      expect(data, station).toMatchObject(refused(null));
       expect(warn).toHaveBeenCalled();
     }
-    // A site table that can't be read vouches for no site, and the answer is kept.
-    vi.mocked(getSites.peek).mockImplementationOnce(() => {
-      throw new Error("no table");
+    // A catalog station with a channel on the frequency; an answer with no schedule of its own
+    // reads this server's copy (peek), and one that can't be read vouches for nothing.
+    const wwv = { ...valid, freqKhz: 10_000, txKind: "signal" as const, txName: "wwv" };
+    const atWwv = { ...pick, freqKhz: 10_000 };
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "wwv" } })).data).toMatchObject({ pickStation: "wwv" });
+    cache.broadcasts = [on(10_000, "Time Signal", "0000", "2400", "USA-bg")];
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } })).data).toMatchObject({
+      pickStation: "eibi:Time Signal@USA-bg",
     });
-    const unread = await submit({ ...valid, pick: { ...pick, station: "eibi:New York Radio@USA-bg" } });
-    expect(unread.data).toMatchObject({ ...stored, pickStation: null, pickStationRefused: true });
+    vi.mocked(getSchedule.peek).mockImplementationOnce(() => {
+      throw new Error("no schedule");
+    });
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } })).data).toMatchObject({
+      pickStation: null,
+      pickStationRefused: true,
+      pickStationRefusedKey: "eibi:Time Signal@USA-bg",
+    });
     // A station on a source that ranks its own way, or before version 18, is forged: the context goes.
+    cache.broadcasts = [on(9_580, "KBS World Radio", "0000", "2400", "KOR-k")];
     const own = await submit({ ...valid, pick: { ...pick, pickSource: "signal", station: "wwv" } });
     for (const k of pickColumns) expect(own.data).not.toHaveProperty(k);
     for (const version of [PICK_STATION_SINCE - 1, undefined]) {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MATCH_KHZ, onAirBetween, scheduledOn, type Broadcast, type ListedBroadcast } from "@/lib/eibi";
+import { listedOn, MATCH_KHZ, onAirBetween, scheduledOn, type Broadcast, type ListedBroadcast } from "@/lib/eibi";
 import { byKey, candidateFor, type SiteCandidate, type SiteTable } from "@/lib/eibi-sites";
 import { isBroadRegion } from "@/lib/eibi-targets";
 import { beaconOnBand, ibpBandIndex, SLOT_MS } from "@/lib/ibp";
@@ -26,6 +26,7 @@ import {
 } from "@/lib/reception";
 import { stationNamed } from "@/lib/on-air";
 import { findStation, SIGNAL_STATIONS, type SignalStation } from "@/lib/signal-stations";
+import { heldStationRow } from "@/lib/station-pages";
 import { publicProcedure, router, type createContext } from "../trpc";
 import { getBeaconStatus, rbnDays } from "./beacons";
 import { getReceivers, servedReceivers } from "./receivers";
@@ -245,29 +246,43 @@ const OWN_WAY_SOURCES: ReadonlySet<string> = new Set(["beacon", "signal", "drawe
 /** The first PICK_CONTEXT_VERSION whose context names a station: an earlier one carrying it is forged. */
 export const PICK_STATION_SINCE = 18; // pregate-literal: PICK_CONTEXT_VERSION=18 the version station links came in, fixed for good
 /**
- * What a station the server can't vouch for becomes: stored as pickStation null
- * with pickStationRefused true. No key the page writes can equal it (a control
- * character fails EIBI_KEY, and no catalog slug has one).
+ * What a station of a form the page never writes becomes: stored as pickStation
+ * null with pickStationRefused true. No key the page writes can equal it (a
+ * control character fails EIBI_KEY, and no catalog slug has one).
  */
 const STATION_REFUSED = "\u0000refused";
 /** An EiBi key: a name of printable characters, not blank at either end, then "@" and a site key. */
 const EIBI_KEY = /^eibi:\S(?:[^\x00-\x1f\x7f]*\S)?@([^@\s]+)$/;
 
 /**
- * Whether a pick's station is one the page can write (better-receiver transmitterFor):
- * a signal station's catalog slug, or "eibi:<station>@<site>" whose site is in this
- * server's EiBi site table, the one the page's schedule is drawn from (owner,
- * 2026-12-05; the site check, owner 2026-12-05 run 13). Peeks the table, so a
- * report never starts an EiBi fetch of its own.
+ * Whether a pick's station has a form the page writes (better-receiver transmitterFor):
+ * a signal station's catalog slug, or "eibi:<station>@<site>". Whether it was on
+ * the air there is stationVouched's question.
  */
 export function pickStationOk(station: string): boolean {
-  const site = EIBI_KEY.exec(station)?.[1];
-  if (site === undefined) return findStation(station)?.slug === station;
+  return EIBI_KEY.test(station) || findStation(station)?.slug === station;
+}
+
+/**
+ * Whether a pick's station (a form pickStationOk passed) was on the air where and
+ * when the pick says (owner, 2026-12-05 run 14): a catalog station with a channel
+ * on the pick's frequency, or an EiBi listing there at `pickedAtMs` from that site
+ * under that name or another EiBi spelling of it (heldStationRow, never its DRM
+ * listing). Checked against `listed` when the answer already read the schedule,
+ * else this server's copy as it stands (getSchedule.peek: no fetch). One that
+ * can't be checked isn't vouched for; the answer is kept either way.
+ */
+export function stationVouched(pick: PickInput, listed?: readonly ListedBroadcast[]): boolean {
+  const { station, freqKhz, pickedAtMs } = pick;
+  if (station === undefined || station === STATION_REFUSED) return false;
   try {
-    return getSites.peek().has(site);
+    const eibi = EIBI_KEY.exec(station);
+    if (!eibi) return (findStation(station)?.channels ?? []).some((c) => Math.abs(c.khz - freqKhz) <= MATCH_KHZ);
+    const name = station.slice("eibi:".length, station.length - eibi[1]!.length - 1);
+    const rows = listedOn(listed ?? getSchedule.peek().listed, freqKhz, pickedAtMs);
+    return rows.some((r) => r.site === eibi[1] && heldStationRow({ station: r.station, source: "eibi" }, name));
   } catch (error) {
-    // A table that can't be read can't vouch for the site; the answer is kept (owner, run 13).
-    console.warn("reports: couldn't read the site table to check a pick station:", error);
+    console.warn("reports: couldn't check a pick station against the schedule:", error);
     return false;
   }
 }
@@ -324,16 +339,16 @@ const pickInput = z
     lon: z.number().min(-180).max(180).optional(),
     snr: z.number().min(0).max(MAX_PLAUSIBLE_SNR).nullable(),
     users: z.number().int().min(0).max(MAX_USERS),
-    // PickContext.station: a catalog slug or "eibi:<station>@<site>" at a known site; not checked: that it was on the air.
-    // One the server can't vouch for (a site its table lacks after a refresh, or on another
-    // instance) drops only the station, keeping the rest of the context (owner, 2026-12-05 run 13).
+    // PickContext.station: a catalog slug or "eibi:<station>@<site>". One of another form, or
+    // one not on the air there then (stationVouched), drops only the station, keeping the
+    // rest of the context (owner, 2026-12-05 runs 13 and 14).
     station: z
       .string()
       .max(MAX_PICK_STATION)
       .refine(pickStationOk, "not a station key")
       .optional()
       .catch(() => {
-        console.warn("reports: dropped a pick station the server can't vouch for");
+        console.warn("reports: dropped a pick station of a form the page never writes");
         return STATION_REFUSED;
       }),
   })
@@ -533,6 +548,7 @@ function pickColumns(
   report: Parameters<typeof pickChecks>[1],
   served: readonly Receiver[],
   now: number,
+  listed?: readonly ListedBroadcast[],
 ) {
   if (!pick) return {};
   if (!pickChecks(pick, report, now)) {
@@ -550,8 +566,25 @@ function pickColumns(
     pickLon: pick.lon,
     pickSnr: pick.snr,
     pickUsers: pick.users,
-    pickStation: pick.station === STATION_REFUSED ? null : (pick.station ?? null),
-    pickStationRefused: pick.station === STATION_REFUSED ? true : null,
+    ...stationColumns(procedure, pick, listed),
+  };
+}
+
+/**
+ * A pick's station as stored: pickStation when stationVouched; else, for one the
+ * page sent, null with pickStationRefused true and, when its form is one the page
+ * writes, the key kept as pickStationRefusedKey, so a schedule this server lacked
+ * (an older copy than the page's) loses nothing (owner, 2026-12-05 run 14).
+ */
+function stationColumns(procedure: "submit" | "submitGroup", pick: PickInput, listed?: readonly ListedBroadcast[]) {
+  const { station } = pick;
+  if (station === undefined) return { pickStation: null, pickStationRefused: null, pickStationRefusedKey: null };
+  if (stationVouched(pick, listed)) return { pickStation: station, pickStationRefused: null, pickStationRefusedKey: null };
+  if (station !== STATION_REFUSED) console.warn(`reports.${procedure}: pick station not on the air there then`);
+  return {
+    pickStation: null,
+    pickStationRefused: true,
+    pickStationRefusedKey: station === STATION_REFUSED ? null : station,
   };
 }
 
@@ -659,7 +692,7 @@ export const reportsRouter = router({
         // The question's rule and region, for a station only; a region only with a rule.
         ...(input.txKind === "eibi" && askRule !== undefined && { askRule, ...(askRegion && { askRegion }) }),
         // Only a beacon's slot bounds when the pick was made (PICK_IN_SLOT_MS).
-        ...pickColumns("submit", pick, { ...input, slotStartMs: input.txKind === "beacon" ? slot : undefined }, served, now),
+        ...pickColumns("submit", pick, { ...input, slotStartMs: input.txKind === "beacon" ? slot : undefined }, served, now, listed),
       },
     });
     return { accepted: true };

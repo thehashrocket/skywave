@@ -161,7 +161,12 @@ export function scheduleSource({
       .catch((error: unknown) => console.warn("stations.seen: not recorded:", error));
   }
 
-  return async function get(): Promise<ListedSchedule> {
+  /** The copy this server has now, never starting a fetch: a report's pick-station check (owner, 2026-12-05 run 14). */
+  function peek(): ListedSchedule {
+    return strip(cached ?? bundledCopy());
+  }
+
+  async function get(): Promise<ListedSchedule> {
     const t = now();
     if (cached && t - cached.fetchedAt < TTL_MS && cached.season === seasonFor(t)) return strip(cached);
     const backingOff = lastFailureAt !== null && t - lastFailureAt < RETRY_AFTER_MS;
@@ -191,7 +196,8 @@ export function scheduleSource({
       }
     }
     return strip(bundledCopy());
-  };
+  }
+  return Object.assign(get, { peek });
 }
 
 /**
