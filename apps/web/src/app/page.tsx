@@ -39,7 +39,7 @@ import {
 } from "@/lib/ghostnet";
 import { rankForBeacon } from "@/lib/beacon-rank";
 import { beaconOnBand, IBP_BANDS_KHZ, ibpBandIndex, SLOT_MS } from "@/lib/ibp";
-import { serverClockSettled, serverNow, settleServerClock } from "@/lib/server-clock";
+import { serverClockSettled, serverClockSettles, serverNow, settleServerClock } from "@/lib/server-clock";
 import { setAudioHold } from "@/lib/release-watch";
 import { sunPosition } from "@/lib/solar";
 import { useBeaconStatus, useRbnQuiet } from "@/lib/use-beacon-status";
@@ -460,9 +460,13 @@ export default function ListenPage() {
   // Bumped by a click that finds the clock gone back to the computer's (a sleep or a
   // change by hand since): the wait starts over, as on a cold load (owner, 2026-12-05).
   const [linkWaitRound, setLinkWaitRound] = useState(0);
+  // serverClockSettles() when this round of the wait began: one measured since, even after
+  // the wait ran out, counts as measured at the click (owner, 2026-12-05 run 17).
+  const linkSettlesRef = useRef(0);
   useEffect(() => {
     if (!linkStation) return;
     let live = true;
+    linkSettlesRef.current = serverClockSettles();
     setLinkWaitOver(false);
     setLinkClockReady(serverClockSettled());
     const t = setTimeout(() => setLinkWaitOver(true), LINK_PICK_WAIT_MS);
@@ -2548,8 +2552,10 @@ export default function ListenPage() {
             onClick={(e) => {
               if (e.detail > 1 || linkWaiting) return;
               // Measured once but not now: wait again rather than name who's on from the
-              // computer's clock. A clock never measured (the wait ran out) isn't asked again.
-              if (linkPick.station && linkClockReady && !serverClockSettled()) {
+              // computer's clock. A clock never measured this round (the wait ran out, and
+              // nothing measured it since) isn't asked again.
+              const measured = linkClockReady || serverClockSettles() !== linkSettlesRef.current;
+              if (linkPick.station && measured && !serverClockSettled()) {
                 setLinkWaitRound((n) => n + 1);
                 return;
               }

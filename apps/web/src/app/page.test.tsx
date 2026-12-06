@@ -4136,6 +4136,36 @@ describe("ListenPage", () => {
       expect(radio.tune.mock.calls.length).toBeGreaterThan(tunes);
     });
 
+    // Value: protects=#61 v18 a station page's Pick best waits again (\u201cChecking the time\u2026\u201d) after a sleep also when its first 5 s wait ran out unmeasured and the clock was measured only later, while a round that runs out unmeasured with nothing measured since ranks at the next click rather than waiting again each time; fails_when=the click ranks from the computer's clock after a wake because the wait had run out before a later measurement (Codex run 17), or a re-wait that ran out loops at every click; why_new=Codex structured review of run 17 (linkClockReady only read when the wait ended), owner chose the fix 2026-12-05; seam=useRadio, useSchedule and the list hook mocked, setSystemTime moving the wall clock past performance.now as a sleep does, the clock measured with noteResponse; no_claim=how a real browser pauses its clocks in sleep
+    it("waits again after a sleep when the clock was measured only after the wait ran out", async () => {
+      receiverList.data = { receivers: [listed] };
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" }],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 } },
+      };
+      const button = () => screen.getByRole("button", { name: "Pick best for 6,640 kHz" });
+      resetServerClock();
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      act(() => vi.advanceTimersByTime(5_100));
+      await act(async () => {});
+      expect(button().getAttribute("aria-disabled")).toBeNull();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      vi.setSystemTime(Date.now() + 600_000); // A sleep after the clock was measured.
+      const tunes = radio.tune.mock.calls.length;
+      act(() => fireEvent.click(button()));
+      expect(radio.tune.mock.calls.length).toBe(tunes);
+      expect(button().title).toBe("Checking the time\u2026");
+      // This round runs out unmeasured: the next click ranks (by listed SNR), not another wait.
+      act(() => vi.advanceTimersByTime(5_100));
+      await act(async () => {});
+      act(() => fireEvent.click(button()));
+      expect(radio.tune.mock.calls.length).toBeGreaterThan(tunes);
+      resetServerClock();
+    });
+
     // Value: protects=#61 v18 a station page's Pick best holds the on-air row whose slug is the link's st, not merely the first row on that frequency, and its report names that station; fails_when=the click's lookup takes the first on-air row, or matches names loosely, so San Francisco's page ranks and reports for New York Radio; why_new=the shared-frequency test names the first row listed, so a first-row lookup passes it; seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=which receiver the path tests prefer (#61 replay)
     it("holds the station the link names, not the first one on the air there", () => {
       vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
