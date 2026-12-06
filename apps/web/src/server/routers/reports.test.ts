@@ -39,6 +39,9 @@ const cache = {
   priyom: null as PriyomTx[] | null,
   // The Priyom copy every instance shares in the database (readPriyomFeed, #147).
   priyomFeed: null as PriyomTx[] | null,
+  // When each copy was fetched; unset, just now.
+  priyomAt: undefined as number | undefined,
+  priyomFeedAt: undefined as number | undefined,
 };
 vi.mock("./beacons", async (actual) => ({
   ...(await actual<typeof import("./beacons")>()),
@@ -60,10 +63,16 @@ vi.mock("./signals", async (actual) => ({
   ...(await actual<typeof import("./signals")>()),
   getPriyomSchedule: Object.assign(
     vi.fn(async () => cache.priyom && { transmissions: cache.priyom, fetchedAt: 0 }),
-    { peek: vi.fn(() => cache.priyom && { transmissions: cache.priyom, fetchedAt: 0 }) },
+    { peek: vi.fn(() => cache.priyom && { transmissions: cache.priyom, fetchedAt: cache.priyomAt ?? Date.now() }) },
   ),
   readPriyomFeed: vi.fn(
-    async () => cache.priyomFeed && { transmissions: cache.priyomFeed, fetchedAt: 0, trackedSince: 0, changedAt: null },
+    async () =>
+      cache.priyomFeed && {
+        transmissions: cache.priyomFeed,
+        fetchedAt: cache.priyomFeedAt ?? Date.now(),
+        trackedSince: 0,
+        changedAt: null,
+      },
   ),
 }));
 vi.mock("./receivers", async (actual) => ({
@@ -76,7 +85,7 @@ vi.mock("./receivers", async (actual) => ({
 
 const { appRouter } = await import("@/server/root");
 const { getSchedule, getSites } = await import("./stations");
-const { getPriyomSchedule, readPriyomFeed } = await import("./signals");
+const { getPriyomSchedule, PRIYOM_VOUCH_MS, readPriyomFeed } = await import("./signals");
 const { getReceivers } = await import("./receivers");
 
 /** A broadcast between two UTC times ("HHMM"), daily. */
@@ -108,6 +117,8 @@ beforeEach(() => {
   cache.listDown = false;
   cache.sites = new Map();
   cache.priyomFeed = null;
+  cache.priyomAt = undefined;
+  cache.priyomFeedAt = undefined;
 });
 
 type Context = Awaited<ReturnType<typeof createContext>>;
@@ -521,7 +532,7 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=#61 v18 pickStation keeps only a station the server's schedule has on the air where and when the pick says (a catalog station by the signal question's own rule, a numbers station by this server's Priyom copy or, on a server without one, the copy every instance shares in the database (readPriyomFeed), never fetched; an EiBi listing at pickedAtMs from that site under that name or another EiBi spelling, never a DRM listing, with none of its listings there then from another site (the server's site table, which can be older than the page's, isn't asked), read from the answer's schedule or else getSchedule.peek), of a form the page writes (at most MAX_PICK_STATION), never on a source that ranks its own way or before PICK_STATION_SINCE; any other station costs only itself: stored null with pickStationRefused true and, when well formed, pickStationRefusedKey kept for a later re-check, the rest of the context and the answer kept, also when the schedule can't be read; fails_when=a station not on the air there then (another site, another station, outside its hours, a catalog station off that frequency, a numbers station Priyom doesn't have on there then, an EiBi station listed there from two sites at once, a DRM key on the air, a numbers station a cold server refuses though the shared copy has it on, a database read that fails the answer, or a real one on there refused) is stored as pickStation, a refused one drops the whole context or is stored as a plain null (read as a listed-SNR run), a well-formed refused key is lost, a malformed one (a control character anywhere, which Postgres TEXT can't hold as NUL) is kept as a key, a station from a site the server's table can't place is refused, a spelling of the listed name is refused, an unreadable schedule fails the answer, or a signal run's or pre-v18 station is stored; why_new=Codex reviews of v18 (any string, then any well-formed key, was trusted; an older site table lost real stations), owner chose the on-air check and the kept refused key in run 14 and the catalog stations' real on-air rule and stationOnDial's one-site rule, the DRM and control-character refusals and no site-table check in run 15 and the shared Priyom record in run 16 (2026-12-05); seam=in-memory db, getSchedule, getSchedule.peek, getSites.peek and readPriyomFeed mocked, console.warn spied; no_claim=that the page sends the station it really ranked by, or a numbers station's Priyom slot times
+  // Value: protects=#61 v18 pickStation keeps only a station the server's schedule has on the air where and when the pick says (a catalog station by the signal question's own rule, a numbers station by the newer of this server's Priyom copy and the one every instance shares in the database (readPriyomFeed), only if fetched within PRIYOM_VOUCH_MS, never fetched here; an EiBi listing at pickedAtMs from that site under that name or another EiBi spelling, never a DRM listing, with none of its listings there then from another site (the server's site table, which can be older than the page's, isn't asked), read from the answer's schedule or else getSchedule.peek), of a form the page writes (at most MAX_PICK_STATION), never on a source that ranks its own way or before PICK_STATION_SINCE; any other station costs only itself: stored null with pickStationRefused true and, when well formed, pickStationRefusedKey kept for a later re-check, the rest of the context and the answer kept, also when the schedule can't be read; fails_when=a station not on the air there then (another site, another station, outside its hours, a catalog station off that frequency, a numbers station Priyom doesn't have on there then, an EiBi station listed there from two sites at once, a DRM key on the air, a numbers station a cold server refuses though the shared copy has it on, an older copy overruling a newer one, a copy older than PRIYOM_VOUCH_MS vouching, a database read that fails the answer, or a real one on there refused) is stored as pickStation, a refused one drops the whole context or is stored as a plain null (read as a listed-SNR run), a well-formed refused key is lost, a malformed one (a control character anywhere, which Postgres TEXT can't hold as NUL) is kept as a key, a station from a site the server's table can't place is refused, a spelling of the listed name is refused, an unreadable schedule fails the answer, or a signal run's or pre-v18 station is stored; why_new=Codex reviews of v18 (any string, then any well-formed key, was trusted; an older site table lost real stations), owner chose the on-air check and the kept refused key in run 14 and the catalog stations' real on-air rule and stationOnDial's one-site rule, the DRM and control-character refusals and no site-table check in run 15 and the shared Priyom record, newer copy first and the age limit in run 16 (2026-12-05); seam=in-memory db, getSchedule, getSchedule.peek, getSites.peek and readPriyomFeed mocked, console.warn spied; no_claim=that the page sends the station it really ranked by, or a numbers station's Priyom slot times
   it("stores the station a run ranked by only when the schedule has it on the air there, keeping a refused one aside", async () => {
     cache.broadcasts = [
       on(9_580, "KBS World Radio", "0000", "2400", "KOR-k"),
@@ -603,14 +614,31 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect((await submit({ ...wwv, pick: { ...atWwv, station: "e11" } })).data).toMatchObject({ pickStation: "e11" });
     expect(vi.mocked(getPriyomSchedule.peek)).toHaveBeenCalled();
     // A server with no Priyom copy of its own (a cold instance) reads the one every instance
-    // shares in the database, never fetching; its own copy, when it has one, comes first.
+    // shares in the database, never fetching; of the two, the newer decides, and only one
+    // fetched within PRIYOM_VOUCH_MS vouches.
+    const e11 = { ...wwv, pick: { ...atWwv, station: "e11" } };
     cache.priyom = null;
     cache.priyomFeed = [e11Tx];
-    expect((await submit({ ...wwv, pick: { ...atWwv, station: "e11" } })).data).toMatchObject({ pickStation: "e11" });
+    expect((await submit(e11)).data).toMatchObject({ pickStation: "e11" });
     expect(vi.mocked(getPriyomSchedule)).not.toHaveBeenCalled();
-    cache.priyom = [{ ...e11Tx, startMs: NOON + 60 * 60_000 }];
-    expect((await submit({ ...wwv, pick: { ...atWwv, station: "e11" } })).data).toMatchObject(refused("e11"));
+    const elsewhere = [{ ...e11Tx, startMs: NOON + 60 * 60_000 }];
+    cache.priyom = elsewhere; // This server's copy, newer: the slot moved.
+    cache.priyomFeedAt = NOON - 60 * 60_000;
+    expect((await submit(e11)).data).toMatchObject(refused("e11"));
+    cache.priyomAt = NOON - 2 * 60 * 60_000; // Now the shared record is newer: it decides.
+    expect((await submit(e11)).data).toMatchObject({ pickStation: "e11" });
+    cache.priyom = null; // Only a shared record older than PRIYOM_VOUCH_MS: not vouched.
+    cache.priyomFeedAt = NOON - PRIYOM_VOUCH_MS - 60_000;
+    expect((await submit(e11)).data).toMatchObject(refused("e11"));
+    cache.priyomFeedAt = NOON - PRIYOM_VOUCH_MS;
+    expect((await submit(e11)).data).toMatchObject({ pickStation: "e11" });
+    cache.priyom = [e11Tx]; // Its own, too old, with no shared record.
+    cache.priyomAt = NOON - PRIYOM_VOUCH_MS - 60_000;
+    cache.priyomFeed = null;
+    expect((await submit(e11)).data).toMatchObject(refused("e11"));
     cache.priyom = null;
+    cache.priyomAt = undefined;
+    cache.priyomFeedAt = undefined;
     cache.priyomFeed = null;
     expect((await submit({ ...wwv, pick: { ...atWwv, station: "e11" } })).data).toMatchObject(refused("e11"));
     vi.mocked(readPriyomFeed).mockRejectedValueOnce(new Error("db down"));

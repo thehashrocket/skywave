@@ -23,6 +23,12 @@ import { publicProcedure, router } from "../trpc";
 
 // Priyom's frequencies change monthly and its schedules weekly; a few hours is plenty.
 const TTL_MS = 6 * 60 * 60_000;
+/**
+ * How old a Priyom copy (this server's or the shared record) may be and still vouch for
+ * a pick's numbers station: a day, so quiet nights pass while a weekly schedule change is
+ * rarely missed by more (owner, 2026-12-05 run 16).
+ */
+export const PRIYOM_VOUCH_MS = 24 * 60 * 60_000;
 // After a failed fetch, serve what we have and ask again in ten minutes.
 const RETRY_AFTER_MS = 10 * 60_000;
 const TIMEOUT_MS = 10_000;

@@ -30,7 +30,7 @@ import { groupName, heldStationRow } from "@/lib/station-pages";
 import { publicProcedure, router, type createContext } from "../trpc";
 import { getBeaconStatus, rbnDays } from "./beacons";
 import { getReceivers, servedReceivers } from "./receivers";
-import { getPriyomSchedule, readPriyomFeed } from "./signals";
+import { getPriyomSchedule, PRIYOM_VOUCH_MS, readPriyomFeed } from "./signals";
 import { getSchedule, getSites } from "./stations";
 
 const MINUTE = 60_000;
@@ -596,23 +596,31 @@ function pickColumns(
 }
 
 /**
- * The Priyom copy a pick naming a numbers station is checked against: this server's
- * (peek), else the copy every instance shares in the database (readPriyomFeed, #147), so
- * a cold instance doesn't refuse one the page really ranked by (owner, 2026-12-05 run 16).
- * Neither fetches from Priyom. undefined when the pick names no numbers station; null
- * when there's no copy anywhere or the record can't be read (the answer is kept).
+ * The Priyom copy a pick naming a numbers station is checked against: the newer of
+ * this server's (peek) and the one every instance shares in the database
+ * (readPriyomFeed, #147; one read per such pick), so neither a cold
+ * server nor one holding an old copy decides alone; and only one fetched within
+ * PRIYOM_VOUCH_MS of `now`, so an outdated slot isn't stored as on the air (owner,
+ * 2026-12-05 run 16). Neither read fetches from Priyom. undefined when the pick names
+ * no numbers station; null when no fresh copy can be had (not vouched; the answer is kept).
  */
-async function pickPriyom(db: Db, pick: PickInput | undefined): Promise<readonly PriyomTx[] | null | undefined> {
+async function pickPriyom(
+  db: Db,
+  pick: PickInput | undefined,
+  now: number,
+): Promise<readonly PriyomTx[] | null | undefined> {
   const station = pick?.station;
   if (station === undefined || station === STATION_REFUSED || !findStation(station)?.priyom) return undefined;
+  const fresh = (copy: { fetchedAt: number } | null | undefined) => !!copy && now - copy.fetchedAt <= PRIYOM_VOUCH_MS;
   const own = getPriyomSchedule.peek();
-  if (own) return own.transmissions;
+  let shared: { transmissions: readonly PriyomTx[]; fetchedAt: number } | null = null;
   try {
-    return (await readPriyomFeed(db))?.transmissions ?? null;
+    shared = await readPriyomFeed(db);
   } catch (error) {
     console.warn("reports: couldn't read the shared Priyom copy for a pick station:", error);
-    return null;
   }
+  const newest = own && (!shared || own.fetchedAt >= shared.fetchedAt) ? own : shared;
+  return fresh(newest) ? newest!.transmissions : null;
 }
 
 /**
@@ -749,7 +757,7 @@ export const reportsRouter = router({
           served,
           now,
           listed,
-          await pickPriyom(ctx.db, pick),
+          await pickPriyom(ctx.db, pick, now),
         ),
       },
     });
@@ -797,7 +805,7 @@ export const reportsRouter = router({
       served,
       now,
       undefined,
-      await pickPriyom(ctx.db, pick),
+      await pickPriyom(ctx.db, pick, now),
     );
     const askGroup = crypto.randomUUID();
     await ctx.db.receptionReport.createMany({
