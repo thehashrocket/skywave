@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.79.0.0",
+    date: "2026-12-06",
+    issue: 263,
+    title: "Station names show the broadcaster’s country",
+    body: "The station under the frequency and the rows in Find a station now name the broadcaster’s country, and for a relay the country it’s sent from: “BBC (United Kingdom) · English · from Cyprus”. It’s still a schedule, so a listed station may be off the air.",
+  },
+  {
     version: "0.78.0.0",
     date: "2026-12-06",
     title: "Pick best from a station page picks for that station",

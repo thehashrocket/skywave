@@ -66,6 +66,19 @@ describe("onAirSchedule", () => {
     expect(names(on(merged, 23_031, `${THU}T07:47:00Z`))).toEqual(["E11"]);
   });
 
+  // Value: protects=#263 rows built for a catalog station carry the broadcaster country its EiBi rows agree on (E11's Priyom slot "POL", WWV's catalog row "USA"), and none when those rows disagree, so a Priyom or catalog row never shows a wrong country; fails_when=a built row loses the country EiBi gives, or takes one of two disagreeing countries; why_new=#263; seam=none; no_claim=EiBi's attribution of numbers stations
+  it("gives built rows the country their EiBi rows agree on, else none", () => {
+    const merged = onAirSchedule(EIBI, PRIYOM);
+    expect(on(merged, 4909, `${THU}T13:05:00Z`).find((r) => r.slug === "e11")).toMatchObject({ source: "priyom", country: "POL" });
+    expect(on(merged, 10_000, `${THU}T13:05:00Z`).find((r) => r.slug === "wwv")).toMatchObject({ source: "catalog", country: "USA" });
+    // One E11 row under another country: E11's Priyom slot names none.
+    let changed = false;
+    const split = EIBI.map((b) => (!changed && b.station === "E11 Polish Spy Numbers" && (changed = true) ? { ...b, country: "D" } : b));
+    const e11 = on(onAirSchedule(split, PRIYOM), 4909, `${THU}T13:05:00Z`).find((r) => r.slug === "e11");
+    expect(e11).toBeDefined();
+    expect(e11).not.toHaveProperty("country");
+  });
+
   // Value: protects=a Priyom station Priyom has nothing for, with its copy healthy, is off the air: E06 on 16163 at 03:05 Thu (EiBi's November row, active before and after #149) names nothing and no unconfirmed row stands in; fails_when=a healthy copy's gaps fall back to EiBi; why_new=owner addition before build; seam=none; no_claim=Priyom's real E06 coverage
   it("drops E06 when a healthy Priyom copy has no E06 slot", () => {
     expect(names(listedOn(EIBI, 16_163, at(`${THU}T03:05:00Z`)))).toContain("E06 Russian Spy Numbers");
