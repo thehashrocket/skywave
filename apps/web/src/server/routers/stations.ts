@@ -106,6 +106,8 @@ export function scheduleSource({
   onFresh,
 }: Options = {}) {
   let cached: Cached | null = null;
+  /** The live copy of the season before cached's, once the season has turned: peek's, for older picks. */
+  let previous: Cached | null = null;
   /** Live fetches onFresh has been given, so each runs it once. */
   const noted = new WeakSet<Cached>();
   let fallback: Cached | null = null;
@@ -130,6 +132,8 @@ export function scheduleSource({
     inflight ??= refresh()
       .then(
         (schedule) => {
+          // Last season's copy stays for a pick made before the turn (owner, 2026-12-06 run 19).
+          if (cached && cached.season !== schedule.season) previous = cached;
           cached = schedule;
           lastFailureAt = null;
           return schedule;
@@ -166,10 +170,14 @@ export function scheduleSource({
    * a fetch: a report's pick-station check (owner, 2026-12-05 run 14), asked for the season
    * the pick was made in, which near a season's turn needn't be now's (owner, run 18). Null
    * on a server that hasn't fetched one yet, or holds another season's: the bundled copy can
-   * be months old, so a station isn't vouched from it (owner, 2026-12-05 run 17).
+   * be months old, so a station isn't vouched from it (owner, 2026-12-05 run 17). Once a
+   * refresh has brought the next season, the last season's live copy still answers for a
+   * time in it (owner, 2026-12-06 run 19).
    */
   function peek(atMs: number = now()): ListedSchedule | null {
-    return cached && cached.season === seasonFor(atMs) ? strip(cached) : null;
+    const season = seasonFor(atMs);
+    const copy = [cached, previous].find((c) => c?.season === season);
+    return copy ? strip(copy) : null;
   }
 
   async function get(): Promise<ListedSchedule> {

@@ -26,7 +26,7 @@ function setup(start = Date.parse("2026-11-10T12:00:00Z")) {
 }
 
 describe("scheduleSource", () => {
-  // Value: protects=getSchedule.peek (a report's pick-station check, #61 v18) reads the live copy this server has for this season, the fetched one, and never starts or schedules a fetch itself; nothing before the first fetch or once the season has turned (owner, run 17: never vouch from the bundled copy or last season's), but the copy for a time in the season it holds (owner, run 18: a pick made before the turn); fails_when=peek fetches from eibispace.de (a report adding load on a volunteer site), returns the bundled copy before the first fetch, returns last season's copy for now, refuses it for a time in its own season, or ignores the fetched copy; why_new=run 14 (owner: check a pick's station against the schedule without a fetch, 2026-12-05), run 17 (Codex: a cold server vouched from the bundled copy); seam=fetch, clock and defer injected; no_claim=Vercel instances sharing a copy
+  // Value: protects=getSchedule.peek (a report's pick-station check, #61 v18) reads the live copy this server has for this season, the fetched one, and never starts or schedules a fetch itself; nothing before the first fetch or once the season has turned (owner, run 17: never vouch from the bundled copy or last season's), but the copy for a time in the season it holds (owner, run 18: a pick made before the turn), kept as last season's once a refresh brings the next (owner, run 19); fails_when=peek fetches from eibispace.de (a report adding load on a volunteer site), returns the bundled copy before the first fetch, returns last season's copy for now, refuses it for a time in its own season, drops it when the next season's copy arrives, or ignores the fetched copy; why_new=run 14 (owner: check a pick's station against the schedule without a fetch, 2026-12-05), run 17 (Codex: a cold server vouched from the bundled copy); seam=fetch, clock and defer injected; no_claim=Vercel instances sharing a copy
   it("peeks at the copy it has without fetching", async () => {
     const { get, fetchImpl, defer, advance } = setup();
     expect(get.peek()).toBeNull();
@@ -43,6 +43,14 @@ describe("scheduleSource", () => {
     expect(get.peek()).toBeNull();
     expect(get.peek(fetchedAt)).toMatchObject({ bundled: false });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+    // A refresh brings the new season; last season's copy still answers for a time in it
+    // (owner, run 19: a pick made before the turn).
+    const old = get.peek(fetchedAt)!.season;
+    await get();
+    await settled();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(get.peek()!.season).not.toBe(old);
+    expect(get.peek(fetchedAt)!.season).toBe(old);
   });
 
   // Value: protects=a live season file naming a numbers station the catalog doesn't know (a rename like "E11 Polish Numbers" next season) logs one warning naming it, while known names (E11 Polish Spy Numbers) and ordinary broadcasters stay quiet and the schedule is still served (#148, owner); fails_when=a renamed numbers station brings its season grid back silently, or known names warn; why_new=owner: warn on the live file, the drift test covers only the bundled season; seam=fetch; no_claim=EiBi's naming next season
