@@ -705,6 +705,29 @@ describe("reports.submit with Pick best's context (#61)", () => {
       pickStation: "eibi:Time Signal@USA-bg",
     });
     expect(vi.mocked(getSchedule.loadPrevious)).toHaveBeenLastCalledWith(atWwv.pickedAtMs, MAX_PICK_AGE_MS);
+    // Started beside this season's load, not after it: a slow load of this season leaves
+    // last season's fetch the whole wait (owner, run 21).
+    loaded = false;
+    let thisSeasonLoaded!: () => void;
+    vi.mocked(getSchedule).mockImplementationOnce(
+      () => new Promise((resolve) => (thisSeasonLoaded = () => resolve(live))),
+    );
+    vi.mocked(getSchedule.loadPrevious).mockImplementationOnce(
+      () => new Promise<void>((resolve) => setTimeout(() => ((loaded = true), resolve()), PICK_SCHEDULE_WAIT_MS / 4)),
+    );
+    const beside = submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } });
+    await vi.advanceTimersByTimeAsync(PICK_SCHEDULE_WAIT_MS * 0.9);
+    thisSeasonLoaded();
+    expect((await beside).data).toMatchObject({ pickStation: "eibi:Time Signal@USA-bg" });
+    // This season's load failing outright still waits for last season's.
+    loaded = false;
+    vi.mocked(getSchedule).mockRejectedValueOnce(new Error("EiBi down"));
+    vi.mocked(getSchedule.loadPrevious).mockImplementationOnce(
+      () => new Promise<void>((resolve) => setTimeout(() => ((loaded = true), resolve()), PICK_SCHEDULE_WAIT_MS / 4)),
+    );
+    const failed = submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } });
+    await vi.advanceTimersByTimeAsync(PICK_SCHEDULE_WAIT_MS / 2);
+    expect((await failed).data).toMatchObject({ pickStation: "eibi:Time Signal@USA-bg" });
     // Its fetch failing: refused, key kept, the answer kept.
     loaded = false;
     vi.mocked(getSchedule.loadPrevious).mockRejectedValueOnce(new Error("no a26 file"));

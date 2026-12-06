@@ -650,19 +650,18 @@ async function pickListed(pick: PickInput | undefined): Promise<readonly ListedB
   if (station === undefined || station === STATION_REFUSED || !EIBI_KEY.test(station)) return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    // A pick from the season before now's on a server that started after the turn: that
+    // season's file, fetched once (owner, 2026-12-06 run 20), started beside this season's
+    // load so the wait covers both, not one after the other (owner, run 21). null when the
+    // server has that season's copy, or the pick is from this season.
+    const lastSeason = getSchedule
+      .loadPrevious(pick!.pickedAtMs, MAX_PICK_AGE_MS)
+      ?.catch((error: unknown) => console.warn("reports: couldn't load last season's schedule:", error));
     // The load, and a refresh it started for a copy past its age (owner, run 19).
-    const load = getSchedule()
+    const thisSeason = getSchedule()
       .then(() => getSchedule.refreshing()?.catch(() => undefined))
-      // A pick from the season before now's on a server that started after the turn:
-      // that season's file, fetched once (owner, 2026-12-06 run 20).
-      .then(() =>
-        getSchedule.peek(pick!.pickedAtMs, true)
-          ? undefined
-          : getSchedule
-              .loadPrevious(pick!.pickedAtMs, MAX_PICK_AGE_MS)
-              ?.catch((error: unknown) => console.warn("reports: couldn't load last season's schedule:", error)),
-      )
-      .then(() => true);
+      .catch((error: unknown) => console.warn("reports: couldn't load the schedule:", error));
+    const load = Promise.all([thisSeason, lastSeason]).then(() => true);
     const late = new Promise<false>((resolve) => {
       timer = setTimeout(() => resolve(false), PICK_SCHEDULE_WAIT_MS);
     });
