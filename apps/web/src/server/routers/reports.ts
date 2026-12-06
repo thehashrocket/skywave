@@ -280,7 +280,7 @@ export function pickStationOk(station: string): boolean {
  * can't be checked isn't vouched for; the answer is kept either way.
  */
 export function stationVouched(
-  pick: PickInput,
+  pick: Pick<PickInput, "station" | "freqKhz" | "pickedAtMs">,
   listed?: readonly ListedBroadcast[] | null,
   priyom?: readonly PriyomTx[] | null,
 ): boolean {
