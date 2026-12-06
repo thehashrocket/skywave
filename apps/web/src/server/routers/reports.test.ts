@@ -494,6 +494,7 @@ describe("reports.submit with Pick best's context (#61)", () => {
     pickSnr: 20,
     pickUsers: 1,
     pickStation: null,
+    pickStationRefused: null,
     pickVersion: PICK_CONTEXT_VERSION,
   };
   const pickColumns = Object.keys(stored);
@@ -512,8 +513,8 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=#61 v18 the station a run ranked by is stored as pickStation only in a form the page writes (a catalog slug that exists, or eibi:<name>@<site> with a printable name not blank at either end and a site in the server's table, at most MAX_PICK_STATION), never on a source that ranks its own way and never on context from a version before PICK_STATION_SINCE; anything else costs only the context; fails_when=station isn't in the server's pick schema (every row stores null), a made-up string, an unknown or miscased slug, an unknown site, a blank or control-character name, an overlong key, a signal run's station or a pre-v18 station is stored, or a bad one rejects the answer; why_new=Codex review of v18 (the column trusted any string), owner chose the tighter check 2026-12-05 and the site and version checks in run 13; seam=in-memory db, console.warn spied; no_claim=that the station was on the air there, or that the page sends the station it really ranked by
-  it("stores the station a run ranked by, only in a form the page writes", async () => {
+  // Value: protects=#61 v18 the station a run ranked by is stored as pickStation only in a form the page writes (a catalog slug that exists, or eibi:<name>@<site> with a printable name not blank at either end and a site in the server's table, at most MAX_PICK_STATION), never on a source that ranks its own way and never on context from a version before PICK_STATION_SINCE; a key it can't vouch for (bad form, unknown slug or site, overlong, or the site table unreadable) is stored as null with pickStationRefused true (so a null station alone still means ranked by listed SNR) and costs only the station, the rest of the context kept, while a station on such a source or such a version costs the whole context; fails_when=a refused station is stored as a plain null (read as a listed-SNR run), a refused key drops the whole context (cache skew between server instances losing rank, candidates and SNR), an unreadable site table fails the answer, or station isn't in the server's pick schema (every row stores null), a made-up string, an unknown or miscased slug, an unknown site, a blank or control-character name, an overlong key, a signal run's station or a pre-v18 station is stored, or a bad one rejects the answer; why_new=Codex review of v18 (the column trusted any string), owner chose the tighter check 2026-12-05, the site and version checks in run 13, and dropping only the station plus the read guard after run 13's Codex review, and the refused flag 2026-12-05; seam=in-memory db, console.warn spied; no_claim=that the station was on the air there, or that the page sends the station it really ranked by
+  it("stores the station a run ranked by, only in a form the page writes, dropping only a station it can't vouch for", async () => {
     cache.sites = new Map([["USA-bg", { country: "USA", coords: [[40.7, -74]] }]]);
     for (const station of ["eibi:New York Radio@USA-bg", "wwv"]) {
       const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
@@ -534,11 +535,19 @@ describe("reports.submit with Pick best's context (#61)", () => {
       "eibi:New York Radio @USA-bg",
       "eibi:New\nYork Radio@USA-bg",
     ];
+    // One the server can't vouch for costs only the station: the rest of the context is kept.
     for (const station of bad) {
       const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
-      for (const k of pickColumns) expect(data, station).not.toHaveProperty(k);
+      expect(data, station).toMatchObject({ ...stored, pickStation: null, pickStationRefused: true });
       expect(warn).toHaveBeenCalled();
     }
+    // A site table that can't be read vouches for no site, and the answer is kept.
+    vi.mocked(getSites.peek).mockImplementationOnce(() => {
+      throw new Error("no table");
+    });
+    const unread = await submit({ ...valid, pick: { ...pick, station: "eibi:New York Radio@USA-bg" } });
+    expect(unread.data).toMatchObject({ ...stored, pickStation: null, pickStationRefused: true });
+    // A station on a source that ranks its own way, or before version 18, is forged: the context goes.
     const own = await submit({ ...valid, pick: { ...pick, pickSource: "signal", station: "wwv" } });
     for (const k of pickColumns) expect(own.data).not.toHaveProperty(k);
     for (const version of [PICK_STATION_SINCE - 1, undefined]) {

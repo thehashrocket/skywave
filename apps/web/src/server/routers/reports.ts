@@ -244,6 +244,12 @@ const OWN_WAY_SOURCES: ReadonlySet<string> = new Set(["beacon", "signal", "drawe
 
 /** The first PICK_CONTEXT_VERSION whose context names a station: an earlier one carrying it is forged. */
 export const PICK_STATION_SINCE = 18; // pregate-literal: PICK_CONTEXT_VERSION=18 the version station links came in, fixed for good
+/**
+ * What a station the server can't vouch for becomes: stored as pickStation null
+ * with pickStationRefused true. No key the page writes can equal it (a control
+ * character fails EIBI_KEY, and no catalog slug has one).
+ */
+const STATION_REFUSED = "\u0000refused";
 /** An EiBi key: a name of printable characters, not blank at either end, then "@" and a site key. */
 const EIBI_KEY = /^eibi:\S(?:[^\x00-\x1f\x7f]*\S)?@([^@\s]+)$/;
 
@@ -256,8 +262,14 @@ const EIBI_KEY = /^eibi:\S(?:[^\x00-\x1f\x7f]*\S)?@([^@\s]+)$/;
  */
 export function pickStationOk(station: string): boolean {
   const site = EIBI_KEY.exec(station)?.[1];
-  if (site !== undefined) return getSites.peek().has(site);
-  return findStation(station)?.slug === station;
+  if (site === undefined) return findStation(station)?.slug === station;
+  try {
+    return getSites.peek().has(site);
+  } catch (error) {
+    // A table that can't be read can't vouch for the site; the answer is kept (owner, run 13).
+    console.warn("reports: couldn't read the site table to check a pick station:", error);
+    return false;
+  }
 }
 
 /**
@@ -313,7 +325,17 @@ const pickInput = z
     snr: z.number().min(0).max(MAX_PLAUSIBLE_SNR).nullable(),
     users: z.number().int().min(0).max(MAX_USERS),
     // PickContext.station: a catalog slug or "eibi:<station>@<site>" at a known site; not checked: that it was on the air.
-    station: z.string().max(MAX_PICK_STATION).refine(pickStationOk, "not a station key").optional(),
+    // One the server can't vouch for (a site its table lacks after a refresh, or on another
+    // instance) drops only the station, keeping the rest of the context (owner, 2026-12-05 run 13).
+    station: z
+      .string()
+      .max(MAX_PICK_STATION)
+      .refine(pickStationOk, "not a station key")
+      .optional()
+      .catch(() => {
+        console.warn("reports: dropped a pick station the server can't vouch for");
+        return STATION_REFUSED;
+      }),
   })
   // pickContext keeps a position only when both halves are known.
   .refine((p) => (p.lat === undefined) === (p.lon === undefined), { path: ["lat"], message: "lat without lon" })
@@ -528,7 +550,8 @@ function pickColumns(
     pickLon: pick.lon,
     pickSnr: pick.snr,
     pickUsers: pick.users,
-    pickStation: pick.station ?? null,
+    pickStation: pick.station === STATION_REFUSED ? null : (pick.station ?? null),
+    pickStationRefused: pick.station === STATION_REFUSED ? true : null,
   };
 }
 

@@ -84,10 +84,16 @@ model ReceptionReport {
   /// air there; with nothing held, the one station on the dial. Null when it
   /// ranked by listed SNR (a held station with no placed site included), for a
   /// source that ranks its own way (beacon, signal, drawer), and on rows from
-  /// before this column. The page sends it; the server checks its form (a
-  /// catalog slug that exists, or "eibi:<station>@<site>"; none from a source
-  /// that ranks its own way), not that the station was on the air there.
+  /// before this column. The page sends it; the server checks it (a catalog
+  /// slug that exists, or "eibi:<station>@<site>" at a site in its table; none
+  /// from a source that ranks its own way or a version before 18), not that the
+  /// station was on the air there. One it can't vouch for is stored as null with
+  /// pickStationRefused set, so null alone still means ranked by listed SNR.
   pickStation  String?
+  /// True when the page sent a station the server couldn't vouch for and dropped
+  /// (pickStation null, the rest of the context kept); null otherwise (owner,
+  /// 2026-12-05 run 13).
+  pickStationRefused Boolean?
   /// Which rules made the context (PICK_CONTEXT_VERSION). Null with context
   /// present: the page sent no version. Saved before PR #74's deploy
   /// (2026-11-19 02:52:57 UTC), that's PR #73's first rules; saved after it,
