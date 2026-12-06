@@ -4019,7 +4019,7 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing, the status line and title saying "Preparing the best receiver for this station…" until it works) until both the schedule is read and the server clock is measured, so no click can pick who is on the air before the page knows; a failed schedule needs only the clock, and a hung schedule or clock releases it after 5 s at most, for a click that then ranks (a clock never measured isn't waited for again); fails_when=the first wait is explained only by a hover title, or its line stays once the button works, or the button works on a cold load or before the clock is measured (an early click names the wrong station, or none, and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05), to show the button disabled meanwhile (Codex design check) and to wait for the clock too (Codex round 2 of run 11), all 2026-12-05; seam=useRadio, useSchedule and the list hook mocked, the clock settled with noteResponse; no_claim=real load timing, a clock jump after sleep, or how a disabled link-button looks
+    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing, the status line and title saying "Preparing the best receiver for this station…" until it works) until the schedule, Priyom's copy (or either's failure) and the measured server clock are all here, so no click can pick who is on the air before the page knows; a failed schedule needs only the clock, and a hung schedule or clock releases it after 5 s at most, for a click that then ranks (a clock never measured isn't waited for again); fails_when=the first wait is explained only by a hover title, or its line stays once the button works, or the button works on a cold load, before Priyom's copy is in (a station sharing a numbers station's frequency looks alone there) or before the clock is measured (an early click names the wrong station, or none, and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05), to show the button disabled meanwhile (Codex design check) to wait for the clock too (Codex round 2 of run 11) and for Priyom's copy (Codex, run 15), all 2026-12-05; seam=useRadio, useSchedule, usePriyomCopy and the list hook mocked, the clock settled with noteResponse; no_claim=real load timing, a clock jump after sleep, or how a disabled link-button looks
     it("keeps a station page's Pick best that names its station disabled until the schedule and clock are read", async () => {
       receiverList.data = { receivers: [listed] };
       resetServerClock(); // A cold load: neither the clock nor the block's schedule is here yet.
@@ -4058,8 +4058,23 @@ describe("ListenPage", () => {
       // A clock already measured and the schedule here: it works at once.
       view.unmount();
       window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
-      render(<ListenPage />);
+      const warm = render(<ListenPage />);
       expect(waits()).toBe(false);
+      // Priyom's copy still on its way: numbers stations aren't on the schedule yet, so it waits
+      // for that too (said the same way); here (or failed, the default here) it works.
+      warm.unmount();
+      priyomCopyState.loading = true;
+      try {
+        window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+        const pending = render(<ListenPage />);
+        expect(waits()).toBe(true);
+        expect(document.querySelector(".status")?.textContent).toContain("Preparing the best receiver for this station…");
+        priyomCopyState.loading = false;
+        pending.rerender(<ListenPage />);
+        expect(waits()).toBe(false);
+      } finally {
+        priyomCopyState.loading = false;
+      }
       // A schedule request (and clock) that hangs: the button works after 5 s, never later.
       cleanup();
       resetServerClock();
