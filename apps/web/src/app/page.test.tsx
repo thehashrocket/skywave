@@ -251,6 +251,8 @@ vi.mock("@/lib/use-submit-report", () => ({
   useSubmitReport: () => submitReport,
   useSubmitGroupReport: () => submitGroupReport,
 }));
+// The site-wide listen count (#261) has its own tests (use-listen-count.test.ts); here it sends nothing.
+vi.mock("@/lib/use-listen-count", () => ({ useListenCount: () => {} }));
 // The radio service's measured noise floors (issue #67), as useNoise hands them to the page.
 const noise: { current: import("@/lib/noise-rank").NoiseLevels | null } = { current: null };
 vi.mock("@/lib/use-noise", () => ({ useNoise: () => noise.current }));
