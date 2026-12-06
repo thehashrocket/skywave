@@ -2506,6 +2506,8 @@ export default function ListenPage() {
           {linkRewait && !message && (
             <span className="status-message">Checking the time after a pause. Click again in a moment.</span>
           )}
+          {/* The first wait says why Pick best is greyed, on screens with no hover too (owner, 2026-12-05 run 13). */}
+          {linkWaiting && !linkRewait && !message && <span className="status-message">Loading the schedule…</span>}
         </div>
         {/* Outside the live region, so a new Back target isn't announced. */}
         {backTo && (

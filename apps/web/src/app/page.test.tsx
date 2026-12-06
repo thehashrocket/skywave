@@ -4019,7 +4019,7 @@ describe("ListenPage", () => {
       resetServerClock();
     });
 
-    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing) until both the schedule is read and the server clock is measured, so no click can pick who is on the air before the page knows; a failed schedule needs only the clock, and a hung schedule or clock releases it after 5 s at most, for a click that then ranks (a clock never measured isn't waited for again); fails_when=the button works on a cold load or before the clock is measured (an early click names the wrong station, or none, and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05), to show the button disabled meanwhile (Codex design check) and to wait for the clock too (Codex round 2 of run 11), all 2026-12-05; seam=useRadio, useSchedule and the list hook mocked, the clock settled with noteResponse; no_claim=real load timing, a clock jump after sleep, or how a disabled link-button looks
+    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing, the status line saying "Loading the schedule…") until both the schedule is read and the server clock is measured, so no click can pick who is on the air before the page knows; a failed schedule needs only the clock, and a hung schedule or clock releases it after 5 s at most, for a click that then ranks (a clock never measured isn't waited for again); fails_when=the first wait is explained only by a hover title, or its line stays once the button works, or the button works on a cold load or before the clock is measured (an early click names the wrong station, or none, and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05), to show the button disabled meanwhile (Codex design check) and to wait for the clock too (Codex round 2 of run 11), all 2026-12-05; seam=useRadio, useSchedule and the list hook mocked, the clock settled with noteResponse; no_claim=real load timing, a clock jump after sleep, or how a disabled link-button looks
     it("keeps a station page's Pick best that names its station disabled until the schedule and clock are read", async () => {
       receiverList.data = { receivers: [listed] };
       resetServerClock(); // A cold load: neither the clock nor the block's schedule is here yet.
@@ -4034,6 +4034,8 @@ describe("ListenPage", () => {
       const view = render(<ListenPage />);
       expect(waits()).toBe(true);
       expect(button().title).toBe("Loading the schedule\u2026");
+      // Said on screen too, for screens with no hover.
+      expect(document.querySelector(".status")?.textContent).toContain("Loading the schedule\u2026");
       const tunes = radio.tune.mock.calls.length;
       act(() => fireEvent.click(button()));
       expect(radio.tune.mock.calls.length).toBe(tunes);
@@ -4049,6 +4051,7 @@ describe("ListenPage", () => {
       await settle();
       expect(waits()).toBe(false);
       expect(button().title).toBe("");
+      expect(document.querySelector(".status")?.textContent).not.toContain("Loading the schedule");
       // A clock already measured and the schedule here: it works at once.
       view.unmount();
       window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
