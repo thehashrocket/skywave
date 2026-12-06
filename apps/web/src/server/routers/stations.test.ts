@@ -26,7 +26,7 @@ function setup(start = Date.parse("2026-11-10T12:00:00Z")) {
 }
 
 describe("scheduleSource", () => {
-  // Value: protects=getSchedule.peek (a report's pick-station check, #61 v18) reads the live copy this server has for this season, the fetched one, and never starts or schedules a fetch itself; nothing before the first fetch or once the season has turned (owner, run 17: never vouch from the bundled copy or last season's), but the copy for a time in the season it holds (owner, run 18: a pick made before the turn), kept as last season's once a refresh brings the next (owner, run 19); asked fresh, this season's only within its refresh age, with refreshing() the refresh under way (owner, run 19); fails_when=peek fetches from eibispace.de (a report adding load on a volunteer site), returns the bundled copy before the first fetch, returns last season's copy for now, refuses it for a time in its own season, drops it when the next season's copy arrives, serves a copy past its refresh age as fresh, or hides the refresh under way, or ignores the fetched copy; why_new=run 14 (owner: check a pick's station against the schedule without a fetch, 2026-12-05), run 17 (Codex: a cold server vouched from the bundled copy); seam=fetch, clock and defer injected; no_claim=Vercel instances sharing a copy
+  // Value: protects=getSchedule.peek (a report's pick-station check, #61 v18) reads the live copy this server has for this season, the fetched one, and never starts or schedules a fetch itself; nothing before the first fetch or once the season has turned (owner, run 17: never vouch from the bundled copy or last season's), but the copy for a time in the season it holds (owner, run 18: a pick made before the turn), kept as last season's once a refresh brings the next (owner, run 19); asked fresh, this season's only within its refresh age (an ended season's whatever its age, owner run 20), with refreshing() the refresh under way (owner, run 19); fails_when=peek fetches from eibispace.de (a report adding load on a volunteer site), returns the bundled copy before the first fetch, returns last season's copy for now, refuses it for a time in its own season, drops it when the next season's copy arrives, serves a copy past its refresh age as fresh, refuses an ended season's copy for its age, or hides the refresh under way, or ignores the fetched copy; why_new=run 14 (owner: check a pick's station against the schedule without a fetch, 2026-12-05), run 17 (Codex: a cold server vouched from the bundled copy); seam=fetch, clock and defer injected; no_claim=Vercel instances sharing a copy
   it("peeks at the copy it has without fetching", async () => {
     const { get, fetchImpl, defer, advance } = setup();
     expect(get.peek()).toBeNull();
@@ -54,6 +54,8 @@ describe("scheduleSource", () => {
     advance(220 * 24 * 60 * 60_000);
     expect(get.peek()).toBeNull();
     expect(get.peek(fetchedAt)).toMatchObject({ bundled: false });
+    // An ended season doesn't change: asked fresh, its copy answers whatever its age (owner, run 20).
+    expect(get.peek(fetchedAt, true)).toMatchObject({ bundled: false });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     // A refresh brings the new season; last season's copy still answers for a time in it
     // (owner, run 19: a pick made before the turn).

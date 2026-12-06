@@ -178,7 +178,8 @@ export function scheduleSource({
    */
   function peek(atMs: number = now(), fresh = false): ListedSchedule | null {
     const season = seasonFor(atMs);
-    if (cached?.season === season) return !fresh || now() - cached.fetchedAt < TTL_MS ? strip(cached) : null;
+    if (cached?.season === season)
+      return !fresh || season !== seasonFor(now()) || now() - cached.fetchedAt < TTL_MS ? strip(cached) : null;
     return previous?.season === season ? strip(previous) : null;
   }
 
