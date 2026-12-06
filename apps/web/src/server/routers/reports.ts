@@ -274,12 +274,13 @@ export function pickStationOk(station: string): boolean {
  * frequency several stations share, a held Listen or Find a station pick lets the
  * page name one of them, which the server can't see: it doesn't ask that the
  * station was the only one there (owner, run 15). Checked against `listed` when the answer already read the schedule,
- * else this server's copy as it stands (getSchedule.peek: no fetch). One that
+ * the live copy for this season (pickListed's, which loads it on a cold server as a page
+ * load does; never the bundled copy: owner, run 17). One that
  * can't be checked isn't vouched for; the answer is kept either way.
  */
 export function stationVouched(
   pick: PickInput,
-  listed?: readonly ListedBroadcast[],
+  listed?: readonly ListedBroadcast[] | null,
   priyom?: readonly PriyomTx[] | null,
 ): boolean {
   const { station, freqKhz, pickedAtMs } = pick;
@@ -301,7 +302,11 @@ export function stationVouched(
     // from the one site. Whether the site is placed isn't asked: this server's site table can
     // be older than the page's (owner, run 15).
     const site = eibi[1]!;
-    const rows = listedOn(listed ?? getSchedule.peek().listed, freqKhz, pickedAtMs).filter((r) =>
+    // The live copy for this season (pickListed's; else this server's, peeked). None (the
+    // EiBi fetch failed, or last season's still held), not vouched: the key is kept (owner, run 17).
+    const schedule = listed === undefined ? getSchedule.peek()?.listed : listed;
+    if (!schedule) return false;
+    const rows = listedOn(schedule, freqKhz, pickedAtMs).filter((r) =>
       heldStationRow({ station: r.station, source: "eibi" }, name),
     );
     return rows.length > 0 && rows.every((r) => r.site === site);
@@ -572,7 +577,7 @@ function pickColumns(
   report: Parameters<typeof pickChecks>[1],
   served: readonly Receiver[],
   now: number,
-  listed?: readonly ListedBroadcast[],
+  listed?: readonly ListedBroadcast[] | null,
   priyom?: readonly PriyomTx[] | null,
 ) {
   if (!pick) return {};
@@ -624,6 +629,25 @@ async function pickPriyom(
 }
 
 /**
+ * The EiBi listings a pick's EiBi station is checked against: this server's live copy for
+ * this season, loaded first if the server has none (getSchedule, as a Listen page load
+ * does: at most one EiBi fetch per server a day; owner, 2026-12-05 run 17). Never the
+ * bundled copy getSchedule falls back to when the fetch fails. undefined when the pick
+ * names no EiBi station; null when no live copy can be had (not vouched; the answer is kept).
+ */
+async function pickListed(pick: PickInput | undefined): Promise<readonly ListedBroadcast[] | null | undefined> {
+  const station = pick?.station;
+  if (station === undefined || station === STATION_REFUSED || !EIBI_KEY.test(station)) return undefined;
+  try {
+    await getSchedule();
+    return getSchedule.peek()?.listed ?? null;
+  } catch (error) {
+    console.warn("reports: couldn't load the schedule for a pick station:", error);
+    return null;
+  }
+}
+
+/**
  * A pick's station as stored: pickStation when stationVouched; else, for one the
  * page sent, null with pickStationRefused true and, when its form is one the page
  * writes, the key kept as pickStationRefusedKey, so a schedule this server lacked
@@ -632,7 +656,7 @@ async function pickPriyom(
 function stationColumns(
   procedure: "submit" | "submitGroup",
   pick: PickInput,
-  listed?: readonly ListedBroadcast[],
+  listed?: readonly ListedBroadcast[] | null,
   priyom?: readonly PriyomTx[] | null,
 ) {
   const { station } = pick;
@@ -756,7 +780,7 @@ export const reportsRouter = router({
           { ...input, slotStartMs: input.txKind === "beacon" ? slot : undefined },
           served,
           now,
-          listed,
+          await pickListed(pick),
           await pickPriyom(ctx.db, pick, now),
         ),
       },
@@ -804,7 +828,7 @@ export const reportsRouter = router({
       { receiverHost, receiverPort, freqKhz, txKind: "signal" },
       served,
       now,
-      undefined,
+      await pickListed(pick),
       await pickPriyom(ctx.db, pick, now),
     );
     const askGroup = crypto.randomUUID();

@@ -161,9 +161,14 @@ export function scheduleSource({
       .catch((error: unknown) => console.warn("stations.seen: not recorded:", error));
   }
 
-  /** The copy this server has now, never starting a fetch: a report's pick-station check (owner, 2026-12-05 run 14). */
-  function peek(): ListedSchedule {
-    return strip(cached ?? bundledCopy());
+  /**
+   * The live copy this server has for this season, never starting a fetch: a report's
+   * pick-station check (owner, 2026-12-05 run 14). Null on a server that hasn't fetched one
+   * yet, or holds last season's: the bundled copy can be months old, so a station isn't
+   * vouched from it (owner, 2026-12-05 run 17).
+   */
+  function peek(): ListedSchedule | null {
+    return cached && cached.season === seasonFor(now()) ? strip(cached) : null;
   }
 
   async function get(): Promise<ListedSchedule> {
