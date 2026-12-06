@@ -140,7 +140,7 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * listing, as the page names it) is stored as none with pickStationRefused set and its key
  * kept as pickStationRefusedKey. A click whose clock was never measured since
  * its wait began (the 5 s wait ran out) ranks by listed SNR, naming none, as does one past the wait
- * with no Priyom copy whose station isn't on the air there. 18 also holds a picked station across
+ * with no Priyom copy (loading or failed) whose station isn't on the air there. 18 also holds a picked station across
  * its EiBi spellings ("New York Radio", "NEW YORK RADIO") for every source:
  * two spellings of it on that frequency from two sites at once now rank by
  * listed SNR (pickStation none) where 17 ranked by the picked spelling's site.
