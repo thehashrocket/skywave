@@ -242,12 +242,22 @@ export const MAX_PICK_STATION = 200;
 /** Sources whose runs rank their own way and never carry a station (PickRun.station left out). */
 const OWN_WAY_SOURCES: ReadonlySet<string> = new Set(["beacon", "signal", "drawer", "ghostnet", "navtex"]);
 
+/** The first PICK_CONTEXT_VERSION whose context names a station: an earlier one carrying it is forged. */
+export const PICK_STATION_SINCE = 18; // pregate-literal: PICK_CONTEXT_VERSION=18 the version station links came in, fixed for good
+/** An EiBi key: a name of printable characters, not blank at either end, then "@" and a site key. */
+const EIBI_KEY = /^eibi:\S(?:[^\x00-\x1f\x7f]*\S)?@([^@\s]+)$/;
+
 /**
  * Whether a pick's station is one the page can write (better-receiver transmitterFor):
- * a signal station's catalog slug, or "eibi:<station>@<site>" (owner, 2026-12-05).
+ * a signal station's catalog slug, or "eibi:<station>@<site>" whose site is in this
+ * server's EiBi site table, the one the page's schedule is drawn from (owner,
+ * 2026-12-05; the site check, owner 2026-12-05 run 13). Peeks the table, so a
+ * report never starts an EiBi fetch of its own.
  */
 export function pickStationOk(station: string): boolean {
-  return /^eibi:.+@[^@\s]+$/.test(station) || findStation(station)?.slug === station;
+  const site = EIBI_KEY.exec(station)?.[1];
+  if (site !== undefined) return getSites.peek().has(site);
+  return findStation(station)?.slug === station;
 }
 
 /**
@@ -302,7 +312,7 @@ const pickInput = z
     lon: z.number().min(-180).max(180).optional(),
     snr: z.number().min(0).max(MAX_PLAUSIBLE_SNR).nullable(),
     users: z.number().int().min(0).max(MAX_USERS),
-    // PickContext.station: a catalog slug or "eibi:<station>@<site>"; its form is checked, not that it was on the air.
+    // PickContext.station: a catalog slug or "eibi:<station>@<site>" at a known site; not checked: that it was on the air.
     station: z.string().max(MAX_PICK_STATION).refine(pickStationOk, "not a station key").optional(),
   })
   // pickContext keeps a position only when both halves are known.
@@ -310,6 +320,11 @@ const pickInput = z
   .refine((p) => p.station === undefined || !OWN_WAY_SOURCES.has(p.pickSource), {
     path: ["station"],
     message: "a station on a source that ranks its own way",
+  })
+  // Pages before PICK_STATION_SINCE never name a station (owner, 2026-12-05 run 13).
+  .refine((p) => p.station === undefined || (p.version ?? 0) >= PICK_STATION_SINCE, {
+    path: ["station"],
+    message: "a station on a version before station links",
   });
 type PickInput = z.infer<typeof pickInput>;
 

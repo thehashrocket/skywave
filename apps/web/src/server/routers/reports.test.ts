@@ -14,6 +14,7 @@ import {
   namesPriyomStation,
   sitesHeard,
   MAX_PICK_STATION,
+  PICK_STATION_SINCE,
   PICK_IN_SLOT_MS,
   RECEIVER_REPORTS_PER_HOUR,
   REPORTS_PER_HOUR,
@@ -50,7 +51,10 @@ vi.mock("./stations", async (actual) => ({
     broadcasts: cache.broadcasts,
     listed: cache.broadcasts,
   })),
-  getSites: vi.fn(() => cache.sites),
+  getSites: Object.assign(
+    vi.fn(() => cache.sites),
+    { peek: vi.fn(() => cache.sites) },
+  ),
 }));
 vi.mock("./signals", async (actual) => ({
   ...(await actual<typeof import("./signals")>()),
@@ -508,8 +512,9 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=#61 v18 the station a run ranked by is stored as pickStation only in a form the page writes (a catalog slug that exists, or eibi:<name>@<site>, at most MAX_PICK_STATION) and never on a source that ranks its own way; anything else costs only the context; fails_when=station isn't in the server's pick schema (every row stores null), a made-up string, an unknown or miscased slug, an overlong key or a signal run's station is stored, or a bad one rejects the answer; why_new=Codex review of v18 (the column trusted any string), owner chose the tighter check 2026-12-05; seam=in-memory db, console.warn spied; no_claim=that the station was on the air there, or that the page sends the station it really ranked by
+  // Value: protects=#61 v18 the station a run ranked by is stored as pickStation only in a form the page writes (a catalog slug that exists, or eibi:<name>@<site> with a printable name not blank at either end and a site in the server's table, at most MAX_PICK_STATION), never on a source that ranks its own way and never on context from a version before PICK_STATION_SINCE; anything else costs only the context; fails_when=station isn't in the server's pick schema (every row stores null), a made-up string, an unknown or miscased slug, an unknown site, a blank or control-character name, an overlong key, a signal run's station or a pre-v18 station is stored, or a bad one rejects the answer; why_new=Codex review of v18 (the column trusted any string), owner chose the tighter check 2026-12-05 and the site and version checks in run 13; seam=in-memory db, console.warn spied; no_claim=that the station was on the air there, or that the page sends the station it really ranked by
   it("stores the station a run ranked by, only in a form the page writes", async () => {
+    cache.sites = new Map([["USA-bg", { country: "USA", coords: [[40.7, -74]] }]]);
     for (const station of ["eibi:New York Radio@USA-bg", "wwv"]) {
       const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
       expect(data).toMatchObject({ ...stored, pickStation: station });
@@ -524,6 +529,10 @@ describe("reports.submit with Pick best's context (#61)", () => {
       "eibi:@USA-bg",
       "no-such-station",
       "WWV",
+      "eibi:New York Radio@USA-zz",
+      "eibi: @USA-bg",
+      "eibi:New York Radio @USA-bg",
+      "eibi:New\nYork Radio@USA-bg",
     ];
     for (const station of bad) {
       const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
@@ -532,6 +541,10 @@ describe("reports.submit with Pick best's context (#61)", () => {
     }
     const own = await submit({ ...valid, pick: { ...pick, pickSource: "signal", station: "wwv" } });
     for (const k of pickColumns) expect(own.data).not.toHaveProperty(k);
+    for (const version of [PICK_STATION_SINCE - 1, undefined]) {
+      const early = await submit({ ...valid, pick: { ...pick, version, station: "wwv" } });
+      for (const k of pickColumns) expect(early.data, String(version)).not.toHaveProperty(k);
+    }
   });
 
   // Value: protects=a pick started from station search's Pick best button, a GhostNet row's Listen, a row of the on-now list (browse), a signal station's Listen, or a NAVTEX frequency button (#216) is stored with its own source, so #61 can tell those runs apart; fails_when="search", "ghostnet", "browse", "signal" or "navtex" is missing from the sources the server takes (the answer loses its context) or is stored as another source; why_new=station search design 6bA, GhostNet owner D3/D11, then #109/#110 eng D9, then #99/#100, then #216; seam=in-memory db; no_claim=Postgres
