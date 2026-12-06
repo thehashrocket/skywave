@@ -172,12 +172,19 @@ export function scheduleSource({
    * on a server that hasn't fetched one yet, or holds another season's: the bundled copy can
    * be months old, so a station isn't vouched from it (owner, 2026-12-05 run 17). Once a
    * refresh has brought the next season, the last season's live copy still answers for a
-   * time in it (owner, 2026-12-06 run 19).
+   * time in it (owner, 2026-12-06 run 19). `fresh` asks for this season's copy only within
+   * its refresh age (TTL_MS), as a pick station's check does (owner, run 19): one past it
+   * waits for its refresh. A season that has ended doesn't change, so its copy has no age.
    */
-  function peek(atMs: number = now()): ListedSchedule | null {
+  function peek(atMs: number = now(), fresh = false): ListedSchedule | null {
     const season = seasonFor(atMs);
-    const copy = [cached, previous].find((c) => c?.season === season);
-    return copy ? strip(copy) : null;
+    if (cached?.season === season) return !fresh || now() - cached.fetchedAt < TTL_MS ? strip(cached) : null;
+    return previous?.season === season ? strip(previous) : null;
+  }
+
+  /** The refresh under way, if any (it rejects if the fetch fails): a pick station's check may wait for it. */
+  function refreshing(): Promise<unknown> | null {
+    return inflight;
   }
 
   async function get(): Promise<ListedSchedule> {
@@ -211,7 +218,7 @@ export function scheduleSource({
     }
     return strip(bundledCopy());
   }
-  return Object.assign(get, { peek });
+  return Object.assign(get, { peek, refreshing });
 }
 
 /**

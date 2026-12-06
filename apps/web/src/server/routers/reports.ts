@@ -371,7 +371,9 @@ const pickInput = z
     users: z.number().int().min(0).max(MAX_USERS),
     // PickContext.station: a catalog slug or "eibi:<station>@<site>". One of another form, or
     // one not on the air there then (stationVouched), drops only the station, keeping the
-    // rest of the context (owner, 2026-12-05 runs 13 and 14).
+    // rest of the context (owner, 2026-12-05 runs 13 and 14). Any station at all, even a
+    // malformed one, on a source that ranks its own way or before PICK_STATION_SINCE drops
+    // the whole context (the refines below): the page never sends one there, so it's forged.
     station: z
       .string()
       .max(MAX_PICK_STATION)
@@ -647,7 +649,10 @@ async function pickListed(pick: PickInput | undefined): Promise<readonly ListedB
   if (station === undefined || station === STATION_REFUSED || !EIBI_KEY.test(station)) return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const load = getSchedule().then(() => true);
+    // The load, and a refresh it started for a copy past its age (owner, run 19).
+    const load = getSchedule()
+      .then(() => getSchedule.refreshing()?.catch(() => undefined))
+      .then(() => true);
     const late = new Promise<false>((resolve) => {
       timer = setTimeout(() => resolve(false), PICK_SCHEDULE_WAIT_MS);
     });
@@ -661,7 +666,8 @@ async function pickListed(pick: PickInput | undefined): Promise<readonly ListedB
     }
     // The copy for the season the pick was made in: a pick up to MAX_PICK_AGE_MS old can
     // predate the season's turn (owner, run 18).
-    return getSchedule.peek(pick!.pickedAtMs)?.listed ?? null;
+    // Never one past its refresh age, which may miss a change to the season (owner, run 19).
+    return getSchedule.peek(pick!.pickedAtMs, true)?.listed ?? null;
   } catch (error) {
     console.warn("reports: couldn't load the schedule for a pick station:", error);
     return null;
