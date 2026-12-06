@@ -652,6 +652,15 @@ async function pickListed(pick: PickInput | undefined): Promise<readonly ListedB
     // The load, and a refresh it started for a copy past its age (owner, run 19).
     const load = getSchedule()
       .then(() => getSchedule.refreshing()?.catch(() => undefined))
+      // A pick from the season before now's on a server that started after the turn:
+      // that season's file, fetched once (owner, 2026-12-06 run 20).
+      .then(() =>
+        getSchedule.peek(pick!.pickedAtMs, true)
+          ? undefined
+          : getSchedule
+              .loadPrevious(pick!.pickedAtMs, MAX_PICK_AGE_MS)
+              ?.catch((error: unknown) => console.warn("reports: couldn't load last season's schedule:", error)),
+      )
       .then(() => true);
     const late = new Promise<false>((resolve) => {
       timer = setTimeout(() => resolve(false), PICK_SCHEDULE_WAIT_MS);

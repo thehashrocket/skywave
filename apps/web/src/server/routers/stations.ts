@@ -113,6 +113,9 @@ export function scheduleSource({
   let fallback: Cached | null = null;
   let inflight: Promise<Cached> | null = null;
   let lastFailureAt: number | null = null;
+  /** A fetch of the season before now's (loadPrevious), and when the last one failed. */
+  let previousInflight: Promise<Cached> | null = null;
+  let previousFailureAt: number | null = null;
 
   async function refresh(): Promise<Cached> {
     const season = seasonFor(now());
@@ -188,6 +191,40 @@ export function scheduleSource({
     return inflight;
   }
 
+  /**
+   * On a server that started after a season's turn, the season before now's, fetched once
+   * from EiBi for a pick made in it (owner, 2026-12-06 run 20): only when `atMs` is in that
+   * season and at most `maxAgeMs` ago (a report's pick age limit), so no pick can ask for an
+   * older one, and never while a fetch of it is under way or failed within RETRY_AFTER_MS.
+   * Kept as `previous`, for peek; never given to onFresh (the station pages and change log
+   * follow the current season). Null when there's nothing to fetch; rejects if the fetch fails.
+   */
+  function loadPrevious(atMs: number, maxAgeMs: number): Promise<unknown> | null {
+    const t = now();
+    const season = seasonFor(atMs);
+    if (t - atMs > maxAgeMs || atMs > t || season === seasonFor(t) || season !== seasonFor(t - maxAgeMs)) return null;
+    if (previous?.season === season || cached?.season === season) return null;
+    if (previousInflight) return previousInflight;
+    if (previousFailureAt !== null && t - previousFailureAt < RETRY_AFTER_MS) return null;
+    previousInflight = fetchLatin1(fetchImpl, scheduleUrl(season), "EiBi schedule")
+      .then(
+        (csv) => {
+          const copy: Cached = { ...fromCsv(csv, season, targets), bundled: false, fetchedAt: now() };
+          if (previous?.season !== season && cached?.season !== season) previous = copy;
+          previousFailureAt = null;
+          return copy;
+        },
+        (error: unknown) => {
+          previousFailureAt = now();
+          throw error;
+        },
+      )
+      .finally(() => {
+        previousInflight = null;
+      });
+    return previousInflight;
+  }
+
   async function get(): Promise<ListedSchedule> {
     const t = now();
     if (cached && t - cached.fetchedAt < TTL_MS && cached.season === seasonFor(t)) return strip(cached);
@@ -219,7 +256,7 @@ export function scheduleSource({
     }
     return strip(bundledCopy());
   }
-  return Object.assign(get, { peek, refreshing });
+  return Object.assign(get, { peek, refreshing, loadPrevious });
 }
 
 /**
