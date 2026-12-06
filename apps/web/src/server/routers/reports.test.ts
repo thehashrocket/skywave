@@ -654,7 +654,8 @@ describe("reports.submit with Pick best's context (#61)", () => {
       pickStation: "eibi:Time Signal@USA-bg",
     });
     // A cold server loads the live copy first, as a page load does (one EiBi fetch, once).
-    const live = { season: "b26", bundled: false, broadcasts: cache.broadcasts, listed: cache.broadcasts };
+    type Live = Awaited<ReturnType<typeof getSchedule>>;
+    const live = { season: "b26", bundled: false, broadcasts: cache.broadcasts, listed: cache.broadcasts } as unknown as Live;
     let loaded = false;
     vi.mocked(getSchedule.peek).mockImplementation(() => (loaded ? live : null));
     vi.mocked(getSchedule).mockClear().mockImplementationOnce(async () => ((loaded = true), live));
