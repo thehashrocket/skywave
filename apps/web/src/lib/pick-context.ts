@@ -135,7 +135,8 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * air there, ranks as 17 did. From 18 every run also records the station
  * whose transmitter it ranked by (`station`, stored as pickStation; owner,
  * 2026-12-05: what the ranking used, not what was picked), so those cases
- * show as another station or none. 18 also holds a picked station across
+ * show as another station or none; one the server can't vouch for is stored
+ * as none with pickStationRefused set. 18 also holds a picked station across
  * its EiBi spellings ("New York Radio", "NEW YORK RADIO") for every source:
  * two spellings of it on that frequency from two sites at once now rank by
  * listed SNR (pickStation none) where 17 ranked by the picked spelling's site.
