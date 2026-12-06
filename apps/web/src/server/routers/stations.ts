@@ -162,13 +162,14 @@ export function scheduleSource({
   }
 
   /**
-   * The live copy this server has for this season, never starting a fetch: a report's
-   * pick-station check (owner, 2026-12-05 run 14). Null on a server that hasn't fetched one
-   * yet, or holds last season's: the bundled copy can be months old, so a station isn't
-   * vouched from it (owner, 2026-12-05 run 17).
+   * The live copy this server has for the season of `atMs` (now by default), never starting
+   * a fetch: a report's pick-station check (owner, 2026-12-05 run 14), asked for the season
+   * the pick was made in, which near a season's turn needn't be now's (owner, run 18). Null
+   * on a server that hasn't fetched one yet, or holds another season's: the bundled copy can
+   * be months old, so a station isn't vouched from it (owner, 2026-12-05 run 17).
    */
-  function peek(): ListedSchedule | null {
-    return cached && cached.season === seasonFor(now()) ? strip(cached) : null;
+  function peek(atMs: number = now()): ListedSchedule | null {
+    return cached && cached.season === seasonFor(atMs) ? strip(cached) : null;
   }
 
   async function get(): Promise<ListedSchedule> {

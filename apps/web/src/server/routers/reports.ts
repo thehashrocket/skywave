@@ -304,7 +304,7 @@ export function stationVouched(
     const site = eibi[1]!;
     // The live copy for this season (pickListed's; else this server's, peeked). None (the
     // EiBi fetch failed, or last season's still held), not vouched: the key is kept (owner, run 17).
-    const schedule = listed === undefined ? getSchedule.peek()?.listed : listed;
+    const schedule = listed === undefined ? getSchedule.peek(pickedAtMs)?.listed : listed;
     if (!schedule) return false;
     const rows = listedOn(schedule, freqKhz, pickedAtMs).filter((r) =>
       heldStationRow({ station: r.station, source: "eibi" }, name),
@@ -640,7 +640,9 @@ async function pickListed(pick: PickInput | undefined): Promise<readonly ListedB
   if (station === undefined || station === STATION_REFUSED || !EIBI_KEY.test(station)) return undefined;
   try {
     await getSchedule();
-    return getSchedule.peek()?.listed ?? null;
+    // The copy for the season the pick was made in: a pick up to MAX_PICK_AGE_MS old can
+    // predate the season's turn (owner, run 18).
+    return getSchedule.peek(pick!.pickedAtMs)?.listed ?? null;
   } catch (error) {
     console.warn("reports: couldn't load the schedule for a pick station:", error);
     return null;
