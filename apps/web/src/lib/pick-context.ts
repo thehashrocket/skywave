@@ -136,7 +136,8 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * whose transmitter it ranked by (`station`, stored as pickStation; owner,
  * 2026-12-05: what the ranking used, not what was picked), so those cases
  * show as another station or none; one the server's schedule doesn't have on
- * the air there then is stored as none with pickStationRefused set and its key
+ * the air there then (an EiBi one from a single site the server places, as
+ * the page names it) is stored as none with pickStationRefused set and its key
  * kept as pickStationRefusedKey. A click whose clock never settled (the 5 s
  * wait ran out) ranks by listed SNR, naming none. 18 also holds a picked station across
  * its EiBi spellings ("New York Radio", "NEW YORK RADIO") for every source:

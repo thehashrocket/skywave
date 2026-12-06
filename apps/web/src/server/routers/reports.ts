@@ -31,7 +31,7 @@ import { publicProcedure, router, type createContext } from "../trpc";
 import { getBeaconStatus, rbnDays } from "./beacons";
 import { getReceivers, servedReceivers } from "./receivers";
 import { getPriyomSchedule } from "./signals";
-import { getSchedule, getSites } from "./stations";
+import { getSchedule, getSites, sitePlaced } from "./stations";
 
 const MINUTE = 60_000;
 
@@ -269,7 +269,11 @@ export function pickStationOk(station: string): boolean {
  * signal question's rule (signalAsk) has on the air there at `pickedAtMs` (a
  * numbers station by this server's Priyom copy, never fetched), or an EiBi listing there at `pickedAtMs` from that site
  * under that name or another EiBi spelling of it (heldStationRow, never its DRM
- * listing). Checked against `listed` when the answer already read the schedule,
+ * listing), with none of its listings there then from another site and the site
+ * placed by this server's site table (stationOnDial's rules; owner, run 15). On a
+ * frequency several stations share, a held Listen or Find a station pick lets the
+ * page name one of them, which the server can't see: it doesn't ask that the
+ * station was the only one there (owner, run 15). Checked against `listed` when the answer already read the schedule,
  * else this server's copy as it stands (getSchedule.peek: no fetch). One that
  * can't be checked isn't vouched for; the answer is kept either way.
  */
@@ -286,8 +290,13 @@ export function stationVouched(pick: PickInput, listed?: readonly ListedBroadcas
       return st !== undefined && signalAsk(st, freqKhz, priyom, pickedAtMs) !== null;
     }
     const name = station.slice("eibi:".length, station.length - eibi[1]!.length - 1);
-    const rows = listedOn(listed ?? getSchedule.peek().listed, freqKhz, pickedAtMs);
-    return rows.some((r) => r.site === eibi[1] && heldStationRow({ station: r.station, source: "eibi" }, name));
+    // As the page names one (stationOnDial): every listing of that station on the dial then
+    // from the one site, which this server's site table places (peek: no fetch).
+    const site = eibi[1]!;
+    const rows = listedOn(listed ?? getSchedule.peek().listed, freqKhz, pickedAtMs).filter((r) =>
+      heldStationRow({ station: r.station, source: "eibi" }, name),
+    );
+    return rows.length > 0 && rows.every((r) => r.site === site) && sitePlaced(getSites.peek(), site);
   } catch (error) {
     console.warn("reports: couldn't check a pick station against the schedule:", error);
     return false;

@@ -314,6 +314,16 @@ function placeSite(coords: readonly (readonly [number, number])[]): PageSite | n
   const round = (n: number) => Math.round(n * 100) / 100;
   return { lat: round(centre.lat), lon: round(centre.lon), ...(coords.length > 1 && { group: true as const }) };
 }
+/**
+ * Whether `table` places site `key` on the page (forPageSchedule's rule, placeSite):
+ * a pick's EiBi station names only a placed site (better-receiver stationOnDial),
+ * so the server refuses one it can't place (#61 v18, owner 2026-12-05 run 15).
+ */
+export function sitePlaced(table: SiteTable, key: string): boolean {
+  const site = table.get(key);
+  return site !== undefined && placeSite(site.coords) !== null;
+}
+
 const placed = new WeakMap<
   Schedule["broadcasts"],
   { table: SiteTable | undefined; countries: Readonly<Record<string, string>>; page: Schedule & { sites: Record<string, PageSite> } }

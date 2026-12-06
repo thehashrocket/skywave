@@ -515,13 +515,24 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=#61 v18 pickStation keeps only a station the server's schedule has on the air where and when the pick says (a catalog station by the signal question's own rule, a numbers station by this server's Priyom copy, never fetched; an EiBi listing at pickedAtMs from that site under that name or another EiBi spelling, read from the answer's schedule or else getSchedule.peek), of a form the page writes (at most MAX_PICK_STATION), never on a source that ranks its own way or before PICK_STATION_SINCE; any other station costs only itself: stored null with pickStationRefused true and, when well formed, pickStationRefusedKey kept for a later re-check, the rest of the context and the answer kept, also when the schedule can't be read; fails_when=a station not on the air there then (another site, another station, outside its hours, a catalog station off that frequency, a numbers station Priyom doesn't have on there then, or a real one on there refused) is stored as pickStation, a refused one drops the whole context or is stored as a plain null (read as a listed-SNR run), a well-formed refused key is lost, a malformed one is kept as a key, a spelling of the listed name is refused, an unreadable schedule fails the answer, or a signal run's or pre-v18 station is stored; why_new=Codex reviews of v18 (any string, then any well-formed key, was trusted; an older site table lost real stations), owner chose the on-air check and the kept refused key in run 14 and the catalog stations' real on-air rule in run 15 (2026-12-05); seam=in-memory db, getSchedule and getSchedule.peek mocked, console.warn spied; no_claim=that the page sends the station it really ranked by, or a numbers station's Priyom slot times
+  // Value: protects=#61 v18 pickStation keeps only a station the server's schedule has on the air where and when the pick says (a catalog station by the signal question's own rule, a numbers station by this server's Priyom copy, never fetched; an EiBi listing at pickedAtMs from that site under that name or another EiBi spelling, with none of its listings there then from another site and the site placed by the server's site table (getSites.peek), read from the answer's schedule or else getSchedule.peek), of a form the page writes (at most MAX_PICK_STATION), never on a source that ranks its own way or before PICK_STATION_SINCE; any other station costs only itself: stored null with pickStationRefused true and, when well formed, pickStationRefusedKey kept for a later re-check, the rest of the context and the answer kept, also when the schedule can't be read; fails_when=a station not on the air there then (another site, another station, outside its hours, a catalog station off that frequency, a numbers station Priyom doesn't have on there then, an EiBi station listed there from two sites at once or from a site the server can't place, or a real one on there refused) is stored as pickStation, a refused one drops the whole context or is stored as a plain null (read as a listed-SNR run), a well-formed refused key is lost, a malformed one is kept as a key, a spelling of the listed name is refused, an unreadable schedule fails the answer, or a signal run's or pre-v18 station is stored; why_new=Codex reviews of v18 (any string, then any well-formed key, was trusted; an older site table lost real stations), owner chose the on-air check and the kept refused key in run 14 and the catalog stations' real on-air rule and stationOnDial's one-placed-site rule in run 15 (2026-12-05); seam=in-memory db, getSchedule, getSchedule.peek and getSites.peek mocked, console.warn spied; no_claim=that the page sends the station it really ranked by, or a numbers station's Priyom slot times
   it("stores the station a run ranked by only when the schedule has it on the air there, keeping a refused one aside", async () => {
     cache.broadcasts = [
       on(9_580, "KBS World Radio", "0000", "2400", "KOR-k"),
       on(9_580, "New York Radio", "0000", "2400", "USA-bg"),
       on(9_580, "Late Show", "1300", "1400", "USA-bg"),
+      on(9_580, "Twin Site", "0000", "2400", "USA-bg"),
+      // Another language: listedOn keeps it apart, so the page sees both sites (one language's are merged).
+      { ...on(9_580, "Twin Site", "0000", "2400", "KOR-k"), lang: "K" },
+      on(9_580, "Spread Group", "0000", "2400", "USA-far"),
+      on(9_580, "No Table", "0000", "2400", "USA-qq"),
     ];
+    // This server's site table (peek): USA-far is a group too spread to place, USA-qq isn't in it.
+    cache.sites = new Map([
+      ["USA-bg", { country: "USA", coords: [[40.5, -75.4]] }],
+      ["KOR-k", { country: "KOR", coords: [[37.5, 127]] }],
+      ["USA-far", { country: "USA", coords: [[40.5, -75.4], [34, -118]] }],
+    ]);
     const kept = (station: string) => ({ ...stored, pickStation: station, pickStationRefused: null, pickStationRefusedKey: null });
     const refused = (key: string | null) => ({ ...stored, pickStation: null, pickStationRefused: true, pickStationRefusedKey: key });
     // On the air there then, under its listed name or another EiBi spelling of it.
@@ -536,6 +547,11 @@ describe("reports.submit with Pick best's context (#61)", () => {
       "eibi:Late Show@USA-bg",
       "eibi:New York Radio DIGITAL@USA-bg",
       "wwv",
+      // On the air there then, but not as the page names one: from two sites at once, or from a
+      // site this server's table can't place (stationOnDial's rules).
+      "eibi:Twin Site@USA-bg",
+      "eibi:Spread Group@USA-far",
+      "eibi:No Table@USA-qq",
     ]) {
       const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
       expect(data, station).toMatchObject(refused(station));
