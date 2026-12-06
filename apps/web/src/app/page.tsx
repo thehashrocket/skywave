@@ -39,7 +39,7 @@ import {
 } from "@/lib/ghostnet";
 import { rankForBeacon } from "@/lib/beacon-rank";
 import { beaconOnBand, IBP_BANDS_KHZ, ibpBandIndex, SLOT_MS } from "@/lib/ibp";
-import { serverClockSettled, serverNow, settleServerClock } from "@/lib/server-clock";
+import { serverClockSettled, serverClockSettles, serverNow, settleServerClock } from "@/lib/server-clock";
 import { setAudioHold } from "@/lib/release-watch";
 import { sunPosition } from "@/lib/solar";
 import { useBeaconStatus, useRbnQuiet } from "@/lib/use-beacon-status";
@@ -90,7 +90,7 @@ import type { LatLon } from "@/lib/great-circle";
 import { useReceptionPrompt } from "@/lib/use-reception-prompt";
 import { useSubmitGroupReport, useSubmitReport } from "@/lib/use-submit-report";
 import { useNextSeasonHints, useSchedule } from "@/lib/use-schedule";
-import { khzText, stationSlug } from "@/lib/station-pages";
+import { groupName, heldStationRow, khzText, stationSlug } from "@/lib/station-pages";
 import { useSolarClock } from "@/lib/use-solar-clock";
 import { bandAt, DEFAULT_SPAN, nextView, spanKhz, type SpanStep, type WideView } from "@/lib/wide-view";
 
@@ -107,6 +107,8 @@ const TUNING_KEY = "skywave.tuning";
 // "off" once the listener turns the A/U/L/C mode keys off (WCAG 2.1.4, #89 D3); absent means on.
 const LETTER_KEYS_KEY = "skywave.letterKeys";
 const DEFAULT_TUNING = { freqKhz: 10_000, mode: "am" as Mode };
+// The longest a station page's Pick best waits for the schedule before showing anyway (owner, 2026-12-05).
+const LINK_PICK_WAIT_MS = 5_000;
 // How long the dial rests before the frequency is saved.
 const SAVE_TUNING_MS = 500;
 const CW_PITCH_KHZ = 0.7;
@@ -444,8 +446,41 @@ export default function ListenPage() {
   const [drawerAsk, setDrawerAsk] = useState(false);
   // A broadcaster page's Listen (#129) opened this page with `pick=1`: the status row
   // offers Pick best for that frequency, whatever is pinned, until something plays or
-  // the dial moves. A link can't start audio, so it's the listener's click.
-  const [linkPick, setLinkPick] = useState<{ khz: number } | null>(null);
+  // the dial moves. A link can't start audio, so it's the listener's click. `station`
+  // is the page's slug (`st`): at the click, the station of that slug on the air there
+  // is held as a Find a station pick is, so a shared frequency ranks for it, in the
+  // link's mode (`mode`, its row's), whatever the dial's mode by the click (owner,
+  // 2026-12-06 run 20).
+  const [linkPick, setLinkPick] = useState<{ khz: number; mode: Mode; station?: string } | null>(null);
+  // A link naming its station holds its button for the schedule and the measured server
+  // clock, which says who is on the air (owner, 2026-12-05), but never longer than
+  // LINK_PICK_WAIT_MS: a request that hangs instead of failing mustn't keep it disabled.
+  const linkStation = linkPick?.station !== undefined;
+  const [linkWaitOver, setLinkWaitOver] = useState(false);
+  // Whether the clock was measured when the wait last ended (false if it never was).
+  const [linkClockReady, setLinkClockReady] = useState(serverClockSettled);
+  // Bumped by a click that finds the clock gone back to the computer's (a sleep or a
+  // change by hand since): the wait starts over, as on a cold load (owner, 2026-12-05).
+  const [linkWaitRound, setLinkWaitRound] = useState(0);
+  // serverClockSettles() when this round of the wait began: one measured since, even after
+  // the wait ran out, counts as measured at the click (owner, 2026-12-05 run 17).
+  const linkSettlesRef = useRef(0);
+  useEffect(() => {
+    if (!linkStation) return;
+    let live = true;
+    linkSettlesRef.current = serverClockSettles();
+    setLinkWaitOver(false);
+    setLinkClockReady(serverClockSettled());
+    const t = setTimeout(() => setLinkWaitOver(true), LINK_PICK_WAIT_MS);
+    // Resolves once settled, or at the limit unsettled (the wait is over then anyway).
+    void settleServerClock(LINK_PICK_WAIT_MS).then(() => {
+      if (live) setLinkClockReady(serverClockSettled());
+    });
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [linkStation, linkWaitRound]);
   // Why the service refused the listener's own switch, while the old station plays on (#144).
   const [refusedNote, setRefusedNote] = useState<string | null>(null);
   // Where focus goes when the error link starts a run and goes away.
@@ -517,9 +552,10 @@ export default function ListenPage() {
     const stationCh = station && linkKhz === undefined ? activeChannelAt(station, serverNow()) : null;
     const startKhz = linkKhz ?? stationCh?.khz ?? t.freqKhz;
     setFreqKhz(startKhz);
-    setMode(shared?.mode ?? linkCh?.mode ?? stationCh?.mode ?? t.mode);
+    const startMode = shared?.mode ?? linkCh?.mode ?? stationCh?.mode ?? t.mode;
+    setMode(startMode);
     if (station) setScrollToSignals(true);
-    if (shared?.pick) setLinkPick({ khz: startKhz });
+    if (shared?.pick) setLinkPick({ khz: startKhz, mode: startMode, ...(shared.station && { station: shared.station }) });
     // Header Listen ranks by the station's path only when the dial is on a frequency of
     // it: a catalog channel, its channel now, or (for a numbers station, whose
     // frequencies come from Priyom's schedule) the one the link gives. A station off the
@@ -624,9 +660,15 @@ export default function ListenPage() {
     const rx = host.trim() ? { host: host.trim(), port: Number(port) || DEFAULT_KIWI_PORT, secure } : null;
     const url = buildShareLink(`${window.location.origin}${window.location.pathname}`, {
       freqKhz,
-      mode,
+      // While a station page's offer shows (nothing plays yet), the link's own mode, so the
+      // station is ranked as it is here (owner, 2026-12-06 run 20).
+      mode: linkPick?.mode ?? mode,
       receiver: rx,
       signal: signalPick?.slug,
+      // While a station page's offer shows, so whoever opens it gets the same offer and
+      // station (owner, 2026-12-06 run 20).
+      pick: linkPick !== null,
+      station: linkPick?.station,
     });
     navigator.clipboard?.writeText(url).then(
       () => setCopied(true),
@@ -879,7 +921,8 @@ export default function ListenPage() {
   // stays on its frequency: on a shared frequency the better-receiver offer and
   // Pick best judge that one (stationOnDial). Kept in a ref too, since Pick best
   // starts in the same click. It wins over an earlier signal-station pick there
-  // (transmitterAt); a later signal station's Listen or station page's Pick best ends it.
+  // (transmitterAt). A later signal station's Listen ends it; a station page's Pick best
+  // replaces it with that page's station, or ends it when that one isn't on the air there.
   const [searchPick, setSearchPick] = useState<SearchPick | null>(null);
   const searchPickRef = useRef<SearchPick | null>(null);
   if (searchPick && !onKhz(freqKhz, searchPick.khz)) {
@@ -892,7 +935,7 @@ export default function ListenPage() {
     (picked: SearchPick | null) => {
       // Judged once, at the click: only a station on the air there now is held, so a
       // row that isn't on yet changes nothing, even once its slot starts.
-      const mine = picked ? onAirAtRef.current(picked.khz).filter((r) => r.station === picked.station) : [];
+      const mine = picked ? onAirAtRef.current(picked.khz).filter((r) => heldStationRow(r, picked.station)) : [];
       const pick = mine.length > 0 ? picked : null;
       const before = searchPickRef.current;
       searchPickRef.current = pick;
@@ -956,14 +999,15 @@ export default function ListenPage() {
    * covers the frequency.
    */
   const startPickBest = useCallback(
-    (from: "listen" | "link" | "search" | "browse" | "station" | "map"): boolean => {
+    (from: "listen" | "link" | "search" | "browse" | "station" | "map", bySnr = false): boolean => {
       acted.current++;
       if (receivers) {
         const khz = latest.current.freqKhz;
         // A station there with a known transmitter (a signal station, or an EiBi
         // broadcaster's placed site) is ranked by the path from it, as signal
         // Listen does, so the better-receiver offer doesn't argue with the pick.
-        const station = transmitterAtRef.current(khz);
+        // `bySnr`: by listed SNR alone, naming no station.
+        const station = bySnr ? null : transmitterAtRef.current(khz);
         const ranked = station
           ? rankForSignal(receivers, station.tx, khz, sunPosition(serverNow()), noiseRef.current, station.rules)
           : rankByNoise(rankReceivers(receivers, khz), noiseRef.current, khz);
@@ -983,15 +1027,23 @@ export default function ListenPage() {
    * tunes read the dial from here.
    */
   const pickBestAt = useCallback(
-    (khz: number, m: Mode, from: "search" | "browse" | "station" | "map", station?: string): boolean => {
+    (
+      khz: number,
+      m: Mode,
+      from: "search" | "browse" | "station" | "map",
+      station?: string,
+      bySnr = false,
+      // The mode the station is held in, which sets its reach (a station page's link: its row's).
+      heldMode: Mode = m,
+    ): boolean => {
       const k = clampKhz(khz);
-      noteSearchPick(station === undefined ? null : { station, khz: k, mode: m });
+      noteSearchPick(station === undefined ? null : { station, khz: k, mode: heldMode });
       latest.current = { freqKhz: k, mode: m };
       setFreqKhz(k);
       setMode(m);
       // Nothing to try (no list, or nothing covers it): whatever plays is asked for
       // the frequency instead, so the dial settles on what really plays, as beacon Listen does.
-      const started = startPickBest(from);
+      const started = startPickBest(from, bySnr);
       if (!started) sendRetune({ freqKhz: k, mode: m });
       return started;
     },
@@ -1698,6 +1750,21 @@ export default function ListenPage() {
     [eibiSchedule, priyomCopy],
   );
   onAirAtRef.current = (khz) => (schedule ? listedOn(schedule, khz, serverNow()) : []);
+  // A station page's link naming its station: its Pick best shows at once but waits,
+  // disabled, for this schedule (or its failure) and the measured clock, or at most
+  // LINK_PICK_WAIT_MS, so the click knows the station (owner, 2026-12-05). The schedule
+  // includes Priyom's copy: until then numbers stations aren't on it, and a station sharing
+  // their frequency would look like the only one there (owner, run 15). With none (Priyom
+  // down, which the server says at once) it waits the full LINK_PICK_WAIT_MS all the same
+  // (owner, 2026-12-06 run 20), then ranks by listed SNR as the fallback does.
+  const linkScheduleLoading =
+    (!schedule && !(scheduleQuery.isError && !scheduleQuery.data)) || priyomCopy == null;
+  const linkWaiting = linkPick?.station !== undefined && !linkWaitOver && (!linkClockReady || linkScheduleLoading);
+  // Said on screen and in the button's title while it waits (owner, 2026-12-05 run 14).
+  const linkWaitText = "Preparing the best receiver for this station\u2026";
+  // Waiting again after a click found the clock gone back to the computer's: say why
+  // the click did nothing (owner, 2026-12-05).
+  const linkRewait = linkWaiting && linkWaitRound > 0;
   const searchSchedule = useMemo(
     () => (scheduleQuery.data && schedule ? { ...scheduleQuery.data, broadcasts: schedule } : undefined),
     [scheduleQuery.data, schedule],
@@ -1801,7 +1868,7 @@ export default function ListenPage() {
       // (or that's on another frequency) mustn't rank a run into silence (#148 D16).
       const rows = schedule ? listedOn(schedule, khz, serverNow()) : [];
       // The Find a station pick, on the air there, is newer than any signal pick (listenToSignal ends it).
-      const picked = held && onKhz(khz, held.khz) && rows.some((r) => r.station === held.station) ? held : undefined;
+      const picked = held && onKhz(khz, held.khz) && rows.some((r) => heldStationRow(r, held.station)) ? held : undefined;
       // Else a picked signal station on the air there wins over others sharing it (WWV over WWVH).
       if (!picked && sig?.khzs.some((k) => onKhz(khz, k)) && rows.some((r) => r.slug === sig.slug)) {
         const st = findStation(sig.slug);
@@ -2463,6 +2530,11 @@ export default function ListenPage() {
               {message}
             </span>
           )}
+          {linkRewait && !message && (
+            <span className="status-message">Checking the time after a pause. Click again in a moment.</span>
+          )}
+          {/* The first wait says why Pick best is greyed, on screens with no hover too (owner, 2026-12-05 run 13). */}
+          {linkWaiting && !linkRewait && !message && <span className="status-message">{linkWaitText}</span>}
         </div>
         {/* Outside the live region, so a new Back target isn't announced. */}
         {backTo && (
@@ -2489,13 +2561,45 @@ export default function ListenPage() {
           </button>
         )}
         {/* A station page's Listen (#129): its frequency, ready for the click that picks a receiver. */}
+        {/* One naming its station is disabled while it waits for the schedule and clock (linkWaiting). */}
         {linkPick && !starting && !live && pickBest.settled && (
           <button
             type="button"
             className="link-button status-pick"
+            aria-disabled={linkWaiting || undefined}
+            title={linkRewait ? "Checking the time\u2026" : linkWaiting ? linkWaitText : undefined}
             onClick={(e) => {
-              if (e.detail > 1) return;
-              pickBestAt(linkPick.khz, mode, "station");
+              if (e.detail > 1 || linkWaiting) return;
+              // Measured once but not now: wait again rather than name who's on from the
+              // computer's clock. A clock never measured this round (the wait ran out, and
+              // nothing measured it since) isn't asked again.
+              const measured = linkClockReady || serverClockSettles() !== linkSettlesRef.current;
+              if (linkPick.station && measured && !serverClockSettled()) {
+                setLinkWaitRound((n) => n + 1);
+                return;
+              }
+              // A clock never measured (the wait ran out): who's on the air can't be known, so
+              // rank by listed SNR alone, naming no station (owner, 2026-12-05 run 14).
+              if (linkPick.station && !serverClockSettled()) {
+                pickBestAt(linkPick.khz, mode, "station", undefined, true);
+                return;
+              }
+              // The page's station, if it's on the air here now (EiBi's own name for it, never
+              // its DRM listing, which no KiwiSDR decodes); else as before (v17): for the one
+              // station on the dial, or by listed SNR.
+              const slug = linkPick.station;
+              const named = slug
+                ? onAirAtRef.current(linkPick.khz).find((r) => !groupName(r.station).drm && stationSlug(r.station) === slug)
+                : undefined;
+              // Not on the air here, past the wait with no Priyom copy: still loading (numbers
+              // stations are missing from the schedule, so the one station left on the dial
+              // may not be alone; owner, 2026-12-05 run 16) or failed (EiBi's season rows stand
+              // in for them, less sure; owner, 2026-12-06 run 18): by listed SNR, naming none.
+              if (slug && !named && priyomCopy == null) {
+                pickBestAt(linkPick.khz, mode, "station", undefined, true);
+                return;
+              }
+              pickBestAt(linkPick.khz, mode, "station", named?.station, false, linkPick.mode);
             }}
           >
             Pick best for {linkPick.khz.toLocaleString("en-US", { maximumFractionDigits: 2 })} kHz

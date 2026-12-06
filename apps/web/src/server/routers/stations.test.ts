@@ -26,6 +26,92 @@ function setup(start = Date.parse("2026-11-10T12:00:00Z")) {
 }
 
 describe("scheduleSource", () => {
+  // Value: protects=#61 v18 a server that started after a season's turn fetches the season before now's from EiBi, once, for a pick made in it within the pick age limit, and peek then answers from it (owner, 2026-12-06 run 20); never for a pick from this season, one older than the limit, or a season it already holds; one fetch shared by concurrent picks, none again within the retry wait after a failure; the station pages and change log (onFresh) never see last season's copy; fails_when=a cold server refuses every pre-turn pick, fetches an older season a forged pick names, fetches it again per pick or after a failure at once, or records last season's stations as seen; why_new=Codex Step 11 review of run 20 (a cold server after the turn refused real pre-turn picks), owner chose the on-demand fetch; seam=fetch, clock, defer and onFresh injected; no_claim=eibispace.de keeping last season's file at the same address
+  it("fetches last season once for a pick made before the turn on a server that started after it", async () => {
+    let clock = Date.parse("2026-10-25T01:00:00Z"); // An hour after b26 began.
+    const fetchImpl = vi.fn(async (url: string | URL | Request) =>
+      String(url).includes("sked-a26") ? new Response(file("Last season")) : new Response(file("Fetched")),
+    );
+    const onFresh = vi.fn(async () => {});
+    const get = scheduleSource({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      now: () => clock,
+      defer: () => {},
+      bundled: { season: "b26", csv: file("Bundled") },
+      onFresh,
+    });
+    await get();
+    const before = Date.parse("2026-10-24T23:30:00Z"); // a26, 90 minutes ago.
+    expect(get.peek(before, true)).toBeNull();
+    // Not for this season's pick, nor one older than the limit.
+    expect(get.loadPrevious(clock - HOUR / 2, 3 * HOUR)).toBeNull();
+    expect(get.loadPrevious(before, 80 * 60_000)).toBeNull(); // 90 minutes old, past an 80-minute limit.
+    const load = get.loadPrevious(before, 3 * HOUR);
+    expect(get.loadPrevious(before, 3 * HOUR)).toBe(load); // One fetch for both.
+    await load;
+    expect(fetchImpl.mock.calls.filter(([url]) => String(url).includes("sked-a26"))).toHaveLength(1);
+    expect(get.peek(before, true)!.broadcasts[0]!.station).toBe("Last season");
+    expect(get.loadPrevious(before, 3 * HOUR)).toBeNull(); // Held now.
+    expect(onFresh).toHaveBeenCalledTimes(1); // This season's only.
+    // A failed fetch isn't tried again within the retry wait.
+    clock = Date.parse("2027-03-28T01:00:00Z"); // An hour into a27, on a fresh server.
+    const failing = vi.fn(async () => new Response("", { status: 503 }));
+    const cold = scheduleSource({
+      fetchImpl: failing as unknown as typeof fetch,
+      now: () => clock,
+      defer: () => {},
+      bundled: { season: "b26", csv: file("Bundled") },
+    });
+    const pick = Date.parse("2027-03-27T23:30:00Z"); // b26.
+    expect(cold.loadPrevious(clock - 10 * 60_000, 30 * 60_000)).toBeNull(); // This season's, even before a fetch.
+    await expect(cold.loadPrevious(pick, 3 * HOUR)).rejects.toThrow();
+    expect(cold.loadPrevious(pick, 3 * HOUR)).toBeNull();
+    clock += 11 * 60_000;
+    await expect(cold.loadPrevious(pick, 3 * HOUR)).rejects.toThrow();
+    expect(failing).toHaveBeenCalledTimes(2);
+  });
+
+  // Value: protects=getSchedule.peek (a report's pick-station check, #61 v18) reads the live copy this server has for this season, the fetched one, and never starts or schedules a fetch itself; nothing before the first fetch or once the season has turned (owner, run 17: never vouch from the bundled copy or last season's), but the copy for a time in the season it holds (owner, run 18: a pick made before the turn), kept as last season's once a refresh brings the next (owner, run 19); asked fresh, this season's only within its refresh age (an ended season's whatever its age, owner run 20), with refreshing() the refresh under way (owner, run 19); fails_when=peek fetches from eibispace.de (a report adding load on a volunteer site), returns the bundled copy before the first fetch, returns last season's copy for now, refuses it for a time in its own season, drops it when the next season's copy arrives, serves a copy past its refresh age as fresh, refuses an ended season's copy for its age, or hides the refresh under way, or ignores the fetched copy; why_new=run 14 (owner: check a pick's station against the schedule without a fetch, 2026-12-05), run 17 (Codex: a cold server vouched from the bundled copy); seam=fetch, clock and defer injected; no_claim=Vercel instances sharing a copy
+  it("peeks at the copy it has without fetching", async () => {
+    const { get, fetchImpl, defer, advance } = setup();
+    expect(get.peek()).toBeNull();
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(defer).not.toHaveBeenCalled();
+    await get();
+    expect(get.peek()).toMatchObject({ bundled: false });
+    expect(get.peek()!.broadcasts[0]!.station).toBe("Fetched");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    // Past its refresh age (a day) in the same season: there, but not fresh, until a refresh
+    // lands (owner, run 19); refreshing() is that refresh.
+    advance(25 * HOUR);
+    expect(get.peek()).toMatchObject({ bundled: false });
+    expect(get.peek(undefined, true)).toBeNull();
+    expect(get.refreshing()).toBeNull();
+    await get();
+    const refresh = get.refreshing();
+    expect(refresh).not.toBeNull();
+    await refresh;
+    expect(get.peek(undefined, true)).toMatchObject({ bundled: false });
+    expect(get.refreshing()).toBeNull();
+    // Past the season's turn (EiBi's seasons run at most seven months), until a fetch; still
+    // the copy for a pick made in the season it holds (owner, run 18).
+    const fetchedAt = advance(0);
+    advance(220 * 24 * 60 * 60_000);
+    expect(get.peek()).toBeNull();
+    expect(get.peek(fetchedAt)).toMatchObject({ bundled: false });
+    // An ended season doesn't change: asked fresh, its copy answers whatever its age (owner, run 20).
+    expect(get.peek(fetchedAt, true)).toMatchObject({ bundled: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    // A refresh brings the new season; last season's copy still answers for a time in it
+    // (owner, run 19: a pick made before the turn).
+    const old = get.peek(fetchedAt)!.season;
+    await get();
+    await settled();
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(get.peek()!.season).not.toBe(old);
+    expect(get.peek(fetchedAt)!.season).toBe(old);
+  });
+
   // Value: protects=a live season file naming a numbers station the catalog doesn't know (a rename like "E11 Polish Numbers" next season) logs one warning naming it, while known names (E11 Polish Spy Numbers) and ordinary broadcasters stay quiet and the schedule is still served (#148, owner); fails_when=a renamed numbers station brings its season grid back silently, or known names warn; why_new=owner: warn on the live file, the drift test covers only the bundled season; seam=fetch; no_claim=EiBi's naming next season
   it("warns once about numbers stations no catalog station names", async () => {
     const { names, fetchImpl } = setup();

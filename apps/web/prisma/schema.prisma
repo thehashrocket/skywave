@@ -76,12 +76,43 @@ model ReceptionReport {
   pickLon      Float?
   pickSnr      Float?
   pickUsers    Int?
+  /// The station whose transmitter the run ranked receivers by (version 18 on,
+  /// owner 2026-12-05: what the ranking used, not what was picked): a signal
+  /// station's catalog slug, or "eibi:<station>@<site>" for an EiBi
+  /// broadcaster's placed site. On a shared frequency that's the station held
+  /// from Find a station, the World map or a station page, when it was on the
+  /// air there; with nothing held, the one station on the dial. Null when it
+  /// ranked by listed SNR (a held station with no placed site included), for a
+  /// source that ranks its own way (beacon, signal, drawer), and on rows from
+  /// before this column. The page sends it; the server keeps it only when it
+  /// was on the air there then by the server's schedule (a catalog station by the
+  /// signal question's rule, a numbers station by its Priyom copy, or an EiBi listing from that site under that name
+  /// or another spelling of it, none of its listings there then from another site, never a DRM listing) and never from a source that ranks its own way or
+  /// a version before 18. One it can't vouch for is stored as null with
+  /// pickStationRefused set, so null alone still means ranked by listed SNR.
+  pickStation  String?
+  /// True when the page sent a station the server couldn't vouch for and dropped
+  /// (pickStation null, the rest of the context kept); null otherwise (owner,
+  /// 2026-12-05 runs 13 and 14).
+  pickStationRefused Boolean?
+  /// The refused station's key when its form is one the page writes (a catalog
+  /// slug or "eibi:<station>@<site>"), so one refused only because this server's
+  /// schedule was older than the page's can be re-checked later; null otherwise.
+  pickStationRefusedKey String?
+  /// With pickStation set: true when it is one of the stations the answer is about
+  /// (the same station under any spelling, or the catalog station EiBi's name is),
+  /// false when it isn't, which a real run can be (a held pick on a frequency the
+  /// WWV/WWVH group question covers, a fourth station the question doesn't name,
+  /// version 17's kept context) but which is also all a forged client can make it,
+  /// since the server can't see what the page ranked by: read false as unconfirmed.
+  /// Null when pickStation is null (owner, 2026-12-06 run 20).
+  pickStationAnswered Boolean?
   /// Which rules made the context (PICK_CONTEXT_VERSION). Null with context
   /// present: the page sent no version. Saved before PR #74's deploy
   /// (2026-11-19 02:52:57 UTC), that's PR #73's first rules; saved after it,
   /// a tab opened before the deploy, whose context passed the newer server
   /// checks. The replay splits null rows by createdAt. Each later version
-  /// (2 to 17, what each one changed: PICK_CONTEXT_VERSION's docblock in
+  /// (2 to 18, what each one changed: PICK_CONTEXT_VERSION's docblock in
   /// src/lib/pick-context.ts) saved after the next one's deploy is likewise a
   /// tab opened before it. The page sends this and the server can't check it;
   /// createdAt against the deploy times posted on #61 says which server rules

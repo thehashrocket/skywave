@@ -125,10 +125,33 @@ export type PickSource = (typeof PICK_SOURCES)[number];
  * (the WWV/WWVH group question); a map Tune of a row with no transmitter is
  * such a run when a signal pick was held. A 16 answer's may not have been.
  * Group 6 to 17 as 16 says.
- * The server still accepts 2 to 16 from tabs opened before those deploys.
+ * 18 (owner, 2026-12-05) changes which station a "station" run is ranked for:
+ * a broadcaster page's Listen link now names the page's station (`st`), and
+ * its Pick best holds that station, when it's on the air there, as a Find a
+ * station pick (searchPick), so on a frequency several stations share the run
+ * is judged by that station's transmitter and reach where 17 judged whichever
+ * station the dial named (SNR when none). The button waits up to 5 s for the
+ * schedule (the full 5 s when Priyom's copy is missing; owner, run 20); a click with no schedule yet, or with the page's station off the
+ * air there, ranks as 17 did. From 18 every run also records the station
+ * whose transmitter it ranked by (`station`, stored as pickStation; owner,
+ * 2026-12-05: what the ranking used, not what was picked), so those cases
+ * show as another station or none; one the server's live schedule (never the
+ * bundled copy) doesn't have on the air there then (an EiBi one from a single site and never its DRM
+ * listing, as the page names it) is stored as none with pickStationRefused set and its key
+ * kept as pickStationRefusedKey. A kept one is marked pickStationAnswered: whether
+ * it is one of the stations the answer is about (owner, 2026-12-06 run 20; false is
+ * unconfirmed, and real for a held pick the question doesn't name). A click whose clock was never measured since
+ * its wait began (the 5 s wait ran out) ranks by listed SNR, naming none, as does one past the wait
+ * with no Priyom copy (loading or failed) whose station isn't on the air there. 18 also holds a picked station across
+ * its EiBi spellings ("New York Radio", "NEW YORK RADIO") for every source:
+ * two spellings of it on that frequency from two sites at once now rank by
+ * listed SNR (pickStation none) where 17 ranked by the picked spelling's site.
+ * Otherwise other sources rank as before: group 6 to 18 as 17 says, and read
+ * a "station" run's `ranked` order by its version.
+ * The server still accepts 2 to 17 from tabs opened before those deploys.
  * Raise it whenever what the page records, or when it records it, changes.
  */
-export const PICK_CONTEXT_VERSION = 17;
+export const PICK_CONTEXT_VERSION = 18;
 
 /** How many of the ranked list's receivers a report keeps, best first. */
 export const MAX_CANDIDATES = 10;
@@ -157,6 +180,11 @@ export type PickContext = {
   lon?: number;
   snr: number | null;
   users: number;
+  /**
+   * The station the run ranked for (PickRun.station): a catalog slug, or
+   * "eibi:<station>@<site>". Left out when it ranked by listed SNR or its own way.
+   */
+  station?: string;
 };
 
 /** The key a report names a receiver by: host lowercased, as reports.submit stores it. */
@@ -169,6 +197,7 @@ export function pickContext(
   pickSource: PickSource,
   freqKhz: number,
   pickedAtMs: number,
+  station?: string | null,
 ): PickContext {
   const key = pickKey(chosen);
   return {
@@ -183,5 +212,6 @@ export function pickContext(
     ...(chosen.lat !== undefined && chosen.lon !== undefined && { lat: chosen.lat, lon: chosen.lon }),
     snr: chosen.snr,
     users: Math.min(chosen.users, MAX_USERS),
+    ...(station && { station }),
   };
 }

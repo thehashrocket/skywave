@@ -25,10 +25,13 @@ const MINUTE = 60_000;
  */
 export function StationSchedule({
   name,
+  slug,
   rows,
   targetNames,
 }: {
   name: string;
+  /** The page's slug: Listen names the station with it. */
+  slug: string;
   rows: readonly StationRow[];
   targetNames: Readonly<Record<string, string>>;
 }) {
@@ -86,7 +89,7 @@ export function StationSchedule({
                       <span className="station-days">Digital (DRM): can&rsquo;t be heard here</span>
                     ) : (
                       <Link
-                        href={stationListenHref(r)}
+                        href={stationListenHref(r, slug)}
                         // A big station lists hundreds of rows: no prefetch for each one scrolled past.
                         prefetch={false}
                         aria-label={`Listen to ${name} on ${khzText(r.khz)}, ${utcWindow(r)}`}>

@@ -83,7 +83,7 @@ export default async function StationPage({ params }: Params) {
             <p className="owners-lede">{stationLede(page.group, page.season)}</p>
             <section aria-labelledby="station-when">
               <h2 id="station-when">When and where to tune</h2>
-              <StationSchedule name={page.group.name} rows={page.group.rows} targetNames={page.targetNames} />
+              <StationSchedule name={page.group.name} slug={slug} rows={page.group.rows} targetNames={page.targetNames} />
               <p className="signal-note">
                 Listen opens skywave on that frequency, ready to pick the receiver best placed for it. Days and
                 dates are UTC. A schedule isn&rsquo;t a log: a station can be off the air or too weak to hear on

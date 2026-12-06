@@ -170,6 +170,8 @@ let watching = false;
 const listeners = new Set<() => void>();
 /** Callers of settleServerClock() waiting for a measurement. */
 const settleWaiters = new Set<() => void>();
+/** Measurements that left the clock settled: serverClockSettles(). */
+let settles = 0;
 
 /** How far the computer's clock has moved ahead of the monotonic one since the clock was measured. */
 const drift = () => wallLessMono() - measuredAt;
@@ -189,6 +191,7 @@ function notify() {
 }
 
 function settled() {
+  if (serverClockSettled()) settles++;
   for (const resolve of settleWaiters) resolve();
   settleWaiters.clear();
 }
@@ -300,6 +303,15 @@ export function serverClockSettled(): boolean {
 }
 
 /**
+ * How many measurements have left the clock settled so far: one that has moved since
+ * a caller looked says the clock was measured in between, even if it isn't settled now
+ * (a sleep or a change by hand since).
+ */
+export function serverClockSettles(): number {
+  return settles;
+}
+
+/**
  * How many times the time shown was found wrong: a correction, or a jump
  * undone before any measurement. Something recorded on serverNow() whose count
  * has moved since was recorded on a time now known to be off.
@@ -402,6 +414,7 @@ export function resetServerClock() {
   wallDrift = 0;
   corrections = 0;
   replies = 0;
+  settles = 0;
   measuredWall = -Infinity;
   asking = false;
   clearTimeout(nextAsk);

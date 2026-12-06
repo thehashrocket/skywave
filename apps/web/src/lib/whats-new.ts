@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.78.0.0",
+    date: "2026-12-06",
+    title: "Pick best from a station page picks for that station",
+    body: "When several stations share a frequency, the Listen link on a broadcaster’s page now picks the receiver for that page’s station. For a few seconds after it opens, Pick best reads “Preparing the best receiver for this station…” while the schedule loads, and Copy link passes the same pick along.",
+  },
+  {
     version: "0.77.2.0",
     date: "2026-12-04",
     issue: 240,

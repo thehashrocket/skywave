@@ -795,6 +795,31 @@ describe("ListenPage", () => {
     expect(await screen.findByRole("button", { name: "Link copied" })).toBeTruthy();
   });
 
+  // Value: protects=#61 v18 Copy link, pressed while a station page's offer shows (its Pick best for the link's frequency), carries that offer (pick=1), its station (st) and the link's own mode (m, even after a switch to USB), so whoever opens it gets the same station held, ranked the same way, on a shared frequency; once the offer is gone (the dial moved) it copies a plain tuning, as before; fails_when=the copied link drops pick or st during the offer, or writes the dial's switched mode (the recipient ranks a broadcaster with the utility reach), (the recipient's Pick best ranks with no station, the pre-v18 wrong-station case), or keeps them after the offer ends; why_new=Codex review of run 20, owner chose to carry pick and st (2026-12-06); seam=navigator.clipboard, the schedule and list hooks mocked; no_claim=real clipboard permissions
+  it("copies a station page's offer and station while the offer shows", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    window.history.replaceState(null, "", "/?f=6640&m=am&pick=1&st=new-york-radio");
+    render(<ListenPage />);
+    expect(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/?f=6640&m=am&pick=1&st=new-york-radio`);
+    // Switched to USB first: still the link's AM, so whoever opens it ranks the station as here.
+    fireEvent.click(await screen.findByRole("button", { name: "Link copied" }));
+    act(() => fireEvent.click(screen.getByRole("radio", { name: "USB" })));
+    fireEvent.click(screen.getByRole("button", { name: /Copy link|Link copied/ }));
+    expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/?f=6640&m=am&pick=1&st=new-york-radio`);
+    // The dial moved: the offer is gone, and so is it from the link.
+    fireEvent.click(await screen.findByRole("button", { name: "Link copied" }));
+    const readout = screen.getByLabelText("Frequency in kilohertz") as HTMLInputElement;
+    act(() => readout.focus());
+    fireEvent.change(readout, { target: { value: "9580" } });
+    fireEvent.submit(readout.form!);
+    expect(screen.queryByRole("button", { name: "Pick best for 6,640 kHz" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Copy link|Link copied/ }));
+    expect(String((writeText.mock.lastCall as unknown as [string])[0])).not.toMatch(/pick=|st=/);
+  });
+
   // Value: protects=folding Find a station hides its body (out of the tab order and screen-reader tree), keeps the heading, is saved, and comes back folded on the next visit, while every other section stays open; fails_when=the fold isn't remembered, hides the heading, or folds the wrong section; why_new=collapsible sections (owner 2026-11-25: open by default, remember folds); seam=localStorage; no_claim=layout
   it("folds a section, keeps its heading, and remembers it on the next visit", () => {
     const view = render(<ListenPage />);
@@ -2917,8 +2942,14 @@ describe("ListenPage", () => {
           { khz: 9_580, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm" },
         ],
       };
+      // Priyom's copy here (none on these frequencies): with none, a station page's Pick best
+      // waits the full 5 s (owner, run 20); tests of that set null themselves.
+      priyomSchedule.current = [];
     });
-    afterEach(() => vi.useRealTimers());
+    afterEach(() => {
+      vi.useRealTimers();
+      priyomSchedule.current = null;
+    });
 
     const line = () => document.querySelector(".switch-prompt")!;
 
@@ -3317,6 +3348,7 @@ describe("ListenPage", () => {
 
     // Value: protects=with Priyom unavailable a frequency E11 shares with a broadcaster asks today's EiBi question about the broadcaster only (D12, D9), while the readout shows E11 marked unconfirmed (D4), and a frequency with only E11's fallback row asks nothing (D5); fails_when=the prompt reads the merged list, names E11 by EiBi's name, or skips the broadcaster; why_new=#148 D5/D12 on the page; seam=useRadio, useSchedule, usePriyomSchedule and useSubmitReport mocked, fake timers; no_claim=the server's refusal (reports.test)
     it("asks about the broadcaster, not E11's unconfirmed row, when Priyom is unavailable", () => {
+      priyomSchedule.current = null;
       schedule.data!.broadcasts = [
         { khz: 11_100, start: 0, end: 1440, days: "", station: "E11 Polish Spy Numbers", lang: "E", target: "" },
         { khz: 11_100, start: 0, end: 1440, days: "", station: "Sound of Hope", lang: "M", target: "CHN" },
@@ -3336,7 +3368,7 @@ describe("ListenPage", () => {
       expect(line().textContent).toBe("");
     });
 
-    // Value: protects=#61 a map Tune's run is recorded as source "map" (pick version 17), so it can be told from a station page's "station" run, which ranks differently; fails_when=the map Tune reuses "station" or another source; why_new=/review cycle 2 (adversarial: map runs mixed into "station"); seam=useRadio, MapPanel and useSubmitReport mocked; no_claim=the server's checks (reports.test)
+    // Value: protects=#61 a map Tune's run is recorded as source "map" (pick version 18), so it can be told from a station page's "station" run, which ranks differently; fails_when=the map Tune reuses "station" or another source; why_new=/review cycle 2 (adversarial: map runs mixed into "station"); seam=useRadio, MapPanel and useSubmitReport mocked; no_claim=the server's checks (reports.test)
     it('sends a map Tune\'s context as source "map"', () => {
       // The map draws a row at the site its schedule row names (the dial names that station there).
       schedule.data = {
@@ -3371,7 +3403,7 @@ describe("ListenPage", () => {
       view.rerender(<ListenPage />);
       act(() => vi.advanceTimersByTime(60_000));
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
-      expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "map", version: 17, freqKhz: 9_580 });
+      expect(submitReport.mock.lastCall![3]).toMatchObject({ pickSource: "map", version: 18, freqKhz: 9_580 });
     });
 
     // Value: protects=a drawer Pick best run's answer carries its own source, not "beacon" or none (#61); fails_when=the drawer call site passes the wrong source or answerReception drops the context; why_new=only beacon source was tested; seam=useRadio, picker and useSubmitReport mocked; no_claim=the server's checks (reports.test)
@@ -3986,6 +4018,411 @@ describe("ListenPage", () => {
       fireEvent.click(screen.getByRole("button", { name: /^6,640 kHz/ }));
       act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: montreal.host, freqKhz: 6_640 }));
+      resetServerClock();
+    });
+
+    // Value: protects=#61 v18 a station page's Pick best on a frequency two placed stations share ranks by that page's station (the link's st, resolved to EiBi's name on the air there), so the nearer receiver with a lower listed SNR goes first, the run is still source "station", and its report names the station it ranked by (pickStation); fails_when=the report's context leaves out that station, the link's st is dropped, the slug isn't matched to the on-air row's station name, or pickBestAt isn't given it (SNR order picks Freital); why_new=station-page links named no station, so a shared frequency ranked for whichever broadcaster the dial settled on (v17 ship gap, owner chose the fix 2026-12-05); seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=whether the path tests predict reception (#61 replay)
+    it("ranks a station page's Pick best by that page's station on a shared frequency", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now()); // A measured clock.
+      const both = (station: string, site: string, target: string) =>
+        ({ khz: 6_640, start: 0, end: 1440, days: "", station, lang: "E", target, site });
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [both("New York Radio", "USA-bg", "NAO"), both("San Francisco R. LDOC", "USA-dx", "Oc")],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      const freital = { ...listed, snr: 30, lat: 51.0, lon: 13.65 };
+      const montreal = { ...backup, snr: 10, lat: 45.5, lon: -73.6 };
+      receiverList.data = { receivers: [freital, montreal] };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: montreal.host, freqKhz: 6_640 }));
+      radio.status = { state: "listening", host: montreal.host, port: montreal.port, freqKhz: 6_640, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(60_000));
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      const [, , , pick] = submitReport.mock.lastCall!;
+      expect(pick).toMatchObject({ pickSource: "station", rankPos: 0, freqKhz: 6_640, station: "eibi:New York Radio@USA-bg" });
+      resetServerClock();
+    });
+
+    // Value: protects=#61 v18 a station page's Pick best ranks its station by the link's own mode (its row's: AM for a broadcaster, so the broadcaster's reach), even when the listener switched the dial to USB before the click, which would rank it with a utility's shorter reach; the tune stays in the listener's mode; fails_when=the click holds the station in the dial's mode (a USB switch reorders receivers by the 4,000 km utility reach) or tunes back to the link's mode; why_new=Codex review of run 20 (the click reused the live mode), owner chose to keep the row's mode for ranking (2026-12-06); seam=useRadio, useSchedule and the list hook mocked, the clock settled with noteResponse; no_claim=which receiver a real broadcaster is heard on
+    it("ranks a station page's Pick best by the link's mode, not one the listener switched to", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      const both = (station: string, site: string, target: string) =>
+        ({ khz: 6_640, start: 0, end: 1440, days: "", station, lang: "E", target, site });
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [both("New York Radio", "USA-bg", "NAO"), both("San Francisco R. LDOC", "USA-dx", "Oc")],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      const freital = { ...listed, snr: 30, lat: 51.0, lon: 13.65 };
+      const montreal = { ...backup, snr: 10, lat: 45.5, lon: -73.6 };
+      receiverList.data = { receivers: [freital, montreal] };
+      const click = (switchTo?: "USB") => {
+        cleanup();
+        radio.tune.mockClear();
+        window.history.replaceState(null, "", "/?f=6640&m=am&pick=1&st=new-york-radio");
+        render(<ListenPage />);
+        if (switchTo) act(() => fireEvent.click(screen.getByRole("radio", { name: switchTo })));
+        act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+        return (radio.tune.mock.lastCall as unknown as [{ host: string; mode: string }])[0];
+      };
+      // In AM, the broadcaster's reach: Freital (6,500 km, stronger) goes first.
+      expect(click()).toMatchObject({ host: freital.host, mode: "am" });
+      // Switched to USB first: still ranked as the broadcaster (not Montreal by the 4,000 km
+      // utility reach), and tuned in the listener's USB.
+      expect(click("USB")).toMatchObject({ host: freital.host, mode: "usb" });
+      resetServerClock();
+    });
+
+    // Value: protects=#61 v18 a station page's link naming its station shows "Pick best for N kHz" at once but disabled (aria-disabled, a click does nothing, the status line and title saying "Preparing the best receiver for this station…" until it works) until the schedule (or its failure), Priyom's copy and the measured server clock are all here (with no Priyom copy, the full 5 s: owner, run 20), so no click can pick who is on the air before the page knows; a failed schedule needs only the clock, and a hung schedule or clock releases it after 5 s at most, for a click that then ranks (a clock never measured isn't waited for again); fails_when=the first wait is explained only by a hover title, or its line stays once the button works, or the button works on a cold load, before Priyom's copy is in, or at once when Priyom has none (a station sharing a numbers station's frequency looks alone there) or before the clock is measured (an early click names the wrong station, or none, and is recorded as v18), it's hidden while waiting, or a failed or hung schedule keeps it disabled (Codex round 2); why_new=/gstack-ship review (Codex P1) found the cold-load race, owner chose to wait (2026-12-05), to show the button disabled meanwhile (Codex design check) to wait for the clock too (Codex round 2 of run 11) and for Priyom's copy (Codex, run 15), all 2026-12-05; seam=useRadio, useSchedule, usePriyomCopy and the list hook mocked, the clock settled with noteResponse; no_claim=real load timing, a clock jump after sleep, or how a disabled link-button looks
+    it("keeps a station page's Pick best that names its station disabled until the schedule and clock are read", async () => {
+      receiverList.data = { receivers: [listed] };
+      resetServerClock(); // A cold load: neither the clock nor the block's schedule is here yet.
+      schedule.data = undefined;
+      const button = () => screen.getByRole("button", { name: "Pick best for 6,640 kHz" });
+      const waits = () => button().getAttribute("aria-disabled") === "true";
+      const settle = async () => {
+        noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+        await act(async () => {});
+      };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      const view = render(<ListenPage />);
+      expect(waits()).toBe(true);
+      expect(button().title).toBe("Preparing the best receiver for this station\u2026");
+      // Said on screen too, for screens with no hover.
+      expect(document.querySelector(".status")?.textContent).toContain("Preparing the best receiver for this station\u2026");
+      const tunes = radio.tune.mock.calls.length;
+      act(() => fireEvent.click(button()));
+      expect(radio.tune.mock.calls.length).toBe(tunes);
+      expect(waits()).toBe(true);
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" }],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 } },
+      };
+      view.rerender(<ListenPage />);
+      expect(waits()).toBe(true); // The schedule alone isn't enough: the clock says who's on.
+      // Still said while only the clock is left.
+      expect(button().title).toBe("Preparing the best receiver for this station\u2026");
+      expect(document.querySelector(".status")?.textContent).toContain("Preparing the best receiver for this station\u2026");
+      await settle();
+      expect(waits()).toBe(false);
+      expect(button().title).toBe("");
+      expect(document.querySelector(".status")?.textContent).not.toContain("Preparing the best receiver");
+      // A clock already measured and the schedule here: it works at once.
+      view.unmount();
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      const warm = render(<ListenPage />);
+      expect(waits()).toBe(false);
+      // Priyom's copy still on its way: numbers stations aren't on the schedule yet, so it waits
+      // for that too (said the same way); here (or failed, the default here) it works.
+      warm.unmount();
+      priyomCopyState.loading = true;
+      try {
+        window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+        const pending = render(<ListenPage />);
+        expect(waits()).toBe(true);
+        expect(document.querySelector(".status")?.textContent).toContain("Preparing the best receiver for this station…");
+        priyomCopyState.loading = false;
+        pending.rerender(<ListenPage />);
+        expect(waits()).toBe(false);
+      } finally {
+        priyomCopyState.loading = false;
+      }
+      // No Priyom copy (Priyom down, said at once): it waits the full 5 s all the same, then
+      // works (owner, 2026-12-06 run 20).
+      cleanup();
+      priyomSchedule.current = null;
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      expect(waits()).toBe(true);
+      expect(document.querySelector(".status")?.textContent).toContain("Preparing the best receiver for this station…");
+      act(() => vi.advanceTimersByTime(4_900));
+      expect(waits()).toBe(true);
+      act(() => vi.advanceTimersByTime(200));
+      expect(waits()).toBe(false);
+      priyomSchedule.current = [];
+      // A schedule request (and clock) that hangs: the button works after 5 s, never later.
+      cleanup();
+      resetServerClock();
+      schedule.data = undefined;
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      const hung = render(<ListenPage />);
+      act(() => vi.advanceTimersByTime(4_900));
+      expect(waits()).toBe(true);
+      act(() => vi.advanceTimersByTime(200));
+      await act(async () => {}); // The clock's wait gives up too.
+      expect(waits()).toBe(false);
+      // A clock never measured isn't waited for again: the click ranks, as v17 did.
+      const before = radio.tune.mock.calls.length;
+      act(() => fireEvent.click(button()));
+      expect(radio.tune.mock.calls.length).toBeGreaterThan(before);
+      // A schedule that failed to load: the measured clock is all it waits for, ranking as v17 did.
+      hung.unmount();
+      resetServerClock();
+      schedule.isError = true;
+      try {
+        window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+        render(<ListenPage />);
+        expect(waits()).toBe(true);
+        await settle();
+        expect(waits()).toBe(false);
+      } finally {
+        schedule.isError = false;
+      }
+    });
+
+    // Value: protects=#61 v18 a station page's Pick best clicked after the clock fell back to the computer's (a sleep or a change by hand since it was measured) starts nothing and waits again, disabled, saying why ('Checking the time\u2026' and a status line to click again), until the clock is measured, then works; fails_when=the click ranks from the computer's clock after a wake (a wrong-station pick recorded as v18), the swallowed click says nothing, or the button stays disabled once re-measured; why_new=Codex final review of run 11 (the clock wait latched), owner chose to recheck at the click and to say why 2026-12-05; seam=useRadio, useSchedule and the list hook mocked, setSystemTime moving the wall clock past performance.now as a sleep does, the clock settled with noteResponse; no_claim=how a real browser pauses its clocks in sleep
+    it("waits again when a station page's Pick best is clicked after the clock fell back to the computer's", async () => {
+      receiverList.data = { receivers: [listed] };
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" }],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 } },
+      };
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      const button = () => screen.getByRole("button", { name: "Pick best for 6,640 kHz" });
+      expect(button().getAttribute("aria-disabled")).toBeNull();
+      vi.setSystemTime(Date.now() + 600_000); // A sleep: the wall clock moved on, the page's didn't.
+      const tunes = radio.tune.mock.calls.length;
+      act(() => fireEvent.click(button()));
+      expect(radio.tune.mock.calls.length).toBe(tunes);
+      expect(button().getAttribute("aria-disabled")).toBe("true");
+      // It says why the click did nothing.
+      expect(button().title).toBe("Checking the time\u2026");
+      expect(document.querySelector(".status")?.textContent).toContain("Checking the time after a pause. Click again in a moment.");
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      await act(async () => {});
+      expect(button().getAttribute("aria-disabled")).toBeNull();
+      expect(document.querySelector(".status")?.textContent).not.toContain("Checking the time");
+      act(() => fireEvent.click(button()));
+      expect(radio.tune.mock.calls.length).toBeGreaterThan(tunes);
+    });
+
+    // Value: protects=#61 v18 a station page's Pick best waits again (\u201cChecking the time\u2026\u201d) after a sleep also when its first 5 s wait ran out unmeasured and the clock was measured only later, while a round that runs out unmeasured with nothing measured since ranks at the next click rather than waiting again each time; fails_when=the click ranks from the computer's clock after a wake because the wait had run out before a later measurement (Codex run 17), or a re-wait that ran out loops at every click; why_new=Codex structured review of run 17 (linkClockReady only read when the wait ended), owner chose the fix 2026-12-05; seam=useRadio, useSchedule and the list hook mocked, setSystemTime moving the wall clock past performance.now as a sleep does, the clock measured with noteResponse; no_claim=how a real browser pauses its clocks in sleep
+    it("waits again after a sleep when the clock was measured only after the wait ran out", async () => {
+      receiverList.data = { receivers: [listed] };
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [{ khz: 6_640, start: 0, end: 1440, days: "", station: "New York Radio", lang: "E", target: "NAO", site: "USA-bg" }],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 } },
+      };
+      const button = () => screen.getByRole("button", { name: "Pick best for 6,640 kHz" });
+      resetServerClock();
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      act(() => vi.advanceTimersByTime(5_100));
+      await act(async () => {});
+      expect(button().getAttribute("aria-disabled")).toBeNull();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+      vi.setSystemTime(Date.now() + 600_000); // A sleep after the clock was measured.
+      const tunes = radio.tune.mock.calls.length;
+      act(() => fireEvent.click(button()));
+      expect(radio.tune.mock.calls.length).toBe(tunes);
+      expect(button().title).toBe("Checking the time\u2026");
+      // This round runs out unmeasured: the next click ranks (by listed SNR), not another wait.
+      act(() => vi.advanceTimersByTime(5_100));
+      await act(async () => {});
+      act(() => fireEvent.click(button()));
+      expect(radio.tune.mock.calls.length).toBeGreaterThan(tunes);
+      resetServerClock();
+    });
+
+    // Value: protects=#61 v18 a station page's Pick best holds the on-air row whose slug is the link's st, not merely the first row on that frequency, and its report names that station; fails_when=the click's lookup takes the first on-air row, or matches names loosely, so San Francisco's page ranks and reports for New York Radio; why_new=the shared-frequency test names the first row listed, so a first-row lookup passes it; seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=which receiver the path tests prefer (#61 replay)
+    it("holds the station the link names, not the first one on the air there", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now()); // A measured clock.
+      const both = (station: string, site: string, target: string) =>
+        ({ khz: 6_640, start: 0, end: 1440, days: "", station, lang: "E", target, site });
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [both("New York Radio", "USA-bg", "NAO"), both("San Francisco R. LDOC", "USA-dx", "Oc")],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      const receivers = [
+        { ...listed, snr: 30, lat: 51.0, lon: 13.65 },
+        { ...backup, snr: 10, lat: 45.5, lon: -73.6 },
+      ];
+      receiverList.data = { receivers };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=san-francisco-r-ldoc");
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      // Whichever receiver ranks first for San Francisco: this test is about the station, not the path.
+      const [last] = radio.tune.mock.lastCall as unknown as [{ host: string }];
+      const tuned = receivers.find((r) => r.host === last.host)!;
+      radio.status = { state: "listening", host: tuned.host, port: tuned.port, freqKhz: 6_640, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(60_000));
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      const [, , , pick] = submitReport.mock.lastCall!;
+      expect(pick).toMatchObject({ pickSource: "station", freqKhz: 6_640, station: "eibi:San Francisco R. LDOC@USA-dx" });
+      resetServerClock();
+    });
+
+    // Value: protects=#61 v18 a station page's Pick best run keeps its context when the held spelling's slot ends and another EiBi spelling of the same station (one station page) carries on at that site while another station shares the frequency, so the answer is still saved with the run ranked for that station; fails_when=the page's transmitterFor matches the held station by exact spelling, so at the handover the dial names no station, the run counts as moved to another and its context is dropped; why_new=heldStationRow's page call sites had no coverage: reverting both to exact spelling passed all page tests (ship coverage audit, 2026-12-05); seam=useRadio, useSchedule, the list hook and useSubmitReport mocked, system time set; no_claim=how often EiBi changes a station's spelling between slots
+    it("keeps a station page's run when its station's slot hands over to another spelling of it", () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 59, 0));
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now()); // A measured clock.
+      const row = (station: string, site: string, target: string, start: number, end: number) =>
+        ({ khz: 6_640, start, end, days: "", station, lang: "E", target, site });
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        // One station page (new-york-radio) for both spellings: the first until 20:00 UTC, the second after.
+        broadcasts: [
+          row("New York Radio", "USA-bg", "NAO", 0, 1200),
+          row("NEW YORK RADIO", "USA-bg", "NAO", 1200, 1440),
+          row("San Francisco R. LDOC", "USA-dx", "Oc", 0, 1440),
+        ],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      const freital = { ...listed, snr: 30, lat: 51.0, lon: 13.65 };
+      const montreal = { ...backup, snr: 10, lat: 45.5, lon: -73.6 };
+      receiverList.data = { receivers: [freital, montreal] };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      const view = render(<ListenPage />);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: montreal.host, freqKhz: 6_640 }));
+      radio.status = { state: "listening", host: montreal.host, port: montreal.port, freqKhz: 6_640, mode: "usb" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      act(() => vi.advanceTimersByTime(90_000)); // Past 20:00: "NEW YORK RADIO" is on, "New York Radio" is off.
+      fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+      const [, , , pick] = submitReport.mock.lastCall!;
+      expect(pick).toMatchObject({ pickSource: "station", freqKhz: 6_640, station: "eibi:New York Radio@USA-bg" });
+      resetServerClock();
+    });
+
+    // Value: protects=#61 v18 a station page's Pick best still runs, by frequency alone as in v17, when its station can't be named: the link's st isn't on the air there (only its DRM listing is, which no KiwiSDR decodes), or the schedule never came and the 5 s wait ran out; past the wait with no Priyom copy, still loading or failed, a station off the air there ranks by listed SNR rather than from the one station left on the dial (numbers stations could be missing, or stand in only as EiBi's season rows); a slug not on the air there reports no station; fails_when=a click whose clock never settled (the wait ran out) names the page's station from the computer's clock, or a slug with no on-air row falls back to another station there, the click names the station's DRM listing, a Priyom-less click ranks from a station that may share the frequency with a numbers station, or the click does nothing without the schedule; why_new=Codex review of run 14 (a hung clock let the computer's clock name the station; owner: by listed SNR then, 2026-12-05); Codex run 16 (owner: by listed SNR without Priyom), Codex run 18 (owner: a failed copy too); a named on-air station still ranks from its site without Priyom's copy (fails if the fallback drops its !named guard, ship coverage audit run 17); the wait test checks only that the button shows, never what its click ranks or reports; seam=useRadio, useSchedule, usePriyomCopy, the list hook and useSubmitReport mocked, system time set; no_claim=real load timing
+    it("ranks by frequency alone when the link's station can't be named", async () => {
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 19, 30));
+      resetServerClock();
+      noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now()); // A measured clock.
+      const both = (station: string, site: string, target: string) =>
+        ({ khz: 6_640, start: 0, end: 1440, days: "", station, lang: "E", target, site });
+      const freital = { ...listed, snr: 30, lat: 51.0, lon: 13.65 };
+      const montreal = { ...backup, snr: 10, lat: 45.5, lon: -73.6 };
+      receiverList.data = { receivers: [freital, montreal] };
+      const heardPick = (view: ReturnType<typeof render>) => {
+        act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+        expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
+        radio.status = { state: "listening", host: freital.host, port: freital.port, freqKhz: 6_640, mode: "usb" };
+        radio.heardAudio = true;
+        view.rerender(<ListenPage />);
+        act(() => vi.advanceTimersByTime(60_000));
+        fireEvent.click(screen.getByRole("button", { name: "Heard" }));
+        const [, , , pick] = submitReport.mock.lastCall!;
+        expect(pick).toMatchObject({ pickSource: "station", rankPos: 0, freqKhz: 6_640 });
+        expect(pick).not.toHaveProperty("station");
+      };
+      // The page's station isn't on the air there; two others are, so the dial names none.
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [both("New York Radio", "USA-bg", "NAO"), both("San Francisco R. LDOC", "USA-dx", "Oc")],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 }, "USA-dx": { lat: 38.3794, lon: -121.7639 } },
+      };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=bbc");
+      heardPick(render(<ListenPage />));
+      // Only the station's DRM listing is on there: no KiwiSDR decodes it, so it isn't named either.
+      cleanup();
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      radio.tune.mockClear();
+      schedule.data = {
+        ...schedule.data,
+        broadcasts: [both("New York Radio DIGITAL", "USA-bg", "NAO"), both("San Francisco R. LDOC", "USA-dx", "Oc")],
+      };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      // Ranked from the DRM row's New Jersey site, Montreal would come first; by listed SNR it's Freital.
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
+      // The schedule never comes: after the wait, the click still runs, by listed SNR.
+      cleanup();
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      radio.tune.mockClear();
+      schedule.data = undefined;
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      act(() => vi.advanceTimersByTime(5_000));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
+      // The page's station is on the air, but the clock never settles: after the wait who's on
+      // can't be known, so by listed SNR, naming no station (from its New Jersey site it'd be Montreal).
+      cleanup();
+      radio.status = { state: "idle" };
+      radio.heardAudio = false;
+      radio.tune.mockClear();
+      resetServerClock();
+      schedule.data = {
+        season: "b26",
+        bundled: false,
+        broadcasts: [both("New York Radio", "USA-bg", "NAO")],
+        sites: { "USA-bg": { lat: 39.75, lon: -74.3917 } },
+      };
+      window.history.replaceState(null, "", "/?f=6640&m=usb&pick=1&st=new-york-radio");
+      render(<ListenPage />);
+      act(() => vi.advanceTimersByTime(5_000));
+      await act(async () => {});
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
+      // The page's station isn't on the air and one other station is, alone: with Priyom's copy
+      // in, it's ranked from its New Jersey site (Montreal); past the wait with no Priyom copy, a
+      // numbers station sharing the frequency could be missing, so by listed SNR (Freital).
+      const alone = (copy: "in" | "loading" | "failed", st = "bbc") => {
+        cleanup();
+        radio.status = { state: "idle" };
+        radio.heardAudio = false;
+        radio.tune.mockClear();
+        resetServerClock();
+        noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
+        priyomCopyState.loading = copy === "loading";
+        priyomSchedule.current = copy === "failed" ? null : [];
+        window.history.replaceState(null, "", `/?f=6640&m=usb&pick=1&st=${st}`);
+        render(<ListenPage />);
+        act(() => vi.advanceTimersByTime(5_000));
+        act(() => fireEvent.click(screen.getByRole("button", { name: "Pick best for 6,640 kHz" })));
+      };
+      try {
+        alone("in");
+        expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: montreal.host, freqKhz: 6_640 }));
+        alone("loading");
+        expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
+        // Priyom's copy failed: EiBi's season rows stand in, less sure, so by listed SNR too (owner, run 18).
+        alone("failed");
+        expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: freital.host, freqKhz: 6_640 }));
+        // The page's own station on the air there is still held without Priyom's copy: the
+        // SNR fallback is only for a station it can't name (ranked from New Jersey: Montreal).
+        alone("loading", "new-york-radio");
+        expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: montreal.host, freqKhz: 6_640 }));
+        alone("failed", "new-york-radio");
+        expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: montreal.host, freqKhz: 6_640 }));
+      } finally {
+        priyomCopyState.loading = false;
+        priyomSchedule.current = null;
+      }
       resetServerClock();
     });
 

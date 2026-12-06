@@ -1,5 +1,6 @@
+import { after } from "next/server";
 import { z } from "zod";
-import { MATCH_KHZ, onAirBetween, scheduledOn, type Broadcast, type ListedBroadcast } from "@/lib/eibi";
+import { listedOn, MATCH_KHZ, onAirBetween, scheduledOn, type Broadcast, type ListedBroadcast } from "@/lib/eibi";
 import { byKey, candidateFor, type SiteCandidate, type SiteTable } from "@/lib/eibi-sites";
 import { isBroadRegion } from "@/lib/eibi-targets";
 import { beaconOnBand, ibpBandIndex, SLOT_MS } from "@/lib/ibp";
@@ -26,10 +27,11 @@ import {
 } from "@/lib/reception";
 import { stationNamed } from "@/lib/on-air";
 import { findStation, SIGNAL_STATIONS, type SignalStation } from "@/lib/signal-stations";
+import { groupName, heldStationRow } from "@/lib/station-pages";
 import { publicProcedure, router, type createContext } from "../trpc";
 import { getBeaconStatus, rbnDays } from "./beacons";
 import { getReceivers, servedReceivers } from "./receivers";
-import { getPriyomSchedule } from "./signals";
+import { getPriyomSchedule, PRIYOM_VOUCH_MS, readPriyomFeed } from "./signals";
 import { getSchedule, getSites } from "./stations";
 
 const MINUTE = 60_000;
@@ -237,6 +239,83 @@ export const MAX_PICK_AGE_MS = 3 * 60 * MINUTE;
 
 /** The longest key pickKey writes: a 253-character hostname, a colon, a 5-digit port. */
 const MAX_CANDIDATE_KEY = 253 + 1 + 5;
+/** The longest PickContext.station kept: "eibi:" plus an EiBi name and site key, with room to spare. */
+export const MAX_PICK_STATION = 200;
+/** Sources whose runs rank their own way and never carry a station (PickRun.station left out). */
+const OWN_WAY_SOURCES: ReadonlySet<string> = new Set(["beacon", "signal", "drawer", "ghostnet", "navtex"]);
+
+/** The first PICK_CONTEXT_VERSION whose context names a station: an earlier one carrying it is forged. */
+export const PICK_STATION_SINCE = 18; // pregate-literal: PICK_CONTEXT_VERSION=18 the version station links came in, fixed for good
+/**
+ * What a station of a form the page never writes becomes: stored as pickStation
+ * null with pickStationRefused true. No key the page writes can equal it (a
+ * control character fails EIBI_KEY, and no catalog slug has one).
+ */
+const STATION_REFUSED = "\u0000refused";
+/** An EiBi key: a name of printable characters, not blank at either end, then "@" and a site key. */
+const EIBI_KEY = /^eibi:\S(?:[^\x00-\x1f\x7f]*\S)?@([^@\s\x00-\x1f\x7f]+)$/;
+
+/**
+ * Whether a pick's station has a form the page writes (better-receiver transmitterFor):
+ * a signal station's catalog slug, or "eibi:<station>@<site>". Whether it was on
+ * the air there is stationVouched's question.
+ */
+export function pickStationOk(station: string): boolean {
+  return EIBI_KEY.test(station) || findStation(station)?.slug === station;
+}
+
+/**
+ * Whether a pick's station (a form pickStationOk passed) was on the air where and
+ * when the pick says (owner, 2026-12-05 runs 14 and 15): a catalog station the
+ * signal question's rule (signalAsk) has on the air there at `pickedAtMs` (a
+ * numbers station by this server's Priyom copy, never fetched), or an EiBi listing there at `pickedAtMs` from that site
+ * under that name or another EiBi spelling of it (heldStationRow, never its DRM
+ * listing, nor a DRM key at all), with none of its listings there then from
+ * another site (stationOnDial's rule; owner, run 15). On a
+ * frequency several stations share, a held Listen or Find a station pick lets the
+ * page name one of them, which the server can't see: it doesn't ask that the
+ * station was the only one there (owner, run 15). Checked against `listed` when the answer already read the schedule,
+ * the live copy for this season (pickListed's, which loads it on a cold server as a page
+ * load does; never the bundled copy: owner, run 17). One that
+ * can't be checked isn't vouched for; the answer is kept either way.
+ */
+export function stationVouched(
+  pick: PickInput,
+  listed?: readonly ListedBroadcast[] | null,
+  priyom?: readonly PriyomTx[] | null,
+): boolean {
+  const { station, freqKhz, pickedAtMs } = pick;
+  if (station === undefined || station === STATION_REFUSED) return false;
+  try {
+    const eibi = EIBI_KEY.exec(station);
+    if (!eibi) {
+      // A catalog station by the signal question's own rule (its channels, hours or day/night
+      // pair), a numbers station by Priyom's copy (`priyom`, pickPriyom's; else this
+      // server's, peeked: no fetch; none, not vouched).
+      const st = findStation(station);
+      const copy = st?.priyom ? (priyom !== undefined ? priyom : (getPriyomSchedule.peek()?.transmissions ?? null)) : null;
+      return st !== undefined && signalAsk(st, freqKhz, copy, pickedAtMs) !== null;
+    }
+    const name = station.slice("eibi:".length, station.length - eibi[1]!.length - 1);
+    // The page never holds a DRM listing ("… DIGITAL"), which no KiwiSDR decodes (owner, run 15).
+    if (groupName(name).drm) return false;
+    // As the page names one (stationOnDial): every listing of that station on the dial then
+    // from the one site. Whether the site is placed isn't asked: this server's site table can
+    // be older than the page's (owner, run 15).
+    const site = eibi[1]!;
+    // The live copy for this season (pickListed's; else this server's, peeked). None (the
+    // EiBi fetch failed, or last season's still held), not vouched: the key is kept (owner, run 17).
+    const schedule = listed === undefined ? getSchedule.peek(pickedAtMs)?.listed : listed;
+    if (!schedule) return false;
+    const rows = listedOn(schedule, freqKhz, pickedAtMs).filter((r) =>
+      heldStationRow({ station: r.station, source: "eibi" }, name),
+    );
+    return rows.length > 0 && rows.every((r) => r.site === site);
+  } catch (error) {
+    console.warn("reports: couldn't check a pick station against the schedule:", error);
+    return false;
+  }
+}
 
 /**
  * Whether a candidate is a receiver key exactly as pickKey writes it, so two
@@ -290,9 +369,32 @@ const pickInput = z
     lon: z.number().min(-180).max(180).optional(),
     snr: z.number().min(0).max(MAX_PLAUSIBLE_SNR).nullable(),
     users: z.number().int().min(0).max(MAX_USERS),
+    // PickContext.station: a catalog slug or "eibi:<station>@<site>". One of another form, or
+    // one not on the air there then (stationVouched), drops only the station, keeping the
+    // rest of the context (owner, 2026-12-05 runs 13 and 14). Any station at all, even a
+    // malformed one, on a source that ranks its own way or before PICK_STATION_SINCE drops
+    // the whole context (the refines below): the page never sends one there, so it's forged.
+    station: z
+      .string()
+      .max(MAX_PICK_STATION)
+      .refine(pickStationOk, "not a station key")
+      .optional()
+      .catch(() => {
+        console.warn("reports: dropped a pick station of a form the page never writes");
+        return STATION_REFUSED;
+      }),
   })
   // pickContext keeps a position only when both halves are known.
-  .refine((p) => (p.lat === undefined) === (p.lon === undefined), { path: ["lat"], message: "lat without lon" });
+  .refine((p) => (p.lat === undefined) === (p.lon === undefined), { path: ["lat"], message: "lat without lon" })
+  .refine((p) => p.station === undefined || !OWN_WAY_SOURCES.has(p.pickSource), {
+    path: ["station"],
+    message: "a station on a source that ranks its own way",
+  })
+  // Pages before PICK_STATION_SINCE never name a station (owner, 2026-12-05 run 13).
+  .refine((p) => p.station === undefined || (p.version ?? 0) >= PICK_STATION_SINCE, {
+    path: ["station"],
+    message: "a station on a version before station links",
+  });
 type PickInput = z.infer<typeof pickInput>;
 
 /**
@@ -478,6 +580,9 @@ function pickColumns(
   report: Parameters<typeof pickChecks>[1],
   served: readonly Receiver[],
   now: number,
+  answered: Answered,
+  listed?: readonly ListedBroadcast[] | null,
+  priyom?: readonly PriyomTx[] | null,
 ) {
   if (!pick) return {};
   if (!pickChecks(pick, report, now)) {
@@ -495,6 +600,136 @@ function pickColumns(
     pickLon: pick.lon,
     pickSnr: pick.snr,
     pickUsers: pick.users,
+    ...stationColumns(procedure, pick, answered, listed, priyom),
+  };
+}
+
+/**
+ * The Priyom copy a pick naming a numbers station is checked against: the newer of
+ * this server's (peek) and the one every instance shares in the database
+ * (readPriyomFeed, #147; one read per such pick), so neither a cold
+ * server nor one holding an old copy decides alone; and only one fetched within
+ * PRIYOM_VOUCH_MS of `now`, so an outdated slot isn't stored as on the air (owner,
+ * 2026-12-05 run 16). Neither read fetches from Priyom. undefined when the pick names
+ * no numbers station; null when no fresh copy can be had (not vouched; the answer is kept).
+ */
+async function pickPriyom(
+  db: Db,
+  pick: PickInput | undefined,
+  now: number,
+): Promise<readonly PriyomTx[] | null | undefined> {
+  const station = pick?.station;
+  if (station === undefined || station === STATION_REFUSED || !findStation(station)?.priyom) return undefined;
+  const fresh = (copy: { fetchedAt: number } | null | undefined) => !!copy && now - copy.fetchedAt <= PRIYOM_VOUCH_MS;
+  const own = getPriyomSchedule.peek();
+  let shared: { transmissions: readonly PriyomTx[]; fetchedAt: number } | null = null;
+  try {
+    shared = await readPriyomFeed(db);
+  } catch (error) {
+    console.warn("reports: couldn't read the shared Priyom copy for a pick station:", error);
+  }
+  const newest = own && (!shared || own.fetchedAt >= shared.fetchedAt) ? own : shared;
+  return fresh(newest) ? newest!.transmissions : null;
+}
+
+/** How long a report waits for a cold server's schedule load before refusing its pick station (owner, run 18). */
+export const PICK_SCHEDULE_WAIT_MS = 1_000;
+
+/**
+ * The EiBi listings a pick's EiBi station is checked against: this server's live copy for
+ * the season the pick was made in, loaded if the server has none (getSchedule, as a Listen
+ * page load does: at most one EiBi fetch per server a day; owner, 2026-12-05 run 17). The
+ * answer waits for that load PICK_SCHEDULE_WAIT_MS at most, so a slow EiBi never holds a
+ * report up; a load still out then finishes after the response, for the next report
+ * (owner, 2026-12-06 run 18). Never the bundled copy getSchedule falls back to when the
+ * fetch fails. undefined when the pick names no EiBi station; null when no live copy is
+ * had in time (not vouched; the key is kept, and the answer).
+ */
+async function pickListed(pick: PickInput | undefined): Promise<readonly ListedBroadcast[] | null | undefined> {
+  const station = pick?.station;
+  if (station === undefined || station === STATION_REFUSED || !EIBI_KEY.test(station)) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    // A pick from the season before now's on a server that started after the turn: that
+    // season's file, fetched once (owner, 2026-12-06 run 20), started beside this season's
+    // load so the wait covers both, not one after the other (owner, run 21). null when the
+    // server has that season's copy, or the pick is from this season.
+    const lastSeason = getSchedule
+      .loadPrevious(pick!.pickedAtMs, MAX_PICK_AGE_MS)
+      ?.catch((error: unknown) => console.warn("reports: couldn't load last season's schedule:", error));
+    // The load, and a refresh it started for a copy past its age (owner, run 19).
+    const thisSeason = getSchedule()
+      .then(() => getSchedule.refreshing()?.catch(() => undefined))
+      .catch((error: unknown) => console.warn("reports: couldn't load the schedule:", error));
+    const load = Promise.all([thisSeason, lastSeason]).then(() => true);
+    const late = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), PICK_SCHEDULE_WAIT_MS);
+    });
+    if (!(await Promise.race([load, late]))) {
+      const rest = load.catch((error: unknown) => console.warn("reports: couldn't load the schedule:", error));
+      try {
+        after(rest);
+      } catch {
+        // Not in a request (a test): it runs on regardless.
+      }
+    }
+    // The copy for the season the pick was made in: a pick up to MAX_PICK_AGE_MS old can
+    // predate the season's turn (owner, run 18).
+    // Never one past its refresh age, which may miss a change to the season (owner, run 19).
+    return getSchedule.peek(pick!.pickedAtMs, true)?.listed ?? null;
+  } catch (error) {
+    console.warn("reports: couldn't load the schedule for a pick station:", error);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * A pick's station as stored: pickStation when stationVouched; else, for one the
+ * page sent, null with pickStationRefused true and, when its form is one the page
+ * writes, the key kept as pickStationRefusedKey, so a schedule this server lacked
+ * (an older copy than the page's) loses nothing (owner, 2026-12-05 run 14).
+ */
+/** The stations an answer is about: catalog slugs (a signal or group question) and EiBi names. */
+export type Answered = { slugs: readonly string[]; eibi: readonly string[] };
+
+/**
+ * Whether a vouched pick station is one the answer is about (pickStationAnswered; owner,
+ * 2026-12-06 run 20): the same catalog slug, or an EiBi name that is that station's
+ * (stationNamed); for an EiBi key, a name the question gave that is its station under any
+ * spelling (heldStationRow, DRM kept apart), or the catalog station EiBi's name is. The
+ * site isn't compared: stationVouched has placed the station. A real run's station needn't
+ * be answered about (a held pick on a frequency the WWV/WWVH group question covers, a
+ * fourth station the EiBi question doesn't name, version 17's kept context), so a false
+ * isn't refused; it marks a station only the client vouches for.
+ */
+export function pickStationAnswered(station: string, answered: Answered): boolean {
+  const eibi = EIBI_KEY.exec(station);
+  if (!eibi) return answered.slugs.includes(station) || answered.eibi.some((n) => stationNamed(n)?.slug === station);
+  const name = station.slice("eibi:".length, station.length - eibi[1]!.length - 1);
+  if (answered.eibi.some((n) => heldStationRow({ station: n, source: "eibi" }, name))) return true;
+  const catalog = stationNamed(name)?.slug;
+  return catalog !== undefined && answered.slugs.includes(catalog);
+}
+
+function stationColumns(
+  procedure: "submit" | "submitGroup",
+  pick: PickInput,
+  answered: Answered,
+  listed?: readonly ListedBroadcast[] | null,
+  priyom?: readonly PriyomTx[] | null,
+) {
+  const { station } = pick;
+  const none = { pickStation: null, pickStationRefused: null, pickStationRefusedKey: null, pickStationAnswered: null };
+  if (station === undefined) return none;
+  if (stationVouched(pick, listed, priyom))
+    return { ...none, pickStation: station, pickStationAnswered: pickStationAnswered(station, answered) };
+  if (station !== STATION_REFUSED) console.warn(`reports.${procedure}: pick station not on the air there then`);
+  return {
+    ...none,
+    pickStationRefused: true,
+    pickStationRefusedKey: station === STATION_REFUSED ? null : station,
   };
 }
 
@@ -571,6 +806,12 @@ export const reportsRouter = router({
     // share frequencies too (WWV and WWVH): each is its own.
     const sameChannel = { txKind: input.txKind, ...(input.txKind !== "eibi" && { txName: input.txName }) };
     if (!(await withinLimits(ctx.db, input, sameChannel, now))) return { accepted: false };
+    // The pick station's lookups (a cold server's schedule load, Priyom's shared record) only
+    // for an answer the limits take, then the limits again, so the lookups don't widen the
+    // gap between counting this answer's channel and saving it (owner, 2026-12-06 run 19).
+    const [pickSchedule, pickCopy] = await Promise.all([pickListed(pick), pickPriyom(ctx.db, pick, now)]);
+    if ((pickSchedule !== undefined || pickCopy !== undefined) && !(await withinLimits(ctx.db, input, sameChannel, now)))
+      return { accepted: false };
     // NCDXF's word on the beacon now, from this server's cached copy (null until it has one).
     const official =
       input.txKind === "beacon" ? (await getBeaconStatus())?.beacons.find((b) => b.call === input.txName) : undefined;
@@ -602,7 +843,19 @@ export const reportsRouter = router({
         // The question's rule and region, for a station only; a region only with a rule.
         ...(input.txKind === "eibi" && askRule !== undefined && { askRule, ...(askRegion && { askRegion }) }),
         // Only a beacon's slot bounds when the pick was made (PICK_IN_SLOT_MS).
-        ...pickColumns("submit", pick, { ...input, slotStartMs: input.txKind === "beacon" ? slot : undefined }, served, now),
+        ...pickColumns(
+          "submit",
+          pick,
+          { ...input, slotStartMs: input.txKind === "beacon" ? slot : undefined },
+          served,
+          now,
+          {
+            slugs: input.txKind === "signal" ? [input.txName] : [],
+            eibi: input.txKind === "eibi" ? input.txName.split(TX_NAME_SEPARATOR) : [],
+          },
+          pickSchedule,
+          pickCopy,
+        ),
       },
     });
     return { accepted: true };
@@ -640,9 +893,22 @@ export const reportsRouter = router({
     if (!askedTogether(slugs, freqKhz, priyom, now)) return { accepted: false };
     const served = await servedList();
     if (!served || !findReceiver(served, receiverHost, receiverPort)) return { accepted: false };
-    if (!(await withinLimits(ctx.db, input, { txKind: "signal", txName: { in: slugs } }, now, outcomes.length)))
-      return { accepted: false };
-    const picked = pickColumns("submitGroup", pick, { receiverHost, receiverPort, freqKhz, txKind: "signal" }, served, now);
+    const limits = () => withinLimits(ctx.db, input, { txKind: "signal", txName: { in: slugs } }, now, outcomes.length);
+    if (!(await limits())) return { accepted: false };
+    // The pick station's lookups only for an answer the limits take, then the limits again,
+    // as for one answer (owner, run 19).
+    const [pickSchedule, pickCopy] = await Promise.all([pickListed(pick), pickPriyom(ctx.db, pick, now)]);
+    if ((pickSchedule !== undefined || pickCopy !== undefined) && !(await limits())) return { accepted: false };
+    const picked = pickColumns(
+      "submitGroup",
+      pick,
+      { receiverHost, receiverPort, freqKhz, txKind: "signal" },
+      served,
+      now,
+      { slugs, eibi: [] },
+      pickSchedule,
+      pickCopy,
+    );
     const askGroup = crypto.randomUUID();
     await ctx.db.receptionReport.createMany({
       data: outcomes.map(({ slug, outcome }, i) => {

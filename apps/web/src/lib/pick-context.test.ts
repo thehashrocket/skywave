@@ -18,6 +18,14 @@ const rx = (host: string, extra: Partial<Receiver> = {}): Receiver => ({
 });
 
 describe("pickContext", () => {
+  // Value: protects=#61 v18 a run's ranked-by station (PickRun.station) goes into the context, and a run ranked by listed SNR (null) or its own way (undefined) leaves the key out; fails_when=the station is dropped, or null/undefined is sent as a key; why_new=final-round Codex finding, owner chose to store what the ranking used 2026-12-05; seam=none; no_claim=which station a run ranks by (page.test.tsx)
+  it("keeps the station the run ranked by, and only a real one", () => {
+    const c = (station?: string | null) => pickContext([rx("a")], rx("a"), "station", 6_640, 1_000, station);
+    expect(c("wwv").station).toBe("wwv");
+    expect(c(null)).not.toHaveProperty("station");
+    expect(c()).not.toHaveProperty("station");
+  });
+
   // Value: protects=a pick time from a session whose clock offset ends in .5 still reaches the server, which takes whole ms only; fails_when=the time is passed through unrounded, so the server drops the context for about half of sessions; why_new=review finding (server-clock offset uses roundTrip / 2); seam=none; no_claim=the offset itself (server-clock tests)
   it("rounds a fractional pick time to whole milliseconds", () => {
     const ctx = pickContext([rx("a")], rx("a"), "listen", 9_580, 1_795_000_000_000.5);

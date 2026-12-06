@@ -13,6 +13,11 @@ import {
   candidateKeyOk,
   namesPriyomStation,
   sitesHeard,
+  MAX_PICK_STATION,
+  PICK_SCHEDULE_WAIT_MS,
+  MAX_PICK_AGE_MS,
+  pickStationAnswered,
+  PICK_STATION_SINCE,
   PICK_IN_SLOT_MS,
   RECEIVER_REPORTS_PER_HOUR,
   REPORTS_PER_HOUR,
@@ -35,6 +40,11 @@ const cache = {
   beaconStatus: null as IbpStatus | null,
   rbn: null as RbnDay | null,
   priyom: null as PriyomTx[] | null,
+  // The Priyom copy every instance shares in the database (readPriyomFeed, #147).
+  priyomFeed: null as PriyomTx[] | null,
+  // When each copy was fetched; unset, just now.
+  priyomAt: undefined as number | undefined,
+  priyomFeedAt: undefined as number | undefined,
 };
 vi.mock("./beacons", async (actual) => ({
   ...(await actual<typeof import("./beacons")>()),
@@ -43,17 +53,34 @@ vi.mock("./beacons", async (actual) => ({
 }));
 vi.mock("./stations", async (actual) => ({
   ...(await actual<typeof import("./stations")>()),
-  getSchedule: vi.fn(async () => ({
-    season: "b26",
-    bundled: false,
-    broadcasts: cache.broadcasts,
-    listed: cache.broadcasts,
-  })),
-  getSites: vi.fn(() => cache.sites),
+  getSchedule: Object.assign(
+    vi.fn(async () => ({ season: "b26", bundled: false, broadcasts: cache.broadcasts, listed: cache.broadcasts })),
+    {
+      peek: vi.fn(() => ({ season: "b26", bundled: false, broadcasts: cache.broadcasts, listed: cache.broadcasts })),
+      refreshing: vi.fn((): Promise<unknown> | null => null),
+      loadPrevious: vi.fn((_atMs: number, _maxAgeMs: number): Promise<unknown> | null => null),
+    },
+  ),
+  getSites: Object.assign(
+    vi.fn(() => cache.sites),
+    { peek: vi.fn(() => cache.sites) },
+  ),
 }));
 vi.mock("./signals", async (actual) => ({
   ...(await actual<typeof import("./signals")>()),
-  getPriyomSchedule: vi.fn(async () => cache.priyom && { transmissions: cache.priyom, fetchedAt: 0 }),
+  getPriyomSchedule: Object.assign(
+    vi.fn(async () => cache.priyom && { transmissions: cache.priyom, fetchedAt: 0 }),
+    { peek: vi.fn(() => cache.priyom && { transmissions: cache.priyom, fetchedAt: cache.priyomAt ?? Date.now() }) },
+  ),
+  readPriyomFeed: vi.fn(
+    async () =>
+      cache.priyomFeed && {
+        transmissions: cache.priyomFeed,
+        fetchedAt: cache.priyomFeedAt ?? Date.now(),
+        trackedSince: 0,
+        changedAt: null,
+      },
+  ),
 }));
 vi.mock("./receivers", async (actual) => ({
   ...(await actual<typeof import("./receivers")>()),
@@ -65,7 +92,7 @@ vi.mock("./receivers", async (actual) => ({
 
 const { appRouter } = await import("@/server/root");
 const { getSchedule, getSites } = await import("./stations");
-const { getPriyomSchedule } = await import("./signals");
+const { getPriyomSchedule, PRIYOM_VOUCH_MS, readPriyomFeed } = await import("./signals");
 const { getReceivers } = await import("./receivers");
 
 /** A broadcast between two UTC times ("HHMM"), daily. */
@@ -96,6 +123,9 @@ beforeEach(() => {
   cache.receivers = [rx("kiwi.example.org"), rx("kiwi.example.org", 8074), rx("other.example")];
   cache.listDown = false;
   cache.sites = new Map();
+  cache.priyomFeed = null;
+  cache.priyomAt = undefined;
+  cache.priyomFeedAt = undefined;
 });
 
 type Context = Awaited<ReturnType<typeof createContext>>;
@@ -488,6 +518,9 @@ describe("reports.submit with Pick best's context (#61)", () => {
     pickLon: -72.6,
     pickSnr: 20,
     pickUsers: 1,
+    pickStation: null,
+    pickStationRefused: null,
+    pickStationRefusedKey: null,
     pickVersion: PICK_CONTEXT_VERSION,
   };
   const pickColumns = Object.keys(stored);
@@ -504,6 +537,321 @@ describe("reports.submit with Pick best's context (#61)", () => {
     const { data, warn } = await submit({ ...valid, pick });
     expect(data).toMatchObject(stored);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  // Value: protects=#61 v18 pickStation keeps only a station the server's schedule has on the air where and when the pick says (a catalog station by the signal question's own rule, a numbers station by the newer of this server's Priyom copy and the one every instance shares in the database (readPriyomFeed), only if fetched within PRIYOM_VOUCH_MS, never fetched here; an EiBi listing at pickedAtMs from that site under that name or another EiBi spelling, never a DRM listing, with none of its listings there then from another site (the server's site table, which can be older than the page's, isn't asked), from this server's live copy for this season, loaded first on a cold server as a page load does (getSchedule), never its bundled fallback, for the season the pick was made in), of a form the page writes (at most MAX_PICK_STATION), never on a source that ranks its own way or before PICK_STATION_SINCE; any other station costs only itself: stored null with pickStationRefused true and, when well formed, pickStationRefusedKey kept for a later re-check, the rest of the context and the answer kept, also when the schedule can't be read; fails_when=a station not on the air there then (another site, another station, outside its hours, a catalog station off that frequency, a numbers station Priyom doesn't have on there then, an EiBi station listed there from two sites at once, a DRM key on the air, a numbers station a cold server refuses though the shared copy has it on, an older copy overruling a newer one, a cold server refusing without loading the live copy, a bundled copy vouching, a failed load failing the answer, a slow EiBi holding the answer past PICK_SCHEDULE_WAIT_MS, a pick naming no EiBi station loading the schedule, a pick checked against now's season rather than its own, a copy past its refresh age vouching or a refresh under way not waited for, a cold server after a season's turn refusing a pick made before it without fetching that season (owner, run 20), a copy older than PRIYOM_VOUCH_MS vouching, a database read that fails the answer, or a real one on there refused) is stored as pickStation, a refused one drops the whole context or is stored as a plain null (read as a listed-SNR run), a well-formed refused key is lost, a malformed one (a control character anywhere, which Postgres TEXT can't hold as NUL) is kept as a key, a station from a site the server's table can't place is refused, a spelling of the listed name is refused, an unreadable schedule fails the answer, or a signal run's or pre-v18 station is stored; why_new=Codex reviews of v18 (any string, then any well-formed key, was trusted; an older site table lost real stations), owner chose the on-air check and the kept refused key in run 14 and the catalog stations' real on-air rule and stationOnDial's one-site rule, the DRM and control-character refusals and no site-table check in run 15 and the shared Priyom record, newer copy first and the age limit in run 16, loading the live schedule on a cold server, never vouching from the bundled one, in run 17, and waiting for it at most PICK_SCHEDULE_WAIT_MS in run 18, never a copy past its refresh age (waiting for its refresh) in run 19, last season's file fetched once on a cold server in run 20 (2026-12-05 to 06); seam=in-memory db, getSchedule, getSchedule.peek, getSites.peek and readPriyomFeed mocked, console.warn spied; no_claim=that the page sends the station it really ranked by, or a numbers station's Priyom slot times
+  it("stores the station a run ranked by only when the schedule has it on the air there, keeping a refused one aside", async () => {
+    cache.broadcasts = [
+      on(9_580, "KBS World Radio", "0000", "2400", "KOR-k"),
+      on(9_580, "New York Radio", "0000", "2400", "USA-bg"),
+      on(9_580, "Late Show", "1300", "1400", "USA-bg"),
+      on(9_580, "Twin Site", "0000", "2400", "USA-bg"),
+      // Another language: listedOn keeps it apart, so the page sees both sites (one language's are merged).
+      { ...on(9_580, "Twin Site", "0000", "2400", "KOR-k"), lang: "K" },
+      on(9_580, "Spread Group", "0000", "2400", "USA-far"),
+      on(9_580, "No Table", "0000", "2400", "USA-qq"),
+      on(9_580, "New York Radio DIGITAL", "0000", "2400", "USA-bg"),
+    ];
+    // This server's site table: USA-far is a group too spread to place, USA-qq isn't in it. It's
+    // never asked (it can be older than the page's): a station from either is kept.
+    cache.sites = new Map([
+      ["USA-bg", { country: "USA", coords: [[40.5, -75.4]] }],
+      ["KOR-k", { country: "KOR", coords: [[37.5, 127]] }],
+      ["USA-far", { country: "USA", coords: [[40.5, -75.4], [34, -118]] }],
+    ]);
+    // The answer here is about KBS World Radio: a station kept is marked as not the answered one.
+    const kept = (station: string) => ({
+      ...stored,
+      pickStation: station,
+      pickStationRefused: null,
+      pickStationRefusedKey: null,
+      pickStationAnswered: false,
+    });
+    const refused = (key: string | null) => ({
+      ...stored,
+      pickStation: null,
+      pickStationRefused: true,
+      pickStationRefusedKey: key,
+      pickStationAnswered: null,
+    });
+    // On the air there then, under its listed name or another EiBi spelling of it.
+    for (const station of [
+      "eibi:New York Radio@USA-bg",
+      "eibi:NEW YORK RADIO@USA-bg",
+      "eibi:Spread Group@USA-far",
+      "eibi:No Table@USA-qq",
+    ]) {
+      const { data } = await submit({ ...valid, pick: { ...pick, station } });
+      expect(data, station).toMatchObject(kept(station));
+    }
+    // Well formed but not on the air there then: the key is kept aside, with the rest of the context.
+    for (const station of [
+      "eibi:New York Radio@USA-zz",
+      "eibi:Radio Free Asia@USA-bg",
+      "eibi:Late Show@USA-bg",
+      "wwv",
+      // On the air there then, but not as the page names one: a DRM listing (never held), or a
+      // station from two sites at once (stationOnDial's rule).
+      "eibi:New York Radio DIGITAL@USA-bg",
+      "eibi:Twin Site@USA-bg",
+    ]) {
+      const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
+      expect(data, station).toMatchObject(refused(station));
+      expect(warn).toHaveBeenCalled();
+    }
+    // A form the page never writes: refused, no key kept.
+    for (const station of [
+      `eibi:${"x".repeat(MAX_PICK_STATION)}@USA-bg`,
+      "New York Radio",
+      "eibi:New York Radio",
+      "eibi:@USA-bg",
+      "no-such-station",
+      "WWV",
+      "eibi: @USA-bg",
+      "eibi:New York Radio @USA-bg",
+      "eibi:New\nYork Radio@USA-bg",
+      // A control character in the site: Postgres TEXT can't hold a NUL, so no such key is kept.
+      "eibi:New York Radio@\u0000x",
+      "eibi:New York Radio@USA\u0001bg",
+    ]) {
+      const { data, warn } = await submit({ ...valid, pick: { ...pick, station } });
+      expect(data, station).toMatchObject(refused(null));
+      expect(warn).toHaveBeenCalled();
+    }
+    // A catalog station with a channel on the frequency; an answer with no schedule of its own
+    // reads this server's copy (peek), and one that can't be read vouches for nothing.
+    const wwv = { ...valid, freqKhz: 10_000, txKind: "signal" as const, txName: "wwv" };
+    const atWwv = { ...pick, freqKhz: 10_000 };
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "wwv" } })).data).toMatchObject({ pickStation: "wwv" });
+    // A catalog station off that frequency, or a numbers station Priyom (this server's copy, never
+    // fetched) doesn't have on the air there at the pick, is refused; one it has is kept.
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "chu" } })).data).toMatchObject(refused("chu"));
+    const e11Tx = { station: "E11", startMs: NOON - 3 * 60_000, khz: 10_000, mode: "usb" as const, summary: "E11" };
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "e11" } })).data).toMatchObject(refused("e11"));
+    cache.priyom = [{ ...e11Tx, startMs: NOON + 60 * 60_000 }];
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "e11" } })).data).toMatchObject(refused("e11"));
+    cache.priyom = [e11Tx];
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "e11" } })).data).toMatchObject({ pickStation: "e11" });
+    expect(vi.mocked(getPriyomSchedule.peek)).toHaveBeenCalled();
+    // A server with no Priyom copy of its own (a cold instance) reads the one every instance
+    // shares in the database, never fetching; of the two, the newer decides, and only one
+    // fetched within PRIYOM_VOUCH_MS vouches.
+    const e11 = { ...wwv, pick: { ...atWwv, station: "e11" } };
+    cache.priyom = null;
+    cache.priyomFeed = [e11Tx];
+    expect((await submit(e11)).data).toMatchObject({ pickStation: "e11" });
+    expect(vi.mocked(getPriyomSchedule)).not.toHaveBeenCalled();
+    const elsewhere = [{ ...e11Tx, startMs: NOON + 60 * 60_000 }];
+    cache.priyom = elsewhere; // This server's copy, newer: the slot moved.
+    cache.priyomFeedAt = NOON - 60 * 60_000;
+    expect((await submit(e11)).data).toMatchObject(refused("e11"));
+    cache.priyomAt = NOON - 2 * 60 * 60_000; // Now the shared record is newer: it decides.
+    expect((await submit(e11)).data).toMatchObject({ pickStation: "e11" });
+    cache.priyom = null; // Only a shared record older than PRIYOM_VOUCH_MS: not vouched.
+    cache.priyomFeedAt = NOON - PRIYOM_VOUCH_MS - 60_000;
+    expect((await submit(e11)).data).toMatchObject(refused("e11"));
+    cache.priyomFeedAt = NOON - PRIYOM_VOUCH_MS;
+    expect((await submit(e11)).data).toMatchObject({ pickStation: "e11" });
+    cache.priyom = [e11Tx]; // Its own, too old, with no shared record.
+    cache.priyomAt = NOON - PRIYOM_VOUCH_MS - 60_000;
+    cache.priyomFeed = null;
+    expect((await submit(e11)).data).toMatchObject(refused("e11"));
+    cache.priyom = null;
+    cache.priyomAt = undefined;
+    cache.priyomFeedAt = undefined;
+    cache.priyomFeed = null;
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "e11" } })).data).toMatchObject(refused("e11"));
+    vi.mocked(readPriyomFeed).mockRejectedValueOnce(new Error("db down"));
+    const feedDown = await submit({ ...wwv, pick: { ...atWwv, station: "e11" } });
+    expect(feedDown.data).toMatchObject(refused("e11"));
+    expect(feedDown.warn).toHaveBeenCalledWith(expect.stringContaining("shared Priyom copy"), expect.any(Error));
+    // A pick naming no numbers station never reads the record.
+    vi.mocked(readPriyomFeed).mockClear();
+    await submit({ ...wwv, pick: { ...atWwv, station: "wwv" } });
+    expect(vi.mocked(readPriyomFeed)).not.toHaveBeenCalled();
+    cache.broadcasts = [on(10_000, "Time Signal", "0000", "2400", "USA-bg")];
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } })).data).toMatchObject({
+      pickStation: "eibi:Time Signal@USA-bg",
+    });
+    // A cold server loads the live copy first, as a page load does (one EiBi fetch, once).
+    type Live = Awaited<ReturnType<typeof getSchedule>>;
+    const live = { season: "b26", bundled: false, broadcasts: cache.broadcasts, listed: cache.broadcasts } as unknown as Live;
+    let loaded = false;
+    vi.mocked(getSchedule.peek).mockImplementation(() => (loaded ? live : null));
+    vi.mocked(getSchedule).mockClear().mockImplementationOnce(async () => ((loaded = true), live));
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } })).data).toMatchObject({
+      pickStation: "eibi:Time Signal@USA-bg",
+    });
+    expect(vi.mocked(getSchedule)).toHaveBeenCalledTimes(1);
+    // Checked against the season the pick was made in (owner, run 18).
+    expect(vi.mocked(getSchedule.peek)).toHaveBeenLastCalledWith(atWwv.pickedAtMs, true);
+    // A copy past its refresh age waits for the refresh under way, within the wait (owner, run 19).
+    loaded = false;
+    let refreshed!: () => void;
+    vi.mocked(getSchedule.refreshing).mockReturnValueOnce(
+      new Promise<void>((resolve) => (refreshed = () => ((loaded = true), resolve()))),
+    );
+    const stale = submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } });
+    await vi.advanceTimersByTimeAsync(PICK_SCHEDULE_WAIT_MS / 2);
+    refreshed();
+    expect((await stale).data).toMatchObject({ pickStation: "eibi:Time Signal@USA-bg" });
+    // A server that started after the season's turn: last season's file, fetched once for a
+    // pick made in it, within the pick age limit (owner, run 20).
+    loaded = false;
+    vi.mocked(getSchedule.loadPrevious).mockImplementationOnce(async () => {
+      loaded = true;
+    });
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } })).data).toMatchObject({
+      pickStation: "eibi:Time Signal@USA-bg",
+    });
+    expect(vi.mocked(getSchedule.loadPrevious)).toHaveBeenLastCalledWith(atWwv.pickedAtMs, MAX_PICK_AGE_MS);
+    // Started beside this season's load, not after it: a slow load of this season leaves
+    // last season's fetch the whole wait (owner, run 21).
+    loaded = false;
+    let thisSeasonLoaded!: () => void;
+    vi.mocked(getSchedule).mockImplementationOnce(
+      () => new Promise((resolve) => (thisSeasonLoaded = () => resolve(live))),
+    );
+    vi.mocked(getSchedule.loadPrevious).mockImplementationOnce(
+      () => new Promise<void>((resolve) => setTimeout(() => ((loaded = true), resolve()), PICK_SCHEDULE_WAIT_MS / 4)),
+    );
+    const beside = submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } });
+    await vi.advanceTimersByTimeAsync(PICK_SCHEDULE_WAIT_MS * 0.9);
+    thisSeasonLoaded();
+    expect((await beside).data).toMatchObject({ pickStation: "eibi:Time Signal@USA-bg" });
+    // This season's load failing outright still waits for last season's.
+    loaded = false;
+    vi.mocked(getSchedule).mockRejectedValueOnce(new Error("EiBi down"));
+    vi.mocked(getSchedule.loadPrevious).mockImplementationOnce(
+      () => new Promise<void>((resolve) => setTimeout(() => ((loaded = true), resolve()), PICK_SCHEDULE_WAIT_MS / 4)),
+    );
+    const failed = submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } });
+    await vi.advanceTimersByTimeAsync(PICK_SCHEDULE_WAIT_MS / 2);
+    expect((await failed).data).toMatchObject({ pickStation: "eibi:Time Signal@USA-bg" });
+    // Its fetch failing: refused, key kept, the answer kept.
+    loaded = false;
+    vi.mocked(getSchedule.loadPrevious).mockRejectedValueOnce(new Error("no a26 file"));
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } })).data).toMatchObject({
+      pickStation: null,
+      pickStationRefused: true,
+      pickStationRefusedKey: "eibi:Time Signal@USA-bg",
+    });
+    loaded = true;
+    // No live copy to be had (the fetch failed: getSchedule's bundled copy is never asked), none.
+    loaded = false;
+    vi.mocked(getSchedule).mockImplementationOnce(async () => ({ ...live, bundled: true }));
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } })).data).toMatchObject({
+      pickStation: null,
+      pickStationRefused: true,
+      pickStationRefusedKey: "eibi:Time Signal@USA-bg",
+    });
+    // EiBi slow: the answer waits PICK_SCHEDULE_WAIT_MS at most, then refuses (key kept).
+    vi.mocked(getSchedule).mockImplementationOnce(() => new Promise(() => {}));
+    const slow = submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } });
+    await vi.advanceTimersByTimeAsync(PICK_SCHEDULE_WAIT_MS);
+    expect((await slow).data).toMatchObject({
+      pickStation: null,
+      pickStationRefused: true,
+      pickStationRefusedKey: "eibi:Time Signal@USA-bg",
+    });
+    vi.mocked(getSchedule).mockRejectedValueOnce(new Error("eibispace down"));
+    const down = await submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } });
+    expect(down.data).toMatchObject({ pickStation: null, pickStationRefused: true });
+    expect(down.warn).toHaveBeenCalledWith(expect.stringContaining("load the schedule"), expect.any(Error));
+    vi.mocked(getSchedule.peek).mockImplementation(() => ({ ...live, broadcasts: cache.broadcasts, listed: cache.broadcasts }));
+    // A pick naming no EiBi station loads no schedule (no EiBi traffic added).
+    vi.mocked(getSchedule).mockClear();
+    await submit({ ...wwv, pick: { ...atWwv, station: "wwv" } });
+    expect(vi.mocked(getSchedule)).not.toHaveBeenCalled();
+    vi.mocked(getSchedule.peek).mockImplementationOnce(() => {
+      throw new Error("no schedule");
+    });
+    expect((await submit({ ...wwv, pick: { ...atWwv, station: "eibi:Time Signal@USA-bg" } })).data).toMatchObject({
+      pickStation: null,
+      pickStationRefused: true,
+      pickStationRefusedKey: "eibi:Time Signal@USA-bg",
+    });
+    // A station on a source that ranks its own way, or before version 18, is forged: the context goes.
+    cache.broadcasts = [on(9_580, "KBS World Radio", "0000", "2400", "KOR-k")];
+    const own = await submit({ ...valid, pick: { ...pick, pickSource: "signal", station: "wwv" } });
+    for (const k of pickColumns) expect(own.data).not.toHaveProperty(k);
+    for (const version of [PICK_STATION_SINCE - 1, undefined]) {
+      const early = await submit({ ...valid, pick: { ...pick, version, station: "wwv" } });
+      for (const k of pickColumns) expect(early.data, String(version)).not.toHaveProperty(k);
+    }
+  });
+
+  // Value: protects=#61 v18 pickStationAnswered marks a vouched pick station true when it is one of the stations the answer is about (a signal answer's slug, a group answer's slugs, one of an EiBi answer's " / " names under any EiBi spelling with DRM kept apart, or the catalog station EiBi's name is), false when it isn't (a real held pick on a WWV/WWVH group frequency, or a station a forged client named), and null when no station is stored; a false is never refused (owner, 2026-12-06 run 20: mark, don't refuse); fails_when=a station under another spelling, in a multi-name question or by its catalog/EiBi name is marked false, a station not answered about is marked true, a refused or absent station gets true/false, or a mismatch refuses the station; why_new=Codex Step 11 review of run 20 (a forged client could store another on-air station as vouched), owner chose the marker after real mismatches were found; seam=in-memory db, schedule mocked; no_claim=that a true marker proves the page ranked by that station
+  it("marks whether a pick station is one the answer is about, refusing none", async () => {
+    const answered = (slugs: string[], eibi: string[]) => ({ slugs, eibi });
+    // Unit: the comparison.
+    expect(pickStationAnswered("wwv", answered(["wwvh", "wwv"], []))).toBe(true);
+    expect(pickStationAnswered("wwv", answered(["wwvh"], []))).toBe(false);
+    expect(pickStationAnswered("eibi:New York Radio@USA-bg", answered([], ["KBS World Radio", "NEW YORK RADIO"]))).toBe(true);
+    expect(pickStationAnswered("eibi:New York Radio@USA-bg", answered([], ["KBS World Radio"]))).toBe(false);
+    expect(pickStationAnswered("eibi:New York Radio DIGITAL@USA-bg", answered([], ["New York Radio"]))).toBe(false);
+    expect(pickStationAnswered("eibi:BPM Xian@CHN-p", answered(["wwv", "wwvh"], []))).toBe(false);
+    const wwvName = findStation("wwv")!.eibi![0]!;
+    expect(pickStationAnswered("wwv", answered([], [wwvName]))).toBe(true);
+    expect(pickStationAnswered(`eibi:${wwvName}@USA-ftc`, answered(["wwv"], []))).toBe(true);
+    // Stored: an EiBi answer naming the pick's station (another spelling, among others) is true.
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { caller, receptionReport } = setup();
+    cache.broadcasts = [
+      on(9_580, "KBS World Radio", "0000", "2400", "KOR-k"),
+      on(9_580, "New York Radio", "0000", "2400", "USA-bg"),
+    ];
+    const last = () => receptionReport.create.mock.lastCall![0].data as Record<string, unknown>;
+    const as = (n: number) => `0f8fad5b-d9cb-469f-a165-7086772895${String(n).padStart(2, "0")}`;
+    // (The pick holds another EiBi spelling of a station the question names.)
+    await caller.reports.submit({
+      ...valid,
+      listenerId: as(1),
+      txName: "KBS World Radio / New York Radio",
+      pick: { ...pick, station: "eibi:NEW YORK RADIO@USA-bg" },
+    });
+    expect(last()).toMatchObject({ pickStation: "eibi:NEW YORK RADIO@USA-bg", pickStationAnswered: true });
+    // Not answered about: kept, marked false.
+    await caller.reports.submit({ ...valid, listenerId: as(2), pick: { ...pick, station: "eibi:New York Radio@USA-bg" } });
+    expect(last()).toMatchObject({ pickStation: "eibi:New York Radio@USA-bg", pickStationAnswered: false });
+    // No station: null.
+    await caller.reports.submit({ ...valid, listenerId: as(3), pick });
+    expect(last()).toMatchObject({ pickStation: null, pickStationAnswered: null });
+  });
+
+  // Value: protects=a pick station's lookups (a cold server's schedule load, Priyom's shared record) run only for an answer the rate limits take, and the limits are counted again after them, so a repeat of the same answer sent while the first waited on its lookups is refused, not stored twice; fails_when=a report the limits refuse still loads the schedule or reads the database, or two quick copies of one answer both pass the duplicate check across the lookups and both are saved; why_new=run 19 (adversarial: the lookups widened the duplicate check's gap; owner chose to close it and asked that refused reports never run them, 2026-12-06); seam=in-memory db, getSchedule mocked with held loads; no_claim=Postgres transaction isolation
+  it("looks a pick station up only for an answer the limits take, then counts again", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { caller, receptionReport } = setup();
+    cache.broadcasts = [on(10_000, "Time Signal", "0000", "2400", "USA-bg")];
+    const input = {
+      ...valid,
+      freqKhz: 10_000,
+      txKind: "signal" as const,
+      txName: "wwv",
+      pick: { ...pick, freqKhz: 10_000, station: "eibi:Time Signal@USA-bg" },
+    };
+    const held: (() => void)[] = [];
+    const hold = () => new Promise<never>((resolve) => held.push(() => resolve(undefined as never)));
+    vi.mocked(getSchedule).mockClear().mockImplementationOnce(hold).mockImplementationOnce(hold);
+    // Two copies of one answer at once: both pass the first count while their lookups wait.
+    const first = caller.reports.submit(input);
+    const second = caller.reports.submit(input);
+    for (let i = 0; i < 50 && held.length < 2; i++) await Promise.resolve();
+    expect(held).toHaveLength(2);
+    held[0]!();
+    await expect(first).resolves.toEqual({ accepted: true });
+    held[1]!();
+    await expect(second).resolves.toEqual({ accepted: false });
+    expect(receptionReport.create).toHaveBeenCalledTimes(1);
+    // A third, refused by the limits at once, looks nothing up.
+    vi.mocked(getSchedule).mockClear();
+    vi.mocked(readPriyomFeed).mockClear();
+    await expect(caller.reports.submit({ ...input, pick: { ...input.pick, station: "e11" } })).resolves.toEqual({
+      accepted: false,
+    });
+    expect(vi.mocked(getSchedule)).not.toHaveBeenCalled();
+    expect(vi.mocked(readPriyomFeed)).not.toHaveBeenCalled();
   });
 
   // Value: protects=a pick started from station search's Pick best button, a GhostNet row's Listen, a row of the on-now list (browse), a signal station's Listen, or a NAVTEX frequency button (#216) is stored with its own source, so #61 can tell those runs apart; fails_when="search", "ghostnet", "browse", "signal" or "navtex" is missing from the sources the server takes (the answer loses its context) or is stored as another source; why_new=station search design 6bA, GhostNet owner D3/D11, then #109/#110 eng D9, then #99/#100, then #216; seam=in-memory db; no_claim=Postgres
@@ -598,9 +946,9 @@ describe("reports.submit with Pick best's context (#61)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // Value: protects=a tab opened before the round 2, clock, round 3, scheduled clock, station search, GhostNet, on-now browse, signal stations, held-last, station pages, NAVTEX, path-offer, utility-reach, World map or station-follow deploy still sends version 2 to 16; its context is kept and stored as sent, so the replay can tell it from version 17; fails_when=the server accepts only the current version (old tabs lose context) or rewrites the version it stores; why_new=round 2 raised PICK_CONTEXT_VERSION to 3, the monotonic clock to 4, round 3 to 5, the scheduled clock to 6, station search's "search" source to 7, GhostNet's "ghostnet" source to 8, on-now browse's "browse" source to 9, signal stations' "signal" source to 10, held-last ordering (#155) to 11, station pages' "station" source (#129) to 12, NAVTEX's "navtex" source (#216) to 13, the better-receiver offer's transmitter-path runs to 14, the Find a station pick and utility reach to 15, the World map's "map" source to 16, keeping context only for the station a run was ranked for to 17; seam=in-memory db; no_claim=Postgres
-  it.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])("keeps context from a tab on earlier version %i, storing that version", async (version) => { // pregate-literal: PICK_CONTEXT_VERSION=16 an earlier version on purpose
-    expect(PICK_CONTEXT_VERSION).toBe(17);
+  // Value: protects=a tab opened before the round 2, clock, round 3, scheduled clock, station search, GhostNet, on-now browse, signal stations, held-last, station pages, NAVTEX, path-offer, utility-reach, World map, station-follow or station-link deploy still sends version 2 to 17; its context is kept and stored as sent, so the replay can tell it from version 18; fails_when=the server accepts only the current version (old tabs lose context) or rewrites the version it stores; why_new=round 2 raised PICK_CONTEXT_VERSION to 3, the monotonic clock to 4, round 3 to 5, the scheduled clock to 6, station search's "search" source to 7, GhostNet's "ghostnet" source to 8, on-now browse's "browse" source to 9, signal stations' "signal" source to 10, held-last ordering (#155) to 11, station pages' "station" source (#129) to 12, NAVTEX's "navtex" source (#216) to 13, the better-receiver offer's transmitter-path runs to 14, the Find a station pick and utility reach to 15, the World map's "map" source to 16, keeping context only for the station a run was ranked for to 17; seam=in-memory db; no_claim=Postgres
+  it.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])("keeps context from a tab on earlier version %i, storing that version", async (version) => { // pregate-literal: PICK_CONTEXT_VERSION=17 an earlier version on purpose
+    expect(PICK_CONTEXT_VERSION).toBe(18);
     const { data, warn } = await submit({ ...valid, pick: { ...pick, version } });
     expect(data).toMatchObject({ ...stored, pickVersion: version });
     expect(warn).not.toHaveBeenCalled();
@@ -1150,6 +1498,32 @@ describe("a shared-frequency report (#150)", () => {
       caller.reports.submitGroup({ ...group, freqKhz: 15_000, pick: { ...pick, freqKhz: 15_000, rankPos: 1.5, pickSource: "search" } }),
     ).resolves.toEqual({ accepted: true });
     expect(warn).toHaveBeenCalledWith("reports.submitGroup: dropped malformed pick context:", "rankPos");
+  });
+
+  // Value: protects=#61 v18 a group answer's rows mark a vouched pick station true when it is one of the group's stations (a held WWV) and false when it isn't (a held EiBi station sharing the frequency, as BPM Xian does WWV's 10 MHz, which is real and kept), never refusing either (owner, 2026-12-06 run 20); fails_when=a group's own station is marked false, another station on the frequency true, or a mismatch refused; why_new=Codex Step 11 review of run 20, owner chose the marker; seam=in-memory db, schedule mocked; no_claim=that the page ranked by that station
+  it("marks a group answer's pick station by whether it is one of the group", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    cache.broadcasts = [on(10_000, "BPM Xian", "0000", "2400", "CHN-p")];
+    const pick = {
+      version: PICK_CONTEXT_VERSION,
+      pickedAtMs: NOON - 90_000,
+      pickSource: "search" as const,
+      rankPos: 0,
+      candidates: ["kiwi.example.org:8073"],
+      freqKhz: 10_000,
+      snr: 20,
+      users: 1,
+    };
+    const { caller, receptionReport } = setup();
+    await caller.reports.submitGroup({ ...group, pick: { ...pick, station: "wwv" } });
+    for (const r of rowsOf(receptionReport.createMany)) expect(r).toMatchObject({ pickStation: "wwv", pickStationAnswered: true });
+    await caller.reports.submitGroup({
+      ...group,
+      listenerId: "0f8fad5b-d9cb-469f-a165-708677289501",
+      pick: { ...pick, station: "eibi:BPM Xian@CHN-p" },
+    });
+    for (const r of rowsOf(receptionReport.createMany))
+      expect(r).toMatchObject({ pickStation: "eibi:BPM Xian@CHN-p", pickStationAnswered: false });
   });
 
   // Value: protects=a WWV/WWVH answer never waits on Priyom's schedule (a fresh server's first fetch can take 10 s), as a single WWV answer doesn't; fails_when=submitGroup fetches Priyom for every group, so a slow or unreachable Priyom delays or times out answers that don't depend on it; why_new=#150 review; seam=getPriyomSchedule mocked; no_claim=Priyom's latency

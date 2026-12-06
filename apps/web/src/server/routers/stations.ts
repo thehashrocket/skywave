@@ -106,11 +106,16 @@ export function scheduleSource({
   onFresh,
 }: Options = {}) {
   let cached: Cached | null = null;
+  /** The live copy of the season before cached's, once the season has turned: peek's, for older picks. */
+  let previous: Cached | null = null;
   /** Live fetches onFresh has been given, so each runs it once. */
   const noted = new WeakSet<Cached>();
   let fallback: Cached | null = null;
   let inflight: Promise<Cached> | null = null;
   let lastFailureAt: number | null = null;
+  /** A fetch of the season before now's (loadPrevious), and when the last one failed. */
+  let previousInflight: Promise<Cached> | null = null;
+  let previousFailureAt: number | null = null;
 
   async function refresh(): Promise<Cached> {
     const season = seasonFor(now());
@@ -130,6 +135,8 @@ export function scheduleSource({
     inflight ??= refresh()
       .then(
         (schedule) => {
+          // Last season's copy stays for a pick made before the turn (owner, 2026-12-06 run 19).
+          if (cached && cached.season !== schedule.season) previous = cached;
           cached = schedule;
           lastFailureAt = null;
           return schedule;
@@ -161,7 +168,64 @@ export function scheduleSource({
       .catch((error: unknown) => console.warn("stations.seen: not recorded:", error));
   }
 
-  return async function get(): Promise<ListedSchedule> {
+  /**
+   * The live copy this server has for the season of `atMs` (now by default), never starting
+   * a fetch: a report's pick-station check (owner, 2026-12-05 run 14), asked for the season
+   * the pick was made in, which near a season's turn needn't be now's (owner, run 18). Null
+   * on a server that hasn't fetched one yet, or holds another season's: the bundled copy can
+   * be months old, so a station isn't vouched from it (owner, 2026-12-05 run 17). Once a
+   * refresh has brought the next season, the last season's live copy still answers for a
+   * time in it (owner, 2026-12-06 run 19). `fresh` asks for this season's copy only within
+   * its refresh age (TTL_MS), as a pick station's check does (owner, run 19): one past it
+   * waits for its refresh. A season that has ended doesn't change, so its copy has no age.
+   */
+  function peek(atMs: number = now(), fresh = false): ListedSchedule | null {
+    const season = seasonFor(atMs);
+    if (cached?.season === season)
+      return !fresh || season !== seasonFor(now()) || now() - cached.fetchedAt < TTL_MS ? strip(cached) : null;
+    return previous?.season === season ? strip(previous) : null;
+  }
+
+  /** The refresh under way, if any (it rejects if the fetch fails): a pick station's check may wait for it. */
+  function refreshing(): Promise<unknown> | null {
+    return inflight;
+  }
+
+  /**
+   * On a server that started after a season's turn, the season before now's, fetched once
+   * from EiBi for a pick made in it (owner, 2026-12-06 run 20): only when `atMs` is in that
+   * season and at most `maxAgeMs` ago (a report's pick age limit), so no pick can ask for an
+   * older one, and never while a fetch of it is under way or failed within RETRY_AFTER_MS.
+   * Kept as `previous`, for peek; never given to onFresh (the station pages and change log
+   * follow the current season). Null when there's nothing to fetch; rejects if the fetch fails.
+   */
+  function loadPrevious(atMs: number, maxAgeMs: number): Promise<unknown> | null {
+    const t = now();
+    const season = seasonFor(atMs);
+    if (t - atMs > maxAgeMs || atMs > t || season === seasonFor(t) || season !== seasonFor(t - maxAgeMs)) return null;
+    if (previous?.season === season || cached?.season === season) return null;
+    if (previousInflight) return previousInflight;
+    if (previousFailureAt !== null && t - previousFailureAt < RETRY_AFTER_MS) return null;
+    previousInflight = fetchLatin1(fetchImpl, scheduleUrl(season), "EiBi schedule")
+      .then(
+        (csv) => {
+          const copy: Cached = { ...fromCsv(csv, season, targets), bundled: false, fetchedAt: now() };
+          if (previous?.season !== season && cached?.season !== season) previous = copy;
+          previousFailureAt = null;
+          return copy;
+        },
+        (error: unknown) => {
+          previousFailureAt = now();
+          throw error;
+        },
+      )
+      .finally(() => {
+        previousInflight = null;
+      });
+    return previousInflight;
+  }
+
+  async function get(): Promise<ListedSchedule> {
     const t = now();
     if (cached && t - cached.fetchedAt < TTL_MS && cached.season === seasonFor(t)) return strip(cached);
     const backingOff = lastFailureAt !== null && t - lastFailureAt < RETRY_AFTER_MS;
@@ -191,7 +255,8 @@ export function scheduleSource({
       }
     }
     return strip(bundledCopy());
-  };
+  }
+  return Object.assign(get, { peek, refreshing, loadPrevious });
 }
 
 /**

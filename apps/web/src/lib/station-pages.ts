@@ -113,9 +113,27 @@ export function stationPageHref(name: string): string {
   return catalog ? `/signals/${catalog.slug}` : `/stations/${stationSlug(name)}`;
 }
 
-/** Listen on a page row: opens skywave tuned to it, offering Pick best (`pick=1`); nothing plays until a click. */
-export function stationListenHref(row: Pick<StationRow, "khz" | "mode">): string {
-  return buildShareLink("/", { freqKhz: row.khz, mode: row.mode, pick: true });
+/**
+ * Whether a schedule row is the held station's: its own spelling, or (an EiBi row)
+ * another spelling one station page covers, as stationSlug folds them. A station
+ * page's Pick best holds the first spelling on the air, so the rest must count too
+ * (owner, 2026-12-05). A DRM listing ("BBC DIGITAL") shares its page but isn't one
+ * of an analogue hold's spellings, nor the reverse: a KiwiSDR can't decode DRM, so
+ * a run ranked for it would be ranked for a station the listener can't hear (#61).
+ */
+export function heldStationRow(row: { station: string; source?: string }, held: string): boolean {
+  if (row.station === held) return true;
+  if (row.source !== "eibi" || groupName(row.station).drm !== groupName(held).drm) return false;
+  return stationSlug(row.station) === stationSlug(held);
+}
+
+/**
+ * Listen on a page row: opens skywave tuned to it, offering Pick best (`pick=1`);
+ * nothing plays until a click. `slug` names the page's station (`st`), so on a
+ * frequency several share, Pick best judges this one.
+ */
+export function stationListenHref(row: Pick<StationRow, "khz" | "mode">, slug: string): string {
+  return buildShareLink("/", { freqKhz: row.khz, mode: row.mode, pick: true, station: slug });
 }
 
 /** What makes a row one slot: everything it shows but its targets, which merge. Unique within a station. */

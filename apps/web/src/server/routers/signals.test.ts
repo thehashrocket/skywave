@@ -43,6 +43,18 @@ function setup() {
 }
 
 describe("priyomScheduleSource", () => {
+  // Value: protects=getPriyomSchedule.peek (a report's pick-station check for numbers stations, #61 v18) reads the copy this server has, null before any fetch and the fetched one after, and never starts or schedules a fetch itself; fails_when=peek fetches from Priyom on a report, or ignores the fetched copy; why_new=run 15 (owner: check numbers stations against the server's Priyom copy without a fetch, 2026-12-05); seam=fetch, clock and defer injected; no_claim=instances sharing a copy (the shared PriyomFeed record isn't read)
+  it("peeks at the copy it has without fetching", async () => {
+    const { get, fetchImpl, defer } = setup();
+    expect(get.peek()).toBeNull();
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(defer).not.toHaveBeenCalled();
+    const fetched = await get();
+    const calls = fetchImpl.mock.calls.length;
+    expect(get.peek()).toBe(fetched);
+    expect(fetchImpl.mock.calls.length).toBe(calls);
+  });
+
   // Value: protects=the week is fetched as PRIYOM_SLICES slices without following redirects, merged with duplicates dropped, cut down to the catalog's stations (E07, E11, S06, S11a, M12, and F06a filed under F06 with its designator kept, #148; not V13, M14, F03), and cached for hours; fails_when=the page gets every Priyom station, F06a is dropped or loses its designator, slices double up, or every request refetches; why_new=new feed (#98), F06a decision (#148); seam=fetch; no_claim=Priyom's availability
   it("fetches the week, keeps the catalog's stations, and caches it", async () => {
     const { get, fetchImpl, advance } = setup();
