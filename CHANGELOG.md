@@ -2,6 +2,15 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.79.0.0] - 2026-12-06 ([#263](https://github.com/thehashrocket/skywave/issues/263))
+
+### Added
+- **The station under the readout now says whose station it is and, for a relay, where it's sent from.** "BBC (United Kingdom) · English · from Cyprus" on a frequency the BBC relays through Cyprus; a domestic broadcaster names its country once ("Radio Romania (Romania) · Romanian"). The country is EiBi's broadcaster column, so a relay never reads as the relay country's station. A country EiBi's README doesn't name is left out rather than shown as a code.
+- **Find a station rows name the broadcaster's country too,** beside the station ("BBC (United Kingdom) · English"), with the transmitter's country before the target area when it's another one ("from Cyprus to South Asia"). Screen readers hear both. Numbers and time stations take the country their EiBi rows agree on, or none.
+
+### Changed
+- **The schedule the page loads carries each row's country,** about 7 KB more gzipped on the bundled b26 snapshot (98.5 to 105.5 KB). No change on the radio service or to saved reception answers.
+
 ## [0.78.0.0] - 2026-12-06
 
 ### Changed

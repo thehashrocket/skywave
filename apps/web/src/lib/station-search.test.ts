@@ -236,3 +236,22 @@ describe("station search", () => {
     expect(find(schedule, "", friday, "b26", { area: { code: "Oc" }, language: NO_FILTERS.language }).found).toEqual([]);
   });
 });
+
+describe("station search places (#263)", () => {
+  // Value: protects=a found row carries the broadcaster and transmitter countries its listings agree on, and none where merged listings disagree, so Find a station never names a country one of its listings lacks; fails_when=a merged row takes the first listing's country when another listing's differs or has none; why_new=#263; seam=findBroadcasts; no_claim=EiBi's own accuracy
+  it("keeps a country only when every merged listing gives it", () => {
+    const found = find(
+      [
+        b("BBC", 9410, "1100", "1300", { country: "G", siteCountry: "CYP" }),
+        b("BBC", 9410, "1100", "1300", { country: "G", siteCountry: "CYP", target: "ME" }),
+        b("Trans World Radio", 9500, "1100", "1300", { country: "GUM" }),
+        b("Trans World Radio", 9500, "1100", "1300", { country: "SWZ", siteCountry: "AFS", target: "SAf" }),
+      ],
+      "",
+    ).found;
+    expect(found.map((f) => [f.station, f.country, f.siteCountry])).toEqual([
+      ["BBC", "G", "CYP"],
+      ["Trans World Radio", undefined, undefined],
+    ]);
+  });
+});

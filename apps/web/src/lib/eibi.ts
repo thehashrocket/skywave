@@ -25,6 +25,19 @@ export type Broadcast = {
   /** Target-area code ("Eu", "NAm"...). */
   target: string;
   /**
+   * The broadcaster's country: EiBi's ITU column ("G" for the BBC, "J" for NHK),
+   * which the schedule's `countryNames` names. Not where the transmitter stands
+   * (`site`): the BBC relayed through Cyprus is still "G" (#263). On every EiBi
+   * row; absent on rows on-air.ts builds from Priyom or the catalog, which have none.
+   */
+  country?: string;
+  /**
+   * The ITU code of the country the transmitter stands in, when EiBi says it's
+   * another than `country` (the BBC's "/CYP" relay: "CYP"), placed or not (#263).
+   * Taken from the site key, so the page gets the country without the site key.
+   */
+  siteCountry?: string;
+  /**
    * Dates it runs between, "DDMM" each, any year: a window that may wrap New
    * Year. `from` is kept only as half of a window (see parseEibi); `to` alone
    * ends a lasting entry.
@@ -49,17 +62,24 @@ export type Broadcast = {
 };
 
 /**
- * A broadcast as the server keeps it: with the row's country (EiBi's ITU
- * column) and transmitter site key (absent when the Remarks column isn't a
- * site code). The page gets `forPage`'s plain `Broadcast`s; the schedule route
- * adds placed sites back (stations.ts forPageSchedule; #72 D7/D13 kept them
- * server-only until the owner opened them for the better-receiver offer).
+ * A broadcast as the server keeps it: always with the row's country (EiBi's ITU
+ * column), and with its transmitter site key (absent when the Remarks column
+ * isn't a site code). The page gets `forPage`'s copy, country and all (#263
+ * reversed #72's server-only country); the schedule route adds placed sites
+ * back (stations.ts forPageSchedule; #72 D7/D13 kept sites server-only until
+ * the owner opened them for the better-receiver offer).
  */
 export type ListedBroadcast = Broadcast & { country: string };
 
-/** A listed broadcast as the page gets it, before the schedule route places its site. */
-export function forPage({ country: _c, site: _s, ...b }: ListedBroadcast): Broadcast {
-  return b;
+/**
+ * A listed broadcast as the page gets it, before the schedule route places its
+ * site: without the site key, but with the site's country when it's another
+ * than the broadcaster's (#263).
+ */
+export function forPage({ site, ...b }: ListedBroadcast): Broadcast {
+  // A site key starts with its host's ITU code: "CYP", "RUS-s", "KOR-k" (eibi-sites.ts siteKey).
+  const host = site?.split("-")[0];
+  return host && host !== b.country ? { ...b, siteCountry: host } : b;
 }
 
 /** The season a moment falls in: "a26" (summer, from the last Sunday of March) or "b26" (winter, from the last Sunday of October). */
@@ -423,10 +443,42 @@ export function languageNames(codes: string): string {
 /** The mark on a season-schedule row standing in for Priyom's (#148). */
 export const UNCONFIRMED = "season schedule, not confirmed";
 
-/** One broadcast as "KBS World Radio · English", marked when it stands in for Priyom's. */
-export function describe(b: Broadcast): string {
+/**
+ * What the page knows to name a broadcast's countries with (stations.schedule):
+ * their names by ITU code. Missing from an older server.
+ */
+export type PlaceNames = { countryNames?: Readonly<Record<string, string>> };
+
+/**
+ * Where a broadcast is from, as names (#263): the broadcaster's country, and
+ * the transmitter's country when EiBi lists it in another ("from Cyprus" for
+ * the BBC's relay there). Each is left out when the page has no name for it:
+ * never a code, never a guess.
+ */
+export function placesOf(b: Pick<Broadcast, "country" | "siteCountry">, names: PlaceNames | undefined): { country?: string; from?: string } {
+  const named = (code: string | undefined) =>
+    code !== undefined && names?.countryNames && Object.hasOwn(names.countryNames, code) ? names.countryNames[code] : undefined;
+  const country = named(b.country);
+  const from = named(b.siteCountry);
+  return { ...(country && { country }), ...(from && from !== country && { from }) };
+}
+
+/** A station's name with its country, "BBC (United Kingdom)"; the name alone without one. */
+export function withCountry(station: string, country: string | undefined): string {
+  return country ? `${station} (${country})` : station;
+}
+
+/**
+ * One broadcast as "KBS World Radio (South Korea) · English", with "· from
+ * Cyprus" when the transmitter is in another country than the broadcaster's
+ * (#263), marked when it stands in for Priyom's. Without `names`, the station
+ * and language alone.
+ */
+export function describe(b: Broadcast, names?: PlaceNames): string {
+  const { country, from } = placesOf(b, names);
   const lang = languageNames(b.lang);
-  const text = lang ? `${b.station} · ${lang}` : b.station;
+  const parts = [withCountry(b.station, country), lang, from && `from ${from}`].filter(Boolean);
+  const text = parts.join(" · ");
   return b.unconfirmed ? `${text} (${UNCONFIRMED})` : text;
 }
 
@@ -455,13 +507,14 @@ export type StationLine = { text: string; all: string; station: string };
  * A line for what's scheduled on a frequency: the first broadcast, and how
  * many more share it. Null if nothing is.
  */
-export function stationLine(broadcasts: readonly Broadcast[]): StationLine | null {
+export function stationLine(broadcasts: readonly Broadcast[], names?: PlaceNames): StationLine | null {
   const first = broadcasts[0];
   if (!first) return null;
   const more = broadcasts.length - 1;
+  const line = (b: Broadcast) => describe(b, names);
   return {
-    text: more > 0 ? `${describe(first)} +${more} more` : describe(first),
-    all: broadcasts.map(describe).join("\n"),
+    text: more > 0 ? `${line(first)} +${more} more` : line(first),
+    all: broadcasts.map(line).join("\n"),
     station: first.station,
   };
 }
