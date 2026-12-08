@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Broadcast } from "@/lib/eibi";
+import { TAB_IDS } from "@/lib/listen-tabs";
+import { ListenTabs } from "./ListenTabs";
 import { PHONE_ROWS } from "./SignalList";
 import { ANNOUNCE_DELAY_MS, FILTERS_KEY, PAGE_ROWS, type SearchSchedule, StationSearch } from "./StationSearch";
 
@@ -695,5 +697,37 @@ describe("StationSearch", () => {
     fireEvent.click(languagesButton());
     fireEvent.click(screen.getByLabelText("French"));
     expect(screen.getByRole("button", { name: "Languages French" })).toBeTruthy();
+  });
+});
+
+describe("StationSearch in the tab row (#242)", () => {
+  // Value: protects=while another tab is shown, the Find a station tab says what its list holds: how many are on now with its filters named, or the name typed, trimmed and quoted; and nothing while the schedule is still loading; fails_when=the tail drops the filters, counts the wrong list, shows a typed name untrimmed or a count while browsing a search, or guesses "0 on now" before the schedule loads; why_new=coverage audit (#242): Find a station's tail (useTabTail("find")) had no test, as its fold tail had none before; seam=ListenTabs render; no_claim=the status line's wording (tests above)
+  it("summarises the list on its tab while another tab is shown", () => {
+    const props: Props = {
+      schedule: SCHEDULE,
+      loadFailed: false,
+      onRetry: vi.fn(),
+      clock: NOW,
+      freqKhz: 9410,
+      strong: null,
+      idle: false,
+      onTune: vi.fn(),
+      onPickBest: vi.fn(),
+    };
+    const inTabs = (over: Partial<Props> = {}) => (
+      <ListenTabs tabs={TAB_IDS} selected="saved" onSelect={() => {}} onReveal={() => {}}>
+        <StationSearch {...props} {...over} />
+      </ListenTabs>
+    );
+    const tail = () => screen.getByRole("tab", { name: "Find a station" }).textContent;
+    const view = render(inTabs({ schedule: undefined }));
+    expect(tail()).toBe("Find a station");
+    view.rerender(inTabs());
+    expect(document.getElementById("listen-panel-find")!.hidden).toBe(true);
+    expect(tail()).toBe("Find a station · 3 on now");
+    pickArea("code:Eu");
+    expect(tail()).toBe("Find a station · 1 on now to Europe");
+    fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "  bbc " } });
+    expect(tail()).toBe("Find a station · “bbc”");
   });
 });

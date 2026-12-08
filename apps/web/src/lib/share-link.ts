@@ -1,5 +1,6 @@
 import { inTuneRange, isMode, type Mode } from "@/lib/radio-types";
 import { formatHostPort, parseReceiver } from "@/lib/receiver";
+import { isTabId, type ListenTabId } from "@/lib/listen-tabs";
 import { findStation } from "@/lib/signal-stations";
 
 /**
@@ -11,7 +12,8 @@ import { findStation } from "@/lib/signal-stations";
  * `&pick=1` (with `f`) offers Pick best for the frequency, whatever receiver
  * is pinned: a station page's Listen (#129). `&st=<slug>` (only with it) names
  * that page's broadcaster, so on a frequency several share, Pick best judges
- * that one, as a Find a station pick does.
+ * that one, as a Find a station pick does. `&tab=<id>` opens that tab of the
+ * panel under the waterfall (#242, lib/listen-tabs) for that visit only.
  * A link never starts audio: browsers only allow that after a click.
  */
 export type SharedTuning = {
@@ -24,6 +26,8 @@ export type SharedTuning = {
   pick?: true;
   /** The broadcaster page's slug that offered it (`/stations/<slug>`); only with pick. */
   station?: string;
+  /** The panel tab to open for this visit (#242). */
+  tab?: ListenTabId;
 };
 
 // Longer than any DNS name: refused rather than shown or dialed.
@@ -71,7 +75,9 @@ export function parseShareLink(search: string): SharedTuning | null {
     const st = q.get("st")?.trim().toLowerCase();
     if (st && st.length <= STATION_SLUG_MAX && STATION_SLUG.test(st)) out.station = st;
   }
-  return out.freqKhz === undefined && out.mode === undefined && !out.receiver && !out.signal ? null : out;
+  const tab = q.get("tab")?.trim().toLowerCase();
+  if (isTabId(tab)) out.tab = tab;
+  return out.freqKhz === undefined && out.mode === undefined && !out.receiver && !out.signal && !out.tab ? null : out;
 }
 
 /** A link to `base` (origin and path) that opens tuned like this. */
@@ -85,6 +91,8 @@ export function buildShareLink(
     pick?: boolean;
     /** Written only with pick. */
     station?: string | null;
+    /** No caller sets it yet (Copy link shares tuning, not a tab): for links made to open a tab (#242). */
+    tab?: ListenTabId | null;
   },
 ): string {
   const q = new URLSearchParams();
@@ -99,5 +107,6 @@ export function buildShareLink(
     q.set("pick", "1");
     if (t.station) q.set("st", t.station);
   }
+  if (t.tab) q.set("tab", t.tab);
   return `${base}?${q.toString()}`;
 }

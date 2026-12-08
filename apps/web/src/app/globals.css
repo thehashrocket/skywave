@@ -1877,12 +1877,68 @@ html:has(.tuning-bar:not([hidden])) {
   transform: rotate(90deg);
 }
 
-/* While folded: what's inside, muted, like the GhostNet strip's summary tail. */
-.section-tail {
+/* The tabbed panel under the waterfall (#242): a row of tabs, one tool shown below it.
+   Segments like the span picker's, but wrapping onto a second row on a phone rather than
+   scrolling sideways, so every tab and the World map link stay in reach. */
+.listen-tabs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+
+.listen-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.listen-tab {
+  padding: 5px 12px;
   font-family: var(--font-ui);
-  font-weight: 400;
   font-size: var(--fs-sm);
   color: var(--muted);
+  background: none;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-knob);
+  cursor: pointer;
+}
+
+.listen-tab:hover {
+  color: var(--text);
+}
+
+.listen-tab[aria-selected="true"] {
+  background: var(--selected-bg);
+  border-color: var(--selected-bg);
+  color: var(--selected-fg);
+}
+
+.listen-tab:focus-visible {
+  outline: 2px solid var(--lamp);
+  outline-offset: 2px;
+}
+
+/* A tab's live summary ("E11 on now"), shown while another tab is: cut short on a narrow row. */
+.listen-tab-tail {
+  font-family: var(--font-ui);
+  font-weight: 400;
+  display: inline-block;
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+/* "World map ↓": a link to the section below the panel, not a tab. */
+.listen-tabs-map {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: auto;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
 }
 
 .presets-subhead {
@@ -3392,6 +3448,8 @@ html:has(.tuning-bar:not([hidden])) {
 /* Fingers, at any width (a tablet, a touch laptop): map controls at 44px. */
 @media (max-width: 520px), (pointer: coarse) {
   .section-toggle,
+  .listen-tab,
+  .listen-tabs-map,
   .power,
   .receiver-switch,
   .tuned-to-change,

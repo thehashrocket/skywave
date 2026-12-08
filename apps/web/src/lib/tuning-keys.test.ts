@@ -80,6 +80,7 @@ describe("keepsArrowKeys / keepsLetterKeys", () => {
       <div id="ceoff" contenteditable="false"></div>
       <svg role="slider" id="dial"></svg>
       <div data-map-region><button id="inmap">pin</button></div>
+      <div role="tablist"><button role="tab" id="tab">Saved</button></div>
       <button id="btn">preset</button>`;
   });
 
@@ -104,6 +105,13 @@ describe("keepsArrowKeys / keepsLetterKeys", () => {
     const el = document.getElementById(id);
     expect(keepsArrowKeys(el)).toBe(arrows);
     expect(keepsLetterKeys(el)).toBe(letters);
+  });
+
+  // Value: protects=arrow keys on a tab move between tabs and never retune (#242); fails_when=[role="tablist"] is missing from OWN_ARROWS; why_new=new arrow-key owner on the page; seam=keepsArrowKeys; no_claim=tab styling
+  it("leaves arrows to a focused tab, and letters to the page", () => {
+    const tab = document.getElementById("tab");
+    expect(keepsArrowKeys(tab)).toBe(true);
+    expect(keepsLetterKeys(tab)).toBe(false);
   });
 
   // Value: protects=nothing focused (the page body) or no target leaves keys to the page; fails_when=the guard treats body or null as a control; why_new=guard is new; seam=none; no_claim=none beyond protects

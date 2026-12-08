@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PriyomTx } from "@/lib/priyom-schedule";
 import type { Mode } from "@/lib/radio-types";
 import type { LastHeard } from "@/lib/signal-heard";
+import { TAB_IDS } from "@/lib/listen-tabs";
+import { ListenTabs } from "./ListenTabs";
 import { SignalStations } from "./SignalStations";
 
 // The server's time the panel sees: useServerTick rounds down to its step; null before the page knows it.
@@ -113,11 +115,11 @@ describe("SignalStations", () => {
     expect(onListen).not.toHaveBeenCalled();
   });
 
-  // Value: protects=before the page knows the server's time, no rows (and no countdowns or Listen) render, only the heading and credit; fails_when=rows render from the device's clock; why_new=#100 panel; seam=useServerTick mocked; no_claim=none
+  // Value: protects=before the page knows the server's time, no rows (and no countdowns or Listen) render, only the intro and credit; fails_when=rows render from the device's clock; why_new=#100 panel; seam=useServerTick mocked; no_claim=none
   it("renders no rows until the clock is known", () => {
     clockKnown = false;
     renderPanel("2026-11-25T07:00:00Z");
-    expect(screen.getByRole("heading", { name: "Signal stations" })).toBeTruthy();
+    expect(screen.getByText(/Numbers-station schedules from/)).toBeTruthy();
     expect(screen.queryAllByRole("table")).toEqual([]);
   });
 
@@ -184,16 +186,20 @@ describe("SignalStations", () => {
     expect(status()).toBe("Connecting…");
   });
 
-  // Value: protects=folding the section hides its tables but not the status line, so the picked station's "Connecting…" is still spoken, and the folded heading summarises what's on ("6 always on"); fails_when=the live region sits inside the folded body and goes silent, or no summary shows; why_new=collapsible sections; seam=useServerTick mocked; no_claim=what a screen reader does with the text
-  it("keeps speaking the picked station while folded", () => {
+  // Value: protects=another tab shown hides the tables but not the status line, so the picked station's "Connecting…" is still spoken, and this tab summarises what's on ("6 always on"); fails_when=the live region sits inside the tab panel and goes silent, or no summary shows; why_new=collapsible sections, now a tab (#242); seam=useServerTick mocked, ListenTabs render; no_claim=what a screen reader does with the text
+  it("keeps speaking the picked station while another tab is shown", () => {
     nowMs = Date.parse("2026-11-25T07:10:00Z");
-    const fold = { folded: true, onToggle: () => {} };
-    const props = { fold, freqKhz: 4625, mode: "usb" as Mode, priyom: null, onListen: () => {} };
-    const view = render(<SignalStations {...props} picked={null} />);
-    expect(document.getElementById("signal-stations-body")!.hidden).toBe(true);
-    expect(screen.getByText(/6 always on/)).toBeTruthy();
+    const props = { freqKhz: 4625, mode: "usb" as Mode, priyom: null, onListen: () => {} };
+    const inTabs = (picked: string | null, connecting = false) => (
+      <ListenTabs tabs={TAB_IDS} selected="find" onSelect={() => {}} onReveal={() => {}}>
+        <SignalStations {...props} picked={picked} connecting={connecting} />
+      </ListenTabs>
+    );
+    const view = render(inTabs(null));
+    expect(document.getElementById("listen-panel-signal-stations")!.hidden).toBe(true);
+    expect(screen.getByRole("tab", { name: "Signal stations" }).textContent).toBe("Signal stations · 6 always on");
     nowMs = Date.parse("2026-11-25T07:11:00Z");
-    view.rerender(<SignalStations {...props} picked="uvb-76" connecting />);
+    view.rerender(inTabs("uvb-76", true));
     expect(status()).toBe("Connecting…");
   });
 

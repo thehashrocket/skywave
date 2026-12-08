@@ -51,19 +51,28 @@ const radio = {
 
 vi.mock("@/lib/use-radio", () => ({ useRadio: () => radio }));
 // These talk to tRPC or draw on a canvas; the page's own wiring is what's under test.
-vi.mock("@/components/Presets", () => ({
-  Presets: ({ onSelect }: { onSelect: (p: { freqKhz: number; mode: "am" }) => void }) => {
-    presetSelect.current = onSelect;
-    // A saved frequency to click and leave focus on, as the real list's buttons do (#89).
-    return (
-      <output aria-label="presets">
-        <button type="button" onClick={() => onSelect({ freqKhz: 9_580, mode: "am" })}>
-          preset 9580
-        </button>
-      </output>
-    );
-  },
-}));
+vi.mock("@/components/Presets", async () => {
+  const { useRevealTab } = await import("@/components/ListenTabs");
+  return {
+    Presets: ({ onSelect }: { onSelect: (p: { freqKhz: number; mode: "am" }) => void }) => {
+      presetSelect.current = onSelect;
+      const revealTab = useRevealTab();
+      presetReveal.current = revealTab;
+      // A saved frequency to click and leave focus on, as the real list's buttons do (#89),
+      // and what a Saved list link does to the tabs (#242: opens Saved for this visit).
+      return (
+        <output aria-label="presets">
+          <button type="button" onClick={() => onSelect({ freqKhz: 9_580, mode: "am" })}>
+            preset 9580
+          </button>
+          <button type="button" onClick={() => revealTab("saved")}>
+            presets link
+          </button>
+        </output>
+      );
+    },
+  };
+});
 vi.mock("@/components/AudioSpectrum", () => ({
   AudioSpectrum: ({ active }: { active: boolean }) => (
     <output aria-label="audio spectrum">{active ? "moving" : "flat"}</output>
@@ -188,6 +197,9 @@ type WideProps = {
 };
 const wide: { current?: WideProps & { mount: number }; mounts: number } = { mounts: 0 };
 const presetSelect: { current?: (p: { freqKhz: number; mode: "am" }) => void } = {};
+// The mocked Presets' useRevealTab, to open a tab from outside a React event, as the real
+// list's hashchange listener does.
+const presetReveal: { current?: (id: "saved") => void } = {};
 const receiverList: { data?: { receivers: Receiver[] }; errorUpdatedAt: number } = { errorUpdatedAt: 0 };
 const schedule: {
   data?: {
@@ -314,6 +326,11 @@ const { default: ListenPage } = await import("./page");
  */
 const MIDDAY_OVER_EUROPE = Date.UTC(2026, 10, 25, 11, 0);
 
+/** Shows a tab of the panel under the waterfall, as a click on it does (#242). */
+function openTab(name: string) {
+  act(() => fireEvent.click(screen.getByRole("tab", { name })));
+}
+
 /** A receiver the listener pinned on an earlier visit, as the page saves it. */
 function savePin(p: { host: string; port: number; fromList?: boolean; secure?: boolean; label?: string }) {
   localStorage.setItem("skywave.pin", JSON.stringify({ label: p.host, ...p }));
@@ -358,10 +375,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 /**
- * Unfolds the beacon or GhostNet strip in the Beacons and nets section (#236; open unless folded).
+ * Unfolds the beacon or GhostNet strip in the Beacons and nets tab (#236, #242), shown first.
  * The toggle is fired by hand, as jsdom's own summary activation is asynchronous.
  */
 function openSectionStrip(strip: "beacons" | "ghostnet") {
+  // The strips are in the Beacons and nets tab (#242).
+  const tab = screen.queryByRole("tab", { name: "Beacons and nets" });
+  if (tab && tab.getAttribute("aria-selected") !== "true") act(() => fireEvent.click(tab));
   const details = document.querySelector<HTMLDetailsElement>(`details.${strip}`)!;
   if (details.open) return;
   details.open = true;
@@ -822,41 +842,129 @@ describe("ListenPage", () => {
     expect(String((writeText.mock.lastCall as unknown as [string])[0])).not.toMatch(/pick=|st=/);
   });
 
-  // Value: protects=folding Find a station hides its body (out of the tab order and screen-reader tree), keeps the heading, is saved, and comes back folded on the next visit, while every other section stays open; fails_when=the fold isn't remembered, hides the heading, or folds the wrong section; why_new=collapsible sections (owner 2026-11-25: open by default, remember folds); seam=localStorage; no_claim=layout
-  it("folds a section, keeps its heading, and remembers it on the next visit", () => {
+  // Value: protects=a first visit opens Find a station, a tab the listener picks is shown (the others hidden but mounted) and remembered, and the next visit reopens it; fails_when=the first tab is wrong, the choice isn't saved, or a return visit opens the default; why_new=tabs replace folds (#242, owner: Find a station first, return visits reopen the last tab); seam=localStorage; no_claim=layout
+  it("opens Find a station first, and the last tab chosen on the next visit", () => {
     const view = render(<ListenPage />);
-    const toggle = screen.getByRole("button", { name: "Find a station" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    act(() => fireEvent.click(toggle));
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(document.getElementById("station-search-body")!.hidden).toBe(true);
-    expect(screen.getByRole("heading", { level: 2, name: /Find a station/ })).toBeTruthy();
-    expect(JSON.parse(localStorage.getItem("skywave.folded")!)).toEqual(["station-search"]);
+    expect(screen.getByRole("tab", { name: "Find a station" }).getAttribute("aria-selected")).toBe("true");
+    expect(document.getElementById("listen-panel-find")!.hidden).toBe(false);
+    expect(document.getElementById("listen-panel-signal-stations")!.hidden).toBe(true);
+    expect(localStorage.getItem("skywave.tab")).toBeNull();
+    openTab("Signal stations");
+    expect(document.getElementById("listen-panel-signal-stations")!.hidden).toBe(false);
+    expect(document.getElementById("listen-panel-find")!.hidden).toBe(true);
+    expect(localStorage.getItem("skywave.tab")).toBe("signal-stations");
     view.unmount();
     render(<ListenPage />);
-    expect(screen.getByRole("button", { name: "Find a station" }).getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getByRole("button", { name: "Signal stations" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Signal stations" }).getAttribute("aria-selected")).toBe("true");
   });
 
-  // Value: protects=a fold saved in another tab after this page loaded survives a toggle here, because a toggle changes only its own section in what's remembered, read afresh; fails_when=this tab writes its stale copy back and forgets the other tab's fold; why_new=collapsible sections review (PR #126); seam=localStorage; no_claim=live sync of what shows across tabs
-  it("keeps a fold another tab saved when this tab toggles a section", () => {
+  // Value: protects=&sig= opens the Signal stations tab and &tab= opens the named tab for that visit without changing the saved tab, and the query is cleared so a reload returns to the saved tab; fails_when=a link overwrites skywave.tab or is ignored, or a tab-only link stays in the address bar; why_new=new URL parameter (#242); seam=parseShareLink; no_claim=scroll position
+  it.each([
+    ["/?sig=uvb-76", "Signal stations"],
+    ["/?tab=beacons", "Beacons and nets"],
+    ["/?sig=uvb-76&tab=beacons", "Signal stations"],
+  ])("opens the tab %s names for this visit only", (url, name) => {
+    localStorage.setItem("skywave.tab", "saved");
+    window.history.replaceState(null, "", url);
     render(<ListenPage />);
-    localStorage.setItem("skywave.folded", JSON.stringify(["presets"]));
-    act(() => fireEvent.click(screen.getByRole("button", { name: "Find a station" })));
-    expect(JSON.parse(localStorage.getItem("skywave.folded")!)).toEqual(["presets", "station-search"]);
+    expect(screen.getByRole("tab", { name }).getAttribute("aria-selected")).toBe("true");
+    expect(localStorage.getItem("skywave.tab")).toBe("saved");
+    expect(window.location.search).toBe("");
   });
 
-  // Value: protects=a share link naming a signal station opens Signal stations even when the listener folded it, so the link lands on what it names, without changing the saved folds, even when another section is toggled during that visit; fails_when=the link scrolls to a folded section, or opening it (or a later toggle) overwrites the listener's remembered folds; why_new=collapsible sections; seam=localStorage; no_claim=scroll position
-  it("opens a folded Signal stations for a station link without changing the saved folds", () => {
-    localStorage.setItem("skywave.folded", JSON.stringify(["signal-stations"]));
-    window.history.replaceState(null, "", "/?sig=uvb-76");
+  // Value: protects=a Saved list link opens Saved in the first paint on a public site, so the remembered tab never shows first and then flips, and it isn't remembered; a private site, whose Presets ignores such links, keeps the remembered tab; fails_when=the page leaves the Saved link to Presets' later effect again, or opens Saved for a link Presets won't take; why_new=#242 review (Codex P2, owner: fix); seam=Presets mocked (it never reads the fragment here, so only the page can open Saved), env stubbed; no_claim=the real Presets link parsing and dialog (Presets tests)
+  it.each([
+    ["1", "Saved"],
+    ["", "Beacons and nets"],
+  ])("opens Saved before the first paint for a Saved list link (public=%s)", (flag, name) => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_PUBLIC", flag);
+    localStorage.setItem("skywave.tab", "beacons");
+    window.history.replaceState(null, "", "/#presets=abc");
+    try {
+      render(<ListenPage />);
+      expect(screen.getByRole("tab", { name }).getAttribute("aria-selected")).toBe("true");
+      expect(localStorage.getItem("skywave.tab")).toBe("beacons");
+    } finally {
+      window.history.replaceState(null, "", "/");
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // Value: protects=a link that only names a tab still gives a first visit its open receiver list, as a visit with no link does; fails_when=a tab-only link counts as a tuning link and shuts the first visit's list; why_new=&tab= links (#242); seam=localStorage; no_claim=the drawer's layout
+  it("keeps a first visit's list open for a link that only names a tab", () => {
+    window.history.replaceState(null, "", "/?tab=saved");
     render(<ListenPage />);
-    expect(screen.getByRole("button", { name: "Signal stations" }).getAttribute("aria-expanded")).toBe("true");
-    expect(document.getElementById("signal-stations-body")!.hidden).toBe(false);
-    expect(JSON.parse(localStorage.getItem("skywave.folded")!)).toEqual(["signal-stations"]);
-    // Folding another section during that visit keeps the remembered Signal stations fold.
-    act(() => fireEvent.click(screen.getByRole("button", { name: "Find a station" })));
-    expect(JSON.parse(localStorage.getItem("skywave.folded")!)).toEqual(["station-search", "signal-stations"]);
+    expect(screen.getByRole("tab", { name: "Saved" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByLabelText("browse").textContent).toBe("open");
+  });
+
+  // Value: protects=a saved fold of a section that became a tab no longer hides it, and only the World map keeps its fold; fails_when=an old skywave.folded id still hides a panel, or the map's fold is lost; why_new=tabs replace skywave.folded for these sections for good (owner, #242); seam=localStorage; no_claim=none
+  it("ignores old folds of sections that are tabs now", () => {
+    localStorage.setItem("skywave.folded", JSON.stringify(["station-search", "map"]));
+    render(<ListenPage />);
+    expect(document.getElementById("listen-panel-find")!.hidden).toBe(false);
+    expect(document.querySelector("#map-heading button")!.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  // Value: protects=folding the World map from the page is saved and comes back folded on the next visit, and unfolding it clears the key; fails_when=the map toggle stops calling saveFolded, or the page stops loading the saved fold, so the map reopens every visit; why_new=coverage audit (#242): the page test that checked a fold was remembered was rewritten for tabs, leaving the map's page-level save untested; seam=localStorage; no_claim=the map's own loading (MapPanel tests)
+  it("remembers the World map's fold on the next visit", () => {
+    const toggle = () => document.querySelector<HTMLElement>("#map-heading button")!;
+    const view = render(<ListenPage />);
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    act(() => fireEvent.click(toggle()));
+    expect(JSON.parse(localStorage.getItem("skywave.folded")!)).toEqual(["map"]);
+    view.unmount();
+    render(<ListenPage />);
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    act(() => fireEvent.click(toggle()));
+    expect(localStorage.getItem("skywave.folded")).toBeNull();
+  });
+
+  // Value: protects=the World map link beside the tabs opens a folded map as it takes the listener there, and the map stays open on the next visit, as its heading's toggle does; an open map stays open; fails_when=the link only scrolls to a closed heading, the unfold isn't saved, or the link toggles an open map shut; why_new=#242 final review (owner: fix now, remembered); seam=localStorage; no_claim=the scroll itself (a plain #map-heading anchor in a real browser)
+  it("opens a folded World map from the World map link, and remembers it", () => {
+    localStorage.setItem("skywave.folded", JSON.stringify(["map"]));
+    const toggle = () => document.querySelector<HTMLElement>("#map-heading button")!;
+    const link = () => screen.getByRole("link", { name: "World map ↓" });
+    render(<ListenPage />);
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    act(() => fireEvent.click(link()));
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(localStorage.getItem("skywave.folded")).toBeNull();
+    act(() => fireEvent.click(link()));
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  // Value: protects=a share link naming a signal station brings the page to the tab panel (where its tab is now shown) once, from the top; fails_when=focusSignalStations scrolls to an id that no longer exists (the old Signal stations heading), so the optional chaining silently scrolls nowhere, or the panel loses its id; why_new=coverage audit (#242): the scroll target moved from the section heading to the panel and nothing checked it; seam=scrollIntoView stubbed (jsdom has none); no_claim=where a real browser lands
+  it("scrolls the tab panel into view for a link naming a signal station", () => {
+    const scrolled: Element[] = [];
+    const scroll = vi.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      window.history.replaceState(null, "", "/?sig=uvb-76");
+      render(<ListenPage />);
+      const panel = document.getElementById("listen-tabs")!;
+      expect(panel.contains(screen.getByRole("tab", { name: "Signal stations" }))).toBe(true);
+      expect(scrolled).toEqual([panel]);
+      expect(scroll).toHaveBeenCalledWith({ block: "start" });
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  // Value: protects=← → on a focused tab move between tabs and never retune; ← → anywhere else still tune; fails_when=[role="tablist"] is missing from OWN_ARROWS, or the tab row swallows the page's keys; why_new=new arrow-key owner on the page (#242); seam=keepsArrowKeys; no_claim=tab styling
+  it("moves between tabs with ← → on a tab, and tunes with them elsewhere", () => {
+    render(<ListenPage />);
+    const dialAt = () => Number(screen.getByRole("slider", { name: "Tuning dial" }).getAttribute("aria-valuenow"));
+    const before = dialAt();
+    const find = screen.getByRole("tab", { name: "Find a station" });
+    find.focus();
+    act(() => fireEvent.keyDown(find, { key: "ArrowRight" }));
+    expect(screen.getByRole("tab", { name: "Signal stations" }).getAttribute("aria-selected")).toBe("true");
+    expect(dialAt()).toBe(before);
+    act(() => fireEvent.keyDown(document.body, { key: "ArrowRight" }));
+    expect(dialAt()).toBe(before + 1);
   });
 
   // Value: protects=a share link naming a signal station (&sig, #100) with no frequency tunes the station's frequency, and header Listen ranks receivers by the path from its transmitter: a European receiver (low SNR, in range of UVB-76) before a stronger one in Australia (out of range), where the list's own order would pick Australia; Copy link keeps sig beside the receiver Pick best tuned; fails_when=sig is ignored, Listen falls back to the list's order, or Copy link drops the station; why_new=#100 share links and #99 ranking; seam=useRadio and the list hook mocked; no_claim=the ranking rules (signal-rank tests)
@@ -1036,54 +1144,50 @@ describe("ListenPage", () => {
   });
 
   describe("the band scan waits for someone to see it (#243)", () => {
-    const foldSection = (id: string) =>
-      act(() => fireEvent.click(document.querySelector<HTMLElement>(`#${id}-heading button`)!));
     beforeEach(() => {
       radio.status = { state: "listening", host: listed.host, port: listed.port };
       radio.heardAudio = true;
       radio.canScan = true;
     });
+    const onThisReceiver = () => screen.getByRole("tab", { name: "On this receiver" });
 
-    // Value: protects=no scan starts while Strong signals can't be seen, nor Find a station whose "strong here" tags it feeds; fails_when=the scan effect ignores the fold state; why_new=the scan ran for listeners who never looked (#243); seam=the scan effect in page.tsx with useRadio mocked, fake timers; no_claim=the radio service's cache
-    it("starts no scan while Strong signals and Find a station are folded", () => {
+    // Value: protects=no scan starts while another tab is shown than On this receiver or Find a station, whose "strong here" tags it feeds; fails_when=the scan effect ignores the tab shown; why_new=the scan ran for listeners who never looked (#243), now by tab (#242); seam=the scan effect in page.tsx with useRadio mocked, fake timers; no_claim=the radio service's cache
+    it("starts no scan while another tab is shown", () => {
       vi.useFakeTimers();
       try {
         render(<ListenPage />);
-        foldSection("signals");
-        foldSection("station-search");
+        openTab("Saved");
         act(() => vi.advanceTimersByTime(60_000));
         expect(radio.startScan).not.toHaveBeenCalled();
-        // The folded heading says why nothing has been scanned.
-        expect(document.querySelector("#signals-heading")!.textContent).toContain("scans when opened");
+        // Its tab says why nothing has been scanned.
+        expect(onThisReceiver().textContent).toContain("scans when opened");
       } finally {
         vi.useRealTimers();
       }
     });
 
-    // Value: protects=opening Strong signals after the settle delay starts the scan at once; fails_when=opening waits another AUTO_SCAN_MS or never scans; why_new=new trigger (#243); seam=same; no_claim=scan results
-    it("scans at once when Strong signals is opened after the wait", () => {
+    // Value: protects=showing On this receiver after the settle delay starts the scan at once; fails_when=showing it waits another AUTO_SCAN_MS or never scans; why_new=new trigger (#243), now a tab (#242); seam=same; no_claim=scan results
+    it("scans at once when On this receiver is shown after the wait", () => {
       vi.useFakeTimers();
       try {
         render(<ListenPage />);
-        foldSection("signals");
-        foldSection("station-search");
+        openTab("Saved");
         act(() => vi.advanceTimersByTime(30_000));
-        foldSection("signals");
+        openTab("On this receiver");
         expect(radio.startScan).toHaveBeenCalledTimes(1);
       } finally {
         vi.useRealTimers();
       }
     });
 
-    // Value: protects=opening Strong signals before the settle delay still waits for it, so a quick switch isn't scanned; fails_when=opening the section skips the wait; why_new=#243 acceptance; seam=same; no_claim=scan results
-    it("still waits out the delay when opened early", () => {
+    // Value: protects=showing On this receiver before the settle delay still waits for it, so a quick switch isn't scanned; fails_when=showing the tab skips the wait; why_new=#243 acceptance; seam=same; no_claim=scan results
+    it("still waits out the delay when shown early", () => {
       vi.useFakeTimers();
       try {
         render(<ListenPage />);
-        foldSection("signals");
-        foldSection("station-search");
+        openTab("Saved");
         act(() => vi.advanceTimersByTime(2_000));
-        foldSection("signals");
+        openTab("On this receiver");
         act(() => vi.advanceTimersByTime(5_000));
         expect(radio.startScan).not.toHaveBeenCalled();
         act(() => vi.advanceTimersByTime(5_000));
@@ -1093,14 +1197,13 @@ describe("ListenPage", () => {
       }
     });
 
-    // Value: protects=Find a station open alone keeps the scan, so its "strong here" tags still come for a listener who folds Strong signals (owner 2026-12-03), and the folded Strong signals heading doesn't claim it waits to be opened; fails_when=the condition, or the heading's waitsForOpen, reads only the Strong signals fold; why_new=#243 owner decision; seam=same; no_claim=the tags themselves (StationSearch tests)
-    it("scans with Strong signals folded while Find a station is open", () => {
+    // Value: protects=Find a station shown alone keeps the scan, so its "strong here" tags still come (owner 2026-12-03), and the On this receiver tab doesn't claim it waits to be opened; fails_when=the condition, or the tab's waitsForOpen, reads only the On this receiver tab; why_new=#243 owner decision, now a tab (#242); seam=same; no_claim=the tags themselves (StationSearch tests)
+    it("scans while Find a station is shown", () => {
       vi.useFakeTimers();
       try {
         render(<ListenPage />);
-        foldSection("signals");
-        // Nothing waits for an open section here, so the heading doesn't say so.
-        expect(document.querySelector("#signals-heading")!.textContent).not.toContain("scans when opened");
+        expect(screen.getByRole("tab", { name: "Find a station" }).getAttribute("aria-selected")).toBe("true");
+        expect(onThisReceiver().textContent).not.toContain("scans when opened");
         act(() => vi.advanceTimersByTime(10_000));
         expect(radio.startScan).toHaveBeenCalledTimes(1);
       } finally {
@@ -1108,19 +1211,18 @@ describe("ListenPage", () => {
       }
     });
 
-    // Value: protects=opening a section during a receiver switch sends no scan for the receiver being left, which would reach the new receiver's Kiwi before its settle; a switch that ends back on the old one scans it then; fails_when=the scan effect ignores radio.tuning; why_new=/gstack-ship Codex adversarial review of #243 (owner: fix now); seam=same; no_claim=the service's ordering of tune and scan
-    it("doesn't scan when a section is opened mid-switch", () => {
+    // Value: protects=showing a scan's tab during a receiver switch sends no scan for the receiver being left, which would reach the new receiver's Kiwi before its settle; a switch that ends back on the old one scans it then; fails_when=the scan effect ignores radio.tuning; why_new=/gstack-ship Codex adversarial review of #243 (owner: fix now); seam=same; no_claim=the service's ordering of tune and scan
+    it("doesn't scan when a tab is shown mid-switch", () => {
       vi.useFakeTimers();
       try {
         const view = render(<ListenPage />);
-        foldSection("signals");
-        foldSection("station-search");
+        openTab("Saved");
         act(() => vi.advanceTimersByTime(30_000));
         // A switch starts: the status still names the receiver playing until the service answers.
         radio.tuning = true;
         radio.heardAudio = false;
         view.rerender(<ListenPage />);
-        foldSection("signals");
+        openTab("On this receiver");
         expect(radio.startScan).not.toHaveBeenCalled();
         // The switch fails and the same receiver plays on: now it's scanned.
         radio.tuning = false;
@@ -1130,6 +1232,20 @@ describe("ListenPage", () => {
       } finally {
         vi.useRealTimers();
         radio.tuning = false;
+      }
+    });
+
+    // Value: protects=a radio service that can't scan has no On this receiver tab, and a listener who last chose it sees Find a station; fails_when=the tab stays with an empty panel, or the page shows nothing; why_new=scanOff drops a tab (#242); seam=useRadio mocked; no_claim=none
+    it("drops the On this receiver tab when the service can't scan", () => {
+      localStorage.setItem("skywave.tab", "signals");
+      radio.scanOff = true;
+      try {
+        render(<ListenPage />);
+        expect(screen.queryByRole("tab", { name: "On this receiver" })).toBeNull();
+        expect(screen.getByRole("tab", { name: "Find a station" }).getAttribute("aria-selected")).toBe("true");
+        expect(localStorage.getItem("skywave.tab")).toBe("signals");
+      } finally {
+        radio.scanOff = false;
       }
     });
   });
@@ -1218,6 +1334,7 @@ describe("ListenPage", () => {
     ];
     try {
       render(<ListenPage />);
+      openTab("Signal stations");
       // Its row shows Priyom's frequency, then the dial, in two pieces a phone cell may wrap between (owner, #148), in kHz like the rest of the page (#239).
       const cell = document.querySelector('tr[data-slug="f06"] .sched-freq')!;
       expect(cell.textContent).toBe("17,532 kHz RTTY · dial 17,529.875 USB");
@@ -1240,6 +1357,7 @@ describe("ListenPage", () => {
     signalHeard.current = { "uvb-76": { heardMs: minute - 40 * 60_000, either: null, heard24h: 1, notHeard24h: 0 } };
     try {
       render(<ListenPage />);
+      openTab("Signal stations");
       const row = screen.getAllByRole("row").find((r) => within(r).queryByText("UVB-76", { exact: true }))!;
       expect(row.textContent).toMatch(/heard (40|41) min ago/);
     } finally {
@@ -2070,32 +2188,36 @@ describe("ListenPage", () => {
     }
   });
 
-  // Value: protects=Saved frequencies comes before Find a station, so a listener working from saved stations reaches them without scrolling past it (#89); fails_when=<Presets> moves back below StationSearch; why_new=the order changed; seam=presets mocked; no_claim=visual spacing
-  it("puts Saved frequencies above Find a station", () => {
-    render(<ListenPage />);
-    const presets = screen.getByLabelText("presets");
-    expect(presets.compareDocumentPosition(screen.getByLabelText("Station name")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  // Value: protects=Strong signals now follows the waterfall in the DOM, under the decode panel while a decoder is on and above Saved frequencies and the World map (#237); fails_when=the section moves back to the end, or between the waterfall and the decoded text; why_new=page order wasn't checked; seam=page render, waterfall and presets mocked; no_claim=scan behavior
-  it("puts Strong signals now under the waterfall and decoded text, above Saved frequencies", () => {
+  // Value: protects=the tabbed panel follows the waterfall and any decoded text, its tabs in the owner's order with each panel below in the same order, and the World map comes after it with a link to it in the tab row (#237, #242); fails_when=the panel moves between the waterfall and the decoded text, the tab or panel order drifts, or the map moves above the tabs; why_new=tabs replace the stack of folding sections (#242); seam=page render, waterfall and presets mocked; no_claim=scan behavior, visual spacing
+  it("puts the tabbed panel under the waterfall and decoded text, and the World map after it", () => {
     radio.canScan = true;
     radio.decodeModes = ["rtty", "navtex"];
     radio.decodeState = { mode: "navtex", state: "searching", reverse: false };
     radio.status = { state: "listening", host: listed.host, port: listed.port };
     render(<ListenPage />);
+    expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-controls"))).toEqual([
+      "listen-panel-signals",
+      "listen-panel-find",
+      "listen-panel-signal-stations",
+      "listen-panel-beacons",
+      "listen-panel-saved",
+    ]);
     const order = [
       screen.getByLabelText("waterfall"),
       document.querySelector(".decode-panel")!,
-      screen.getByRole("heading", { name: "Strong signals now" }),
+      screen.getByRole("tablist"),
+      document.getElementById("listen-panel-signals")!,
+      screen.getByLabelText("Station name"),
+      document.getElementById("listen-panel-signal-stations")!,
+      document.getElementById("listen-panel-beacons")!,
       screen.getByLabelText("presets"),
       screen.getByRole("region", { name: "World map" }),
-      screen.getByLabelText("Station name"),
     ];
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    // Before the first scan the section still says when it will run.
+    expect(screen.getByRole("link", { name: "World map ↓" }).getAttribute("href")).toBe("#map-heading");
+    // Before the first scan On this receiver still says when it will run.
     expect(screen.getByText(/about 10 seconds after a receiver starts playing/)).toBeTruthy();
   });
 
@@ -3226,6 +3348,7 @@ describe("ListenPage", () => {
       radio.status = { state: "listening", host, port, freqKhz: 10_000, mode: "am" };
       radio.heardAudio = true;
       view.rerender(<ListenPage />);
+      openTab("Find a station");
       fireEvent.change(screen.getByLabelText("Station name"), { target: { value: name } });
       fireEvent.click(screen.getAllByRole("button", { name: /^10,000 kHz/ })[0]!);
       act(() => vi.advanceTimersByTime(62_000));
@@ -4907,6 +5030,7 @@ describe("ListenPage", () => {
       act(() => vi.advanceTimersByTime(1_500));
       expect(offer()).toContain("from WWVH's transmitter, too far to hear it well.");
       // Then WWV's Listen: its run lands on Backup in Dallas.
+      openTab("Signal stations");
       act(() => fireEvent.click(screen.getByRole("button", { name: /^Listen to WWV on/ })));
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ host: dallas.host, freqKhz: 10_000 }));
       radio.status = { state: "listening", host: dallas.host, port: dallas.port, freqKhz: 10_000, mode: "am" };
@@ -4938,6 +5062,7 @@ describe("ListenPage", () => {
       act(() => vi.advanceTimersByTime(1_500));
       expect(offer()).toContain("from WWV's transmitter");
       // WWVH picked by name afterwards: the newer pick is the one judged.
+      openTab("Find a station");
       fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "wwvh" } });
       fireEvent.click(screen.getAllByRole("button", { name: /^10,000 kHz/ })[0]!);
       act(() => vi.advanceTimersByTime(1_500));
@@ -4971,6 +5096,7 @@ describe("ListenPage", () => {
       const offer = () => document.querySelector(".switch-prompt")?.textContent ?? "";
       act(() => vi.advanceTimersByTime(1_500));
       expect(offer()).toContain("from WWV's transmitter");
+      openTab("Find a station");
       fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "later test" } });
       fireEvent.click(screen.getAllByRole("button", { name: /^10,000 kHz/ })[0]!);
       // Into its slot at 06:10 UTC, with no new click.
@@ -5039,32 +5165,13 @@ describe("ListenPage", () => {
       view.rerender(<ListenPage />);
     }
 
-    // Value: protects=Strong signals now arrives folded (its held room would put a blank screen above Saved frequencies) and opens with the visit's first audio, the page's one deliberate move; a toggle before then opens it for the listener and stays theirs; a saved fold still wins after audio (#237, owner 2026-12-03); fails_when=the section is open before audio, stays folded after it, ignores an early toggle, or overrides a saved fold; why_new=browser check found ~500px blank on desktop and a screen on phones at page load; seam=useRadio mocked; no_claim=real heights (measured in Chrome, see PR)
-    it("folds Strong signals now until the visit's first audio", () => {
-      const toggle = () => screen.getByRole("button", { name: /Strong signals now/ });
-      const view = render(<ListenPage />);
-      expect(toggle().getAttribute("aria-expanded")).toBe("false");
-      playing(view);
-      expect(toggle().getAttribute("aria-expanded")).toBe("true");
-      cleanup();
-
-      // A listener who opens it before any audio has it open, and it stays open.
-      radio.heardAudio = false;
-      radio.status = { state: "idle" };
-      const early = render(<ListenPage />);
-      fireEvent.click(toggle());
-      expect(toggle().getAttribute("aria-expanded")).toBe("true");
-      playing(early);
-      expect(toggle().getAttribute("aria-expanded")).toBe("true");
-      cleanup();
-
-      // A saved fold is the listener's: it stays folded after audio.
-      localStorage.setItem("skywave.folded", JSON.stringify(["signals"]));
-      radio.heardAudio = false;
-      radio.status = { state: "idle" };
-      const saved = render(<ListenPage />);
-      playing(saved);
-      expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    // Value: protects=a listener whose last tab was On this receiver gets it before any audio, with its note saying when the scan will run (owner, #242: open it anyway, replacing #237's fold until the first audio); fails_when=the page holds the tab back until audio, or shows Find a station instead; why_new=tabs replace #237's first-audio fold (#242); seam=useRadio mocked; no_claim=real heights
+    it("opens On this receiver before the visit's first audio when it was the last tab", () => {
+      localStorage.setItem("skywave.tab", "signals");
+      render(<ListenPage />);
+      expect(screen.getByRole("tab", { name: "On this receiver" }).getAttribute("aria-selected")).toBe("true");
+      expect(document.getElementById("listen-panel-signals")!.hidden).toBe(false);
+      expect(screen.getByText(/about 10 seconds after a receiver starts playing/)).toBeTruthy();
     });
 
     // Value: protects=a receiver's scan starts on its own 10 s after it plays, once (eng review D4); fails_when=the trigger fires at once, never, or repeatedly; why_new=no scan; seam=useRadio mocked; no_claim=service behaviour
@@ -5117,7 +5224,7 @@ describe("ListenPage", () => {
       playing(view);
       act(() => vi.advanceTimersByTime(30_000));
       expect(radio.startScan).not.toHaveBeenCalled();
-      expect(screen.queryByRole("heading", { name: "Strong signals now" })).toBeNull();
+      expect(screen.queryByRole("tab", { name: "On this receiver" })).toBeNull();
     });
 
     // Value: protects=a listed signal tunes in AM and Scan again asks for a fresh scan; fails_when=clicks keep the current mode or Scan again reuses the cache; why_new=no list; seam=useRadio mocked; no_claim=real retune timing
@@ -5135,6 +5242,7 @@ describe("ListenPage", () => {
       };
       savePin({ host: listed.host, port: listed.port, fromList: true });
       const view = render(<ListenPage />);
+      openTab("On this receiver");
       playing(view);
       expect(screen.getByText("Scanned 9 of 15 bands.", { exact: false })).toBeTruthy();
       expect(screen.getByText("2 digital or noise signals aren't listed.", { exact: false })).toBeTruthy();
@@ -5312,7 +5420,7 @@ describe("ListenPage", () => {
       expect(screen.queryByRole("button", { name: "Pick best receiver" })).toBeNull();
     });
 
-    // Value: protects=a browser that blocks storage still gets a working page on the default tuning, and saving fails quietly (design D10); fails_when=loadTuning or saveTuning lose their try/catch; why_new=plan audit: blocked storage was untested; seam=Storage.prototype spied; no_claim=a real private-mode browser
+    // Value: protects=a browser that blocks storage still gets a working page on the default tuning and the default tab, and saving either fails quietly (design D10, #242); fails_when=loadTuning, saveTuning, loadTab or saveTab lose their try/catch (a tab click then throws an uncaught error); why_new=plan audit: blocked storage was untested; tab case added by the #242 coverage audit; seam=Storage.prototype spied; no_claim=a real private-mode browser
     it("starts on the default tuning when storage is blocked", () => {
       vi.useFakeTimers();
       const blocked = () => {
@@ -5326,6 +5434,10 @@ describe("ListenPage", () => {
         act(() => fireEvent.click(screen.getByRole("radio", { name: "USB" })));
         act(() => vi.advanceTimersByTime(1_000)); // the save throws inside its try
         expect((screen.getByRole("radio", { name: "USB" }) as HTMLInputElement).checked).toBe(true);
+        // A tab opens on Find a station and is chosen as usual; remembering it fails quietly (#242).
+        expect(screen.getByRole("tab", { name: "Find a station" }).getAttribute("aria-selected")).toBe("true");
+        act(() => fireEvent.click(screen.getByRole("tab", { name: "Saved" })));
+        expect(screen.getByRole("tab", { name: "Saved" }).getAttribute("aria-selected")).toBe("true");
       } finally {
         get.mockRestore();
         set.mockRestore();
@@ -5620,6 +5732,7 @@ describe("ListenPage", () => {
         partial: false,
       };
       const view = render(<ListenPage />);
+      openTab("On this receiver");
       expect(document.querySelector(".readout-station")).toBeNull();
       schedule.data = {
         season: "b26",
@@ -5669,6 +5782,7 @@ describe("ListenPage", () => {
       ];
       try {
         const view = render(<ListenPage />);
+        openTab("On this receiver");
         schedule.data = {
           season: "b26",
           bundled: false,
@@ -5977,6 +6091,8 @@ describe("ListenPage", () => {
     beforeEach(() => {
       vi.useFakeTimers({ now: NOW });
       receiverList.data = { receivers: [london, nyc] };
+      // The strips are in the Beacons and nets tab (#242), shown as a return visit left it.
+      localStorage.setItem("skywave.tab", "beacons");
       resetServerClock();
       noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
     });
@@ -6401,6 +6517,8 @@ describe("ListenPage", () => {
     beforeEach(() => {
       vi.useFakeTimers({ now: NOW });
       receiverList.data = { receivers: [nearby, london] };
+      // The strips are in the Beacons and nets tab (#242), shown as a return visit left it.
+      localStorage.setItem("skywave.tab", "beacons");
       // The receiver list's own response measures the server's clock in the app; here, the clock is right.
       resetServerClock();
       noteResponse(new Headers({ "x-server-ms": String(Date.now()) }), Date.now(), Date.now());
@@ -6459,8 +6577,8 @@ describe("ListenPage", () => {
       vi.unstubAllGlobals();
     });
 
-    // Value: protects=folding Beacons and nets cancels a beacon Listen waiting on the clock (its "Listening for" line would be hidden, so the dial would jump unexplained), (owner, #236 review round 2); fails_when=the fold toggle stops bumping the wait ticket; why_new=the strip's own section fold is new in #236; seam=MapPanel/picker/radio mocked, real server clock with a fetch answering after a delay; no_claim=unfolding (a beacon Listen can't be pressed while folded, so no wait exists to keep), real slot timing
-    it("cancels a beacon Listen waiting on the clock when Beacons and nets is folded", async () => {
+    // Value: protects=leaving the Beacons and nets tab cancels a beacon Listen waiting on the clock (its "Listening for" line would be hidden, so the dial would jump unexplained), (owner, #236 review round 2, kept for tabs in #242); fails_when=choosing another tab stops bumping the wait ticket; why_new=tabs replace the section's fold (#242); seam=MapPanel/picker/radio mocked, real server clock with a fetch answering after a delay; no_claim=a link revealing another tab, real slot timing
+    it("cancels a beacon Listen waiting on the clock when another tab is chosen", async () => {
       resetServerClock();
       vi.stubGlobal(
         "fetch",
@@ -6479,15 +6597,83 @@ describe("ListenPage", () => {
       radio.tune.mockClear();
       act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
       expect(screen.getByText("Checking the time with the server…")).toBeTruthy();
-      const toggle = () =>
-        within(document.getElementById("beacons-heading")!).getByRole("button", { name: /Beacons and nets/ });
-      act(() => fireEvent.click(toggle())); // fold
-      act(() => fireEvent.click(toggle())); // unfold: doesn't revive the cancelled one
+      openTab("Saved");
+      openTab("Beacons and nets"); // back again: doesn't revive the cancelled one
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2_000);
       });
       expect(radio.tune).not.toHaveBeenCalled();
       expect(screen.queryByText("Checking the time with the server…")).toBeNull();
+      vi.unstubAllGlobals();
+    });
+
+    // Value: protects=the cancel on leaving Beacons and nets happens in the tab change itself, so when a Saved list link (its hashchange listener, outside any React event) opens Saved and the clock answers before the page re-renders, the Listen is still cancelled and the dial stays put; fails_when=the cancel moves back into an effect that runs after the render; why_new=#242 review (Codex P1, owner: fix); seam=MapPanel/picker/radio mocked, Presets mocked with the real useRevealTab called outside a React event, real server clock with a fetch answering after a delay, the reveal and the answer inside one act so React renders only after both; no_claim=real browser scheduling, the real Presets link parsing (Presets tests)
+    it("cancels a beacon Listen even when the clock answers before a link's tab renders", async () => {
+      resetServerClock();
+      let answer = () => {};
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          () =>
+            new Promise<Response>((resolve) => {
+              answer = () =>
+                resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } }));
+            }),
+        ),
+      );
+      render(<ListenPage />);
+      openStrip();
+      radio.tune.mockClear();
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
+      // Outside act, as in a browser: the link's update waits for React's next task (the faked
+      // timers hold it), while the clock's answer runs to its end in microtasks before that.
+      const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      const actEnv = env.IS_REACT_ACT_ENVIRONMENT;
+      env.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        presetReveal.current!("saved");
+        answer();
+        for (let i = 0; i < 50; i++) await Promise.resolve();
+        // Not rendered yet: the answer really did land in the gap.
+        expect(screen.getByRole("tab", { name: /^Beacons and nets/ }).getAttribute("aria-selected")).toBe("true");
+      } finally {
+        env.IS_REACT_ACT_ENVIRONMENT = actEnv;
+      }
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      expect(screen.getByRole("tab", { name: /^Saved/ }).getAttribute("aria-selected")).toBe("true");
+      expect(radio.tune).not.toHaveBeenCalled();
+      vi.unstubAllGlobals();
+    });
+
+    // Value: protects=a Saved list link that moves the page off Beacons and nets cancels a beacon Listen waiting on the clock, as choosing another tab does, and opens Saved without saving it; fails_when=the cancel sits only in the tab click handler, so a link's tab change lets the dial jump with its "Listening for" line hidden; why_new=#242 review (owner: fix); seam=MapPanel/picker/radio mocked, Presets mocked with the real useRevealTab, real server clock with a fetch answering after a delay; no_claim=the real Presets link parsing (Presets tests)
+    it("cancels a beacon Listen waiting on the clock when a Saved list link opens Saved", async () => {
+      resetServerClock();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          () =>
+            new Promise<Response>((resolve) =>
+              setTimeout(
+                () => resolve(new Response(null, { status: 204, headers: { "x-server-ms": String(Date.now()) } })),
+                500,
+              ),
+            ),
+        ),
+      );
+      render(<ListenPage />);
+      openStrip();
+      radio.tune.mockClear();
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" })));
+      expect(screen.getByText("Checking the time with the server…")).toBeTruthy();
+      act(() => fireEvent.click(screen.getByRole("button", { name: "presets link" })));
+      expect(screen.getByRole("tab", { name: "Saved" }).getAttribute("aria-selected")).toBe("true");
+      expect(localStorage.getItem("skywave.tab")).toBe("beacons");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      expect(radio.tune).not.toHaveBeenCalled();
       vi.unstubAllGlobals();
     });
 
@@ -6855,7 +7041,7 @@ describe("ListenPage", () => {
     });
 
     // Value: protects=the header strip carries only the receiver and "change", so Listen is the one action in that row (#175); fails_when=a feature link is added back to .tuned-to; why_new=design critique 2026-11-27: three equal amber links beside Listen; seam=none; no_claim=does not measure how many listeners find GhostNet afterwards
-    // Value: protects=the beacon and GhostNet strips render outside #receiver-drawer and fold under their own heading; fails_when=either strip is put back in the drawer or the section's fold isn't remembered; why_new=D15 is reversed, nothing checks where the strips live; seam=page render with the drawer shut; no_claim=beacon timing or ranking
+    // Value: protects=the beacon and GhostNet strips render outside #receiver-drawer, in the Beacons and nets tab (#242); fails_when=either strip is put back in the drawer or leaves its tab's panel; why_new=D15 is reversed, nothing checks where the strips live; seam=page render with the drawer shut; no_claim=beacon timing or ranking
     it("keeps the header to the receiver and change, with both strips in their own section", () => {
       render(<ListenPage />);
       const strip = document.querySelector<HTMLElement>(".tuned-to")!;
@@ -6867,15 +7053,12 @@ describe("ListenPage", () => {
       const drawer = document.getElementById("receiver-drawer")!;
       expect(drawer.hasAttribute("inert")).toBe(true);
       expect(drawer.querySelector("details.beacons, details.ghostnet")).toBeNull();
-      // Below the World map, before Find a station, open by default.
-      const body = document.getElementById("beacons-body")!;
+      // In the Beacons and nets tab's panel, both strips shut.
+      const body = document.getElementById("listen-panel-beacons")!;
       const beacons = body.querySelector<HTMLDetailsElement>("details.beacons")!;
       const ghostNet = body.querySelector<HTMLDetailsElement>("details.ghostnet")!;
       expect(body.hidden).toBe(false);
       expect([beacons.open, ghostNet.open]).toEqual([false, false]);
-      const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.id);
-      expect(headings.indexOf("beacons-heading")).toBe(headings.indexOf("map-heading") + 1);
-      expect(headings.indexOf("station-search-heading")).toBe(headings.indexOf("beacons-heading") + 1);
 
       openSectionStrip("beacons");
       expect(drawer.hasAttribute("inert")).toBe(true);
@@ -6886,17 +7069,14 @@ describe("ListenPage", () => {
       openSectionStrip("ghostnet");
       expect(ghostNet.open).toBe(true);
 
-      // The section folds under its heading, shows the GhostNet tail, and is remembered.
-      const toggle = within(document.getElementById("beacons-heading")!).getByRole("button", {
-        name: "Beacons and nets",
-      });
-      act(() => fireEvent.click(toggle));
+      // Another tab hides the panel, and this tab then carries the GhostNet tail.
+      const tab = screen.getByRole("tab", { name: "Beacons and nets" });
+      openTab("Saved");
       expect(body.hidden).toBe(true);
-      expect(toggle.getAttribute("aria-expanded")).toBe("false");
-      expect(document.querySelector("#beacons-heading .section-tail")!.textContent).toMatch(/· (.+ on now|next in .+)/);
-      expect(JSON.parse(localStorage.getItem("skywave.folded")!)).toContain("beacons");
-      act(() => fireEvent.click(toggle));
-      expect(localStorage.getItem("skywave.folded")).toBeNull();
+      expect(tab.textContent).toMatch(/^Beacons and nets · (.+ on now|next in .+)/);
+      openTab("Beacons and nets");
+      expect(body.hidden).toBe(false);
+      expect(tab.textContent).toBe("Beacons and nets");
     });
 
     /** Listens to 4U1UN on 14.100 through London, then waits for its next full turn (12:03:00) to be asked about. */
@@ -7025,7 +7205,7 @@ describe("ListenPage", () => {
       }
     });
 
-    // Value: protects=a beacon question with the strip open is asked inside the strip, in the row right under the band it's about, and not also on the status line; answering it works as before and the thanks and focus stay in the strip, and the beacon Listen's pick context rides along, chosen before the slot asked about (#61); fails_when=the prompt shows in both places, under the wrong row, answers/focus jump back to the status row, the context is dropped or made after the slot, or thanks given in the strip vanish when Beacons and nets is folded instead of falling back to the status line (#236); why_new=beacon prompt placement (owner), fold fallback for thanks added in #236; seam=submitReport mocked, real prompt hook and BeaconStrip; no_claim=the prompt's own behaviour (hook and component tests), the server's checks of the context (reports.test)
+    // Value: protects=a beacon question with the strip open is asked inside the strip, in the row right under the band it's about, and not also on the status line; answering it works as before and the thanks and focus stay in the strip, and the beacon Listen's pick context rides along, chosen before the slot asked about (#61); fails_when=the prompt shows in both places, under the wrong row, answers/focus jump back to the status row, the context is dropped or made after the slot, or thanks given in the strip vanish when another tab is shown instead of falling back to the status line (#236, #242); why_new=beacon prompt placement (owner), fold fallback for thanks added in #236; seam=submitReport mocked, real prompt hook and BeaconStrip; no_claim=the prompt's own behaviour (hook and component tests), the server's checks of the context (reports.test)
     it("asks about a beacon under its row in the open strip, not on the status line", () => {
       beaconPrompt();
       const q = question();
@@ -7053,13 +7233,10 @@ describe("ListenPage", () => {
       expect(screen.getByText("Thanks for the report.").closest(".beacons")).not.toBeNull();
       expect(statusLine().textContent).not.toMatch(/Thanks/);
       expect(document.activeElement).toBe(document.querySelector("details.beacons > summary"));
-      // Folding Beacons and nets hides the strip, so its thanks fall back to the status line (#236), and come back on unfold.
-      const toggle = within(document.getElementById("beacons-heading")!).getByRole("button", {
-        name: "Beacons and nets",
-      });
-      act(() => fireEvent.click(toggle));
+      // Another tab hides the strip, so its thanks fall back to the status line (#236, #242), and come back with the tab.
+      openTab("Saved");
       expect(statusLine().textContent).toMatch(/Thanks for the report\./);
-      act(() => fireEvent.click(toggle));
+      openTab("Beacons and nets");
       expect(statusLine().textContent).not.toMatch(/Thanks/);
       expect(screen.getByText("Thanks for the report.").closest(".beacons")).not.toBeNull();
     });
@@ -7089,19 +7266,17 @@ describe("ListenPage", () => {
       );
     });
 
-    // Value: protects=a folded beacons section sends the beacon reception prompt to the status line; fails_when=the prompt renders inside a hidden section and nobody sees it; why_new=promptInStrip assumed the drawer; seam=useReceptionPrompt + fold state; no_claim=when the prompt is asked
-    it("keeps a beacon question on the status line while the section is folded", () => {
+    // Value: protects=the status-line prompts still reach the listener: another tab shown sends the beacon reception prompt to the status line; fails_when=the prompt renders inside a hidden tab panel and nobody sees it; why_new=promptInStrip assumed the drawer, then the fold, now the tab (#242); seam=useReceptionPrompt + tab state; no_claim=when the prompt is asked
+    it("keeps a beacon question on the status line while another tab is shown", () => {
       beaconPrompt();
-      const toggle = () =>
-        within(document.getElementById("beacons-heading")!).getByRole("button", { name: "Beacons and nets" });
-      act(() => fireEvent.click(toggle()));
+      openTab("Find a station");
       expect(question().closest(".switch-prompt")).not.toBeNull();
       expect(document.querySelector(".beacons")!.textContent).not.toMatch(/Did you hear/);
       // The drawer has no say any more (#236): opening it leaves the question where it is.
       act(() => fireEvent.click(screen.getByRole("button", { name: "Change receiver" })));
       expect(question().closest(".switch-prompt")).not.toBeNull();
       // Back in view, it moves back under its row.
-      act(() => fireEvent.click(toggle()));
+      openTab("Beacons and nets");
       expect(question().closest(".beacons")).not.toBeNull();
       expect(statusLine().textContent).not.toMatch(/Did you hear/);
     });
