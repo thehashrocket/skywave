@@ -161,6 +161,18 @@
 
 ## Web app
 
+### Open a first visit's receiver list for an off-air signal station link
+
+**What:** On a first visit, count a `&sig=` link as tuning (and so keep the receiver list closed) only when it actually tunes: the station is on the air now. An off-air or defunct station's link tunes nothing, so it should leave the first visit's list open, as a `&tab=`-only link now does (#242).
+
+**Why:** Today such a link lands a new listener with no receivers showing and nothing playing. It predates #242 (main's first-visit check was `!shared`); #242's review raised it and the owner chose a TODO (Codex, owner: Note + TODO).
+
+**Context:** `apps/web/src/app/page.tsx` (the mount effect's `tunes` and `firstVisit`; the `onStation` / defunct check just below decides whether the link tunes), `page.test.tsx` ("keeps a first visit's list open for a link that only names a tab").
+
+**Effort:** XS
+**Priority:** P3
+**Depends on:** None
+
 ### Pick context version 17: the gaps the station-follow release left open (#61)
 
 **What:** Decide, case by case, whether each known v17 gap needs a fix or only a line in the #61 query notes. Context dropped (the answer is saved without it): a slot flip or the schedule loading under a prompt already on screen; a "Switch to …" before the clock is measured, including one whose run never starts; a station page holding two picks when one clears; a stale station-change effect resetting the own-clear flag; a schedule (or the Priyom copy) arriving just after an early click; a null-to-null station change on the dial. These are kept but read loosely. A run that clears its own signal pick keeps context ranked for that pick while the dial names another station or the WWV/WWVH group question (the v17 docblock names this exception); a World map Tune on a row with no transmitter goes through the same exception; a same-receiver rerun under an open prompt keeps the older ranking for the same station; AM/USB mode isn't part of a run's identity. (Station-page "Pick best for N kHz" links carrying no station was fixed in pick version 18, owner 2026-12-05.)
@@ -844,7 +856,7 @@ RBN live goes through #69's single connection in the radio service once its logi
 
 **Why:** #243's case was fewer streams on volunteer receivers. Without a before-and-after reading, the saving is only assumed. Readers of `stats.sh` should also know a lower socket count after that deploy may come from this change, not from fewer listeners.
 
-**Context:** `scanSeen` and the scan effect in `apps/web/src/app/page.tsx`. The radio service's scan cache is unchanged. #242 (tabs) will add "its tab is shown" to the same condition.
+**Context:** `scanSeen` and the scan effect in `apps/web/src/app/page.tsx`. The radio service's scan cache is unchanged. Since #242 (0.80.0.0) the condition is the tab: the scan waits until On this receiver or Find a station is shown, so a listener whose remembered tab is another one opens no scan stream, and folds no longer count. Read the 0.80.0.0 deploy as a second before-and-after point.
 
 **Effort:** S
 **Priority:** P3
