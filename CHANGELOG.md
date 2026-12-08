@@ -2,6 +2,22 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.80.0.0] - 2026-12-07 ([#242](https://github.com/thehashrocket/skywave/issues/242))
+
+### Added
+- **The tools under the waterfall are one tabbed panel.** On this receiver, Find a station, Signal stations, Beacons and nets, and Saved each have a tab, and one shows at a time, so the page below the waterfall is no longer a long stack to scroll (about 7,400 px on a phone with everything open). With a tab focused, the left and right arrow keys, Home and End move between tabs and never tune the dial.
+- **Each tab you're not on says what's inside:** "14 found" or "scanning…" on this receiver, how many stations are on the air now, which signal station is on, which net is on or when the next one starts, how many frequencies you've saved. Screen readers hear it as the tab's description.
+- **The page remembers the tab you chose.** A first visit opens Find a station. A link can open a tab for that visit only, without changing the tab you'd chosen. A signal station link opens Signal stations, `&tab=` names any tab, and a Saved list link opens Saved.
+- **A "World map ↓" link beside the tabs** takes you to the map, which stays its own foldable section below the panel. If you'd folded the map, the link opens it.
+
+### Changed
+- **The band scan waits until you show On this receiver or Find a station,** the two tabs that use it. A scan already running carries on when you switch tabs.
+- **Leaving Beacons and nets cancels a beacon Listen still waiting on the server clock,** as folding its section used to, so the dial never jumps with nothing on screen saying why.
+- **Saved's status line shows only while Saved is open,** except a share link that couldn't be read: its line and Copy the link show on any tab, since the address bar no longer holds that link. A message waiting while you're on another tab is still there back on Saved.
+
+### Removed
+- **The sections that are now tabs no longer fold,** and their old saved folds are ignored. The World map keeps its fold. Bookmarks to the old section headings (such as `#presets-heading`) now land at the top of the page.
+
 ## [0.79.0.0] - 2026-12-06 ([#263](https://github.com/thehashrocket/skywave/issues/263))
 
 ### Added

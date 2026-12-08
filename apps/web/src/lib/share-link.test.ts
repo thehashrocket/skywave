@@ -95,3 +95,16 @@ describe("signal station links (#100)", () => {
     expect(parseShareLink(new URL(url).search)).toEqual({ freqKhz: 4625, mode: "usb", signal: "uvb-76" });
   });
 });
+
+describe("tab links (#242)", () => {
+  // Value: protects=&tab= names a tab of the panel (case-insensitive), a link with only a tab still counts, an unknown tab is dropped, and a built link carries it back; fails_when=a tab-only link reads as nothing, a junk tab is trusted, or buildShareLink drops it; why_new=new URL parameter; seam=parseShareLink/buildShareLink; no_claim=which tab the page opens (listen-tabs, page tests)
+  it("reads and writes a tab", () => {
+    expect(parseShareLink("?tab=Beacons")).toEqual({ tab: "beacons" });
+    expect(parseShareLink("?f=9580&m=am&tab=saved")).toEqual({ freqKhz: 9580, mode: "am", tab: "saved" });
+    expect(parseShareLink("?tab=presets")).toBeNull();
+    expect(parseShareLink("?f=9580&tab=%3Cscript%3E")).toEqual({ freqKhz: 9580 });
+    const url = buildShareLink("https://skywave.example/", { freqKhz: 9580, mode: "am", tab: "signal-stations" });
+    expect(url).toBe("https://skywave.example/?f=9580&m=am&tab=signal-stations");
+    expect(parseShareLink(new URL(url).search)).toEqual({ freqKhz: 9580, mode: "am", tab: "signal-stations" });
+  });
+});

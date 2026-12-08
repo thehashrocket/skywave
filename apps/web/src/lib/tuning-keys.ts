@@ -55,8 +55,9 @@ const TYPING =
   ':not([type="color"]), ' +
   'textarea, select, [contenteditable]:not([contenteditable="false"])';
 // Plus places whose arrow keys are their own: the dial, the volume (a range), the mode radios
-// and the receiver map (it pans; it takes no letters, so A/U/L/C still work there).
-const OWN_ARROWS = `${TYPING}, input[type="range"], input[type="radio"], [role="slider"], [data-map-region]`;
+// the receiver map (it pans; it takes no letters, so A/U/L/C still work there) and the
+// listen tabs (← → move between them, #242).
+const OWN_ARROWS = `${TYPING}, input[type="range"], input[type="radio"], [role="slider"], [data-map-region], [role="tablist"]`;
 
 const within = (target: EventTarget | null, selector: string) =>
   target instanceof Element && target.closest(selector) !== null;

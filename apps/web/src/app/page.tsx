@@ -19,6 +19,7 @@ import { BeaconStrip, focusBeaconStrip } from "@/components/BeaconStrip";
 import { BeaconsSection } from "@/components/BeaconsSection";
 import { GhostNetStrip, type GhostPick } from "@/components/GhostNetStrip";
 import { focusSignalStations, SignalStations } from "@/components/SignalStations";
+import { ListenTabs } from "@/components/ListenTabs";
 import { onKhz } from "@/lib/signal-panel";
 import { rankForSignal } from "@/lib/signal-rank";
 import { activeChannelAt, findStation, type SignalChannel, type SignalStation } from "@/lib/signal-stations";
@@ -26,6 +27,7 @@ import { usePriyomCopy, usePriyomSchedule } from "@/lib/use-priyom-schedule";
 import { onAirSchedule, stationNamed, type OnAirRow } from "@/lib/on-air";
 import { useSignalLastHeard } from "@/lib/use-signal-last-heard";
 import { type Fold, loadFolded, saveFolded, type SectionId } from "@/lib/section-folds";
+import { initialTab, type ListenTabId, loadTab, saveTab, shownTab, TAB_IDS } from "@/lib/listen-tabs";
 import {
   eventEnd,
   eventStart,
@@ -71,6 +73,8 @@ import {
 import { DEFAULT_KIWI_PORT, parseReceiver } from "@/lib/receiver";
 import { keepsArrowKeys, keepsLetterKeys, modeForKey, pageStepKhz, steppedKhz } from "@/lib/tuning-keys";
 import { buildShareLink, parseShareLink } from "@/lib/share-link";
+import { isPresetsHash } from "@/lib/preset-transfer";
+import { sitePublic } from "@/lib/site";
 import type { PickSource } from "@/lib/pick-context";
 import { stationChangeCounts, usePickBest, WATCH_MS, type DialStation } from "@/lib/use-pick-best";
 import { LIST_FAILED_TEXT, listFailed, useMapList, useReceiverList } from "@/lib/use-receiver-list";
@@ -397,25 +401,29 @@ export default function ListenPage() {
   const [tuningRestored, setTuningRestored] = useState(false);
   const [volume, setVolume] = useState(0.8);
   const [letterKeys, setLetterKeys] = useState(true);
-  // The main page's folded sections (collapsible sections): all open in the server's
-  // render, then this browser's saved folds before the first paint (below), so a
-  // returning listener never sees folded sections open and collapse.
+  // The World map's fold (collapsible sections, D32): open in the server's render, then
+  // this browser's saved fold before the first paint (below), so a returning listener
+  // never sees it open and collapse.
   const [folded, setFolded] = useState<ReadonlySet<SectionId>>(() => new Set());
+  // The tab shown under the waterfall (#242): Find a station in the server's render, then
+  // before the first paint what a link opens for this visit, else the tab last chosen. A
+  // Saved list link (Presets reads it, on a public site) opens Saved, as it did once Presets
+  // took it; chosen here, before the first paint, the remembered tab never flashes first.
+  const [tab, setTab] = useState<ListenTabId>("find");
   useLayoutEffect(() => {
-    const shown = new Set(loadFolded());
-    // A link naming a signal station opens that section for this visit, folded or not.
-    // Read before the mount effect clears the query.
-    const sig = parseShareLink(window.location.search)?.signal;
-    if (sig) shown.delete("signal-stations");
-    setFolded(shown);
+    setFolded(loadFolded());
+    // Read before the mount effect clears the query, and before Presets clears the fragment.
+    const savedLink = sitePublic() && isPresetsHash(window.location.hash);
+    setTab(savedLink ? "saved" : initialTab(parseShareLink(window.location.search), loadTab()));
   }, []);
+
   const foldOf = (id: SectionId): Fold => ({
     folded: folded.has(id),
     onToggle: () => {
       const nowFolded = !folded.has(id);
       const shown = new Set(folded);
-      // What's remembered changes by this one section, read afresh: a share link may have
-      // opened another for this visit, and another tab may have saved since this one loaded.
+      // What's remembered changes by this one section, read afresh: another browser tab
+      // may have saved since this one loaded.
       const saved = new Set(loadFolded());
       for (const set of [shown, saved]) {
         if (nowFolded) set.add(id);
@@ -538,7 +546,9 @@ export default function ListenPage() {
     // First visit: the drawer stays shut so the dial and Listen are on the first
     // screen (Listen on Auto picks a receiver), but the list inside is open, so
     // "change" shows something to pick from.
-    const firstVisit = !p && !last.host && !shared;
+    // A link that only names a tab (#242) tunes nothing: a first visit's list still opens.
+    const tunes = shared && (shared.freqKhz !== undefined || shared.mode || shared.receiver || shared.signal);
+    const firstVisit = !p && !last.host && !tunes;
     setBrowseOpen(firstVisit);
     setLetterKeys(loadLetterKeys());
     const t = loadTuning();
@@ -1453,12 +1463,15 @@ export default function ListenPage() {
   // A receiver earns its scan and its own waterfall once it has played for
   // AUTO_SCAN_MS and Pick best is done with it: not during its attempts, nor
   // its watch for a late refusal. Any other receiver, or none, starts over.
-  // The scan also waits for someone to see it (#243): Strong signals open, or Find a
-  // station, whose "strong here" tags it feeds. Opened after the wait, it starts at once.
-  // Folding both doesn't stop a scan already running. It never starts mid-switch: the
+  // The scan also waits for someone to see it (#243): the On this receiver tab shown, or
+  // Find a station, whose "strong here" tags it feeds (#242). Shown after the wait, it starts
+  // at once. Another tab doesn't stop a scan already running. It never starts mid-switch: the
   // status still names the receiver being left, and its scan would reach the new one unsettled.
   const { canScan, scan, startScan } = radio;
-  const scanSeen = !folded.has("signals") || !folded.has("station-search");
+  // A radio service that can't scan has no On this receiver tab; its listener sees Find a station.
+  const tabs = radio.scanOff ? TAB_IDS.filter((id) => id !== "signals") : TAB_IDS;
+  const listenTab = shownTab(tab, tabs);
+  const scanSeen = listenTab === "signals" || listenTab === "find";
   const playingKey = playingNow && receiverKey(playingNow);
   const scannedKey = scan ? receiverKey(scan) : null;
   const [settledKey, setSettledKey] = useState<string | null>(null);
@@ -1936,22 +1949,6 @@ export default function ListenPage() {
   // lit sites, the listener's location and the view choices; it loads once its
   // section nears the screen (D13), never while folded (D32).
   const mapFold = foldOf("map");
-  // Strong signals now starts folded until the visit's first audio (#237, owner 2026-12-03): its
-  // held room would put a blank screen above Saved frequencies on arrival, and opening it with the
-  // first audio joins the page's one deliberate move. A toggle before then is the listener's own.
-  const [signalsTouched, setSignalsTouched] = useState(false);
-  const signalsSaved = foldOf("signals");
-  const signalsFold: Fold =
-    waterfallOpen || signalsTouched
-      ? signalsSaved
-      : {
-          folded: true,
-          onToggle: () => {
-            setSignalsTouched(true);
-            // Open it: a saved fold is cleared as a toggle would; an open one stays open.
-            if (signalsSaved.folded) signalsSaved.onToggle();
-          },
-        };
   const [mapSection, setMapSection] = useState<HTMLElement | null>(null);
   const world = useWorldMapLayers({
     schedule,
@@ -2092,7 +2089,7 @@ export default function ListenPage() {
     return listed ? placeName(listed.location) : "";
   }, [reception.prompt, receivers]);
   // A question about a beacon, with the beacon strip shown (beacon mode on and
-  // Beacons and nets unfolded, #236), is asked in the strip under its band's row
+  // the Beacons and nets tab shown, #236, #242), is asked in the strip under its band's row
   // instead of on the status line; its thanks follow it.
   // How Pick best chose this receiver (issue #61), read when the question
   // appears, not when it's answered: a run started in between (or one that
@@ -2107,19 +2104,25 @@ export default function ListenPage() {
     return pick && pick.freqKhz === p?.freqKhz ? { pick, drops: dropCount() } : undefined;
   }, [reception.prompt, pickedFor, dropCount]);
   const promptBand = reception.prompt?.tx.kind === "beacon" ? ibpBandIndex(reception.prompt.freqKhz) : -1;
-  // The beacon strip shows while beacon mode is on and its section is open (#236; it was the drawer).
-  const beaconsSection = foldOf("beacons");
-  // Folding it cancels a beacon Listen still waiting on the clock (owner, #236 review):
-  // its "Listening for" line would be hidden, so the dial would jump with nothing saying why.
-  // Unfolding doesn't, and neither does the drawer (owner): only this "not now".
-  const beaconsFold: Fold = {
-    folded: beaconsSection.folded,
-    onToggle: () => {
-      if (!beaconsSection.folded) beaconWait.current++;
-      beaconsSection.onToggle();
-    },
+  // The beacon strip shows while beacon mode is on and its tab is shown (#236, #242; it was the drawer).
+  const stripShown = beaconMode && listenTab === "beacons";
+  // Leaving Beacons and nets, however it's left (a tab, or a Saved list link opening Saved),
+  // cancels a beacon Listen still waiting on the clock (owner, #236 review, kept for tabs in
+  // #242): its "Listening for" line would be hidden, so the dial would jump with nothing
+  // saying why. Showing the tab doesn't. In the same call that changes the tab, not an effect
+  // after it renders: a clock answer landing in between would still tune (#242 review).
+  const shownNow = useRef(listenTab);
+  shownNow.current = listenTab;
+  const showTab = useCallback((id: ListenTabId) => {
+    if (shownNow.current === "beacons" && id !== "beacons") beaconWait.current++;
+    setTab(id);
+  }, []);
+  // A click or key on a tab: shown and remembered. A link's tab (showTab, via ListenTabs'
+  // onReveal) is this visit's only.
+  const chooseTab = (id: ListenTabId) => {
+    showTab(id);
+    saveTab(id);
   };
-  const stripShown = beaconMode && !beaconsFold.folded;
   const promptInStrip = stripShown && promptBand >= 0;
   const [thanksBand, setThanksBand] = useState<number | null>(null);
   if (thanksBand !== null && !reception.thanked) setThanksBand(null);
@@ -2718,38 +2721,109 @@ export default function ListenPage() {
         />
       )}
 
-      {/* Right under the waterfall and any decoded text (#237): the scan of the receiver playing now
-          pairs with the waterfall, so it comes before the sections the listener browses. */}
-      <SignalList
-        fold={signalsFold}
-        scan={scan}
-        scanOff={radio.scanOff}
-        listening={status.state === "listening"}
-        freqKhz={freqKhz}
-        scanDelayMs={pickBest.settled ? AUTO_SCAN_MS : WATCH_MS + AUTO_SCAN_MS}
-        checking={!pickBest.settled}
-        waitsForOpen={!scanSeen}
-        onTune={(khz) => changeFreq(khz, modeAt(khz) ?? "am")}
-        onScanAgain={() => startScan(true)}
-        stationAt={stationAt}
-      />
+      {/* Right under the waterfall and any decoded text (#237, #242): one tabbed panel of things
+          to listen to, a tool at a time, in lib/listen-tabs' order. Each section's body is its
+          tab's panel; every one stays mounted. */}
+      <ListenTabs
+        tabs={tabs}
+        selected={listenTab}
+        onSelect={chooseTab}
+        onReveal={showTab}
+        after={
+          // A folded map opens as the link scrolls to it, and stays open, as its heading's
+          // toggle does (owner, #242 review).
+          <a className="listen-tabs-map" href="#map-heading" onClick={() => mapFold.folded && mapFold.onToggle()}>
+            World map ↓
+          </a>
+        }
+      >
+        <SignalList
+          scan={scan}
+          scanOff={radio.scanOff}
+          listening={status.state === "listening"}
+          freqKhz={freqKhz}
+          scanDelayMs={pickBest.settled ? AUTO_SCAN_MS : WATCH_MS + AUTO_SCAN_MS}
+          checking={!pickBest.settled}
+          waitsForShown={!scanSeen}
+          onTune={(khz) => changeFreq(khz, modeAt(khz) ?? "am")}
+          onScanAgain={() => startScan(true)}
+          stationAt={stationAt}
+        />
+        <StationSearch
+          schedule={searchSchedule}
+          loadFailed={scheduleQuery.isError}
+          onRetry={() => void scheduleQuery.refetch()}
+          clock={clock}
+          freqKhz={freqKhz}
+          strong={scan?.state === "done" && scannedKey === playingKey ? scan.signals : null}
+          idle={!busy}
+          reaches={status.state === "listening" && playingListed ? (khz) => covers(playingListed, khz) : undefined}
+          onTune={(khz, m, station) => {
+            const k = clampKhz(khz);
+            noteSearchPick({ station, khz: k, mode: m });
+            // A broadcast picked to hear: offer a much stronger receiver for it, however near the dial was.
+            notePick(k);
+            changeFreq(k, m);
+          }}
+          onPickBest={pickBestAt}
+          receiverPlace={receiverPlace}
+          onAreaRegion={setFinderRegion}
+        />
+        <SignalStations
+          freqKhz={freqKhz}
+          mode={mode}
+          priyom={priyom}
+          schedule={schedule ?? (scheduleQuery.isError ? undefined : null)}
+          heard={signalHeard}
+          picked={signalPick?.slug ?? null}
+          connecting={busy && !playingAudio}
+          playing={playingAudio}
+          onListen={listenToSignal}
+        />
+        <BeaconsSection>
+          <BeaconStrip
+            open={beaconMode}
+            onOpenChange={changeBeaconMode}
+            tunedBand={ibpBandIndex(freqKhz)}
+            pick={beaconPick}
+            off={offBeacons}
+            rbn={rbnQuiet}
+            audioStartMs={reception.beaconAudioStartMs}
+            askSlotMs={reception.beaconAskSlotMs}
+            questionsOff={reception.questionsOff}
+            // Busy with no audio on the picked channel yet: the hook's own record, set in the
+            // same pass as its plan, so the note never flashes "no question" in between.
+            connecting={busy && reception.beaconAudioStartMs === null}
+            onListen={listenToBeacon}
+            prompt={promptInStrip ? receptionPrompt : thanksBand !== null ? thanks : null}
+            promptBand={promptInStrip ? promptBand : (thanksBand ?? -1)}
+          />
+          <GhostNetStrip
+            open={ghostNetOpen}
+            onOpenChange={changeGhostNet}
+            freqKhz={freqKhz}
+            mode={mode}
+            pick={ghostPick}
+            // Busy with no audio heard yet (owner D8).
+            connecting={busy && !playingAudio}
+            playing={playingAudio}
+            onListen={listenToGhostNet}
+          />
+        </BeaconsSection>
+        <Presets
+          freqKhz={freqKhz}
+          mode={mode}
+          onSelect={(p) => changeFreq(clampKhz(p.freqKhz), p.mode)}
+        />
+      </ListenTabs>
 
-      {/* Above Find a station (#89): a listener working from saved frequencies reaches them
-          without scrolling past it. */}
-      <Presets
-        fold={foldOf("presets")}
-        freqKhz={freqKhz}
-        mode={mode}
-        onSelect={(p) => changeFreq(clampKhz(p.freqKhz), p.mode)}
-      />
-
-      {/* The World map (D1, D33): after Saved frequencies, foldable like the sections around it. */}
+      {/* The World map (D1, D33): its own foldable section below the tabs (owner, #242), which link to it. */}
       <section ref={setMapSection} className="presets world-map" aria-label="World map">
         <SectionHeading section="map" fold={mapFold}>
           World map · {khzText(freqKhz)}
         </SectionHeading>
-        {/* keepSize: a loaded map keeps its canvas while folded (D32). */}
-        <SectionBody section="map" fold={mapFold} keepSize>
+        {/* A loaded map keeps its canvas while folded (D32). */}
+        <SectionBody section="map" fold={mapFold}>
           <MapPanel
             admitted={mapLoads}
             busy={radio.tuning || status.state === "connecting" || pickBest.running}
@@ -2770,73 +2844,6 @@ export default function ListenPage() {
           />
         </SectionBody>
       </section>
-
-      {/* Beacons and nets (#236): out of the receiver drawer (reversing D15), after the World map. */}
-      <BeaconsSection fold={beaconsFold}>
-        <BeaconStrip
-          open={beaconMode}
-          onOpenChange={changeBeaconMode}
-          tunedBand={ibpBandIndex(freqKhz)}
-          pick={beaconPick}
-          off={offBeacons}
-          rbn={rbnQuiet}
-          audioStartMs={reception.beaconAudioStartMs}
-          askSlotMs={reception.beaconAskSlotMs}
-          questionsOff={reception.questionsOff}
-          // Busy with no audio on the picked channel yet: the hook's own record, set in the
-          // same pass as its plan, so the note never flashes "no question" in between.
-          connecting={busy && reception.beaconAudioStartMs === null}
-          onListen={listenToBeacon}
-          prompt={promptInStrip ? receptionPrompt : thanksBand !== null ? thanks : null}
-          promptBand={promptInStrip ? promptBand : (thanksBand ?? -1)}
-        />
-        <GhostNetStrip
-          open={ghostNetOpen}
-          onOpenChange={changeGhostNet}
-          freqKhz={freqKhz}
-          mode={mode}
-          pick={ghostPick}
-          // Busy with no audio heard yet (owner D8).
-          connecting={busy && !playingAudio}
-          playing={playingAudio}
-          onListen={listenToGhostNet}
-        />
-      </BeaconsSection>
-
-      <StationSearch
-        fold={foldOf("station-search")}
-        schedule={searchSchedule}
-        loadFailed={scheduleQuery.isError}
-        onRetry={() => void scheduleQuery.refetch()}
-        clock={clock}
-        freqKhz={freqKhz}
-        strong={scan?.state === "done" && scannedKey === playingKey ? scan.signals : null}
-        idle={!busy}
-        reaches={status.state === "listening" && playingListed ? (khz) => covers(playingListed, khz) : undefined}
-        onTune={(khz, m, station) => {
-          const k = clampKhz(khz);
-          noteSearchPick({ station, khz: k, mode: m });
-          // A broadcast picked to hear: offer a much stronger receiver for it, however near the dial was.
-          notePick(k);
-          changeFreq(k, m);
-        }}
-        onPickBest={pickBestAt}
-        receiverPlace={receiverPlace}
-        onAreaRegion={setFinderRegion}
-      />
-
-      <SignalStations
-        fold={foldOf("signal-stations")}
-        freqKhz={freqKhz}
-        mode={mode}
-        priyom={priyom}
-        schedule={schedule ?? (scheduleQuery.isError ? undefined : null)}
-        heard={signalHeard}
-        picked={signalPick?.slug ?? null}
-        connecting={busy && !playingAudio}
-        playing={playingAudio}
-        onListen={listenToSignal}
-      />
 
       <SiteFooter onPlayer />
     </main>

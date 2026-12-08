@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TAB_IDS } from "@/lib/listen-tabs";
+import { ListenTabs } from "./ListenTabs";
 
 // createdAt as superjson delivers it: a Date. Shared rows never show it (eng D2, D5).
 const shared = [{ id: "s1", name: "WWV", freqKhz: 10_000, mode: "am", createdAt: new Date("2026-11-22T10:00:00Z") }];
@@ -45,6 +48,15 @@ afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
 });
+
+/** Inside the tab row with another tab shown, as the page renders it (#242). */
+function inTabs(node: ReactNode, onReveal: (id: string) => void = () => {}) {
+  return (
+    <ListenTabs tabs={TAB_IDS} selected="find" onSelect={() => {}} onReveal={onReveal}>
+      {node}
+    </ListenTabs>
+  );
+}
 
 describe("Presets", () => {
   // Value: protects=on a public site saving stays in this browser and the shared list can't be deleted from; fails_when=a public visitor's save or delete reaches the shared database; why_new=going public; seam=react-query mocked; no_claim=the server's own refusal (presets router test)
@@ -189,19 +201,18 @@ describe("Presets", () => {
     );
   });
 
-  // Value: protects=while folded the heading says how many frequencies are saved, and says nothing while the saved list is still loading or couldn't load, rather than a false "none saved yet"; fails_when=the summary guesses during loading or after an error; why_new=collapsible sections review; seam=react-query mocked; no_claim=none
-  it("summarises the saved count when folded, and stays quiet while loading or failed", () => {
-    const fold = { folded: true, onToggle: () => {} };
-    const view = render(<Presets fold={fold} freqKhz={9580} mode="am" onSelect={() => {}} />);
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toContain("1 saved");
-    expect(document.getElementById("presets-body")!.hidden).toBe(true);
+  // Value: protects=while another tab is shown the Saved tab says how many frequencies are saved, and says nothing while the saved list is still loading or couldn't load, rather than a false "none saved yet"; fails_when=the summary guesses during loading or after an error; why_new=collapsible sections review, now on the tab (#242); seam=react-query mocked, ListenTabs render; no_claim=none
+  it("summarises the saved count on its tab, and stays quiet while loading or failed", () => {
+    const view = render(inTabs(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />));
+    expect(screen.getByRole("tab", { name: "Saved" }).textContent).toBe("Saved · 1 saved");
+    expect(document.getElementById("listen-panel-saved")!.hidden).toBe(true);
     for (const state of [
       { data: undefined, isPending: true, isError: false },
       { data: undefined, isPending: false, isError: true },
     ]) {
       query = state;
-      view.rerender(<Presets fold={fold} freqKhz={9580} mode="am" onSelect={() => {}} />);
-      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Saved frequencies");
+      view.rerender(inTabs(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />));
+      expect(screen.getByRole("tab", { name: "Saved" }).textContent).toBe("Saved");
     }
   });
 });
@@ -368,11 +379,13 @@ describe("Presets: export, import and share links (#97)", () => {
     expect(screen.getByRole("status").textContent).toBe("Nothing was added from the link.");
   });
 
-  // Value: protects=a share link still gets its dialog while the presets section is folded; the fragment is already cleared, so a hidden dialog loses the link (#97); fails_when=the dialog moves inside the folded body; why_new=coverage audit: fold case untested; seam=react-query mocked; no_claim=focus and backdrop in a real browser
-  it("offers a link while the section is folded", async () => {
+  // Value: protects=a share link still gets its dialog while another tab is shown, and opens the Saved tab for this visit (owner, #242); the fragment is already cleared, so a hidden dialog loses the link (#97); fails_when=the dialog moves inside the tab panel, or the link doesn't ask for the Saved tab; why_new=coverage audit: fold case untested; Saved link opens its tab (#242); seam=react-query mocked, ListenTabs render; no_claim=focus and backdrop in a real browser
+  it("offers a link while another tab is shown, and opens the Saved tab", async () => {
     window.history.replaceState(null, "", `/${await linkFor([{ name: "WWV", freqKhz: 10_000, mode: "am" }])}`);
-    render(<Presets fold={{ folded: true, onToggle: () => {} }} freqKhz={9580} mode="am" onSelect={() => {}} />);
+    const onReveal = vi.fn();
+    render(inTabs(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />, onReveal));
     await screen.findByRole("dialog", { name: "Add 1 preset?" });
+    expect(onReveal).toHaveBeenCalledWith("saved");
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(stored().map((p) => p.name)).toEqual(["Radio Australia", "WWV"]);
   });
@@ -386,13 +399,48 @@ describe("Presets: export, import and share links (#97)", () => {
     expect(stored()).toEqual(OURS);
   });
 
-  // Value: protects=a link's result shows and is announced while the presets section is folded, not hidden in the folded body (#97 review: coverage audit + Codex design); fails_when=the status line moves back inside SectionBody, so a folded section's "couldn't be read" is never seen; why_new=/gstack-ship review finding; seam=react-query mocked; no_claim=a real screen reader's announcement
-  it("shows a link's result while the section is folded", async () => {
+  // Value: protects=a link's result shows and is announced while another tab is shown, not hidden in the tab panel (#97 review: coverage audit + Codex design); fails_when=the status line moves inside the TabPanel, so "couldn't be read" is never seen on another tab; why_new=/gstack-ship review finding; seam=react-query mocked, ListenTabs render; no_claim=a real screen reader's announcement
+  it("shows a link's result while another tab is shown", async () => {
     window.history.replaceState(null, "", "/#presets=1.not-deflate");
-    render(<Presets fold={{ folded: true, onToggle: () => {} }} freqKhz={9580} mode="am" onSelect={() => {}} />);
+    render(inTabs(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />));
     await vi.waitFor(() =>
       expect(screen.getByRole("status").textContent).toBe("That presets link couldn't be read. Nothing was added."),
     );
+  });
+
+  // Value: protects=while another tab is shown, the Saved list's own message (an import's result, or its warning that this browser couldn't keep it) is hidden rather than cleared, so it doesn't sit under that tab with nothing saying whose it is, yet it's still there back on Saved; a link that couldn't be read shows under any tab with Copy the link, and that button's answer shows there too; fails_when=the message shows under other tabs, is cleared on leaving Saved, or the unread link's line, button or the copy answer is hidden; why_new=#242 review (owner: hide, don't clear; keep the unread-link exception); seam=react-query mocked, ListenTabs render with the selected tab changed by rerender, navigator.clipboard stubbed; no_claim=the page's own tab state, a screen reader's announcement
+  it("hides its own message while another tab is shown, but not a link's", async () => {
+    const tabs = (selected: "saved" | "find") => (
+      <ListenTabs tabs={TAB_IDS} selected={selected} onSelect={() => {}} onReveal={() => {}}>
+        <Presets freqKhz={9580} mode="am" onSelect={() => {}} />
+      </ListenTabs>
+    );
+    const status = () => document.querySelector<HTMLElement>(".presets-status")!;
+    const page = render(tabs("saved"));
+    pick(JSON.stringify({ version: 1, presets: [{ name: "WWV", freqKhz: 10_000, mode: "am" }] }));
+    await screen.findByText("Added 1 preset.");
+    page.rerender(tabs("find"));
+    expect(status().hidden).toBe(true);
+    page.rerender(tabs("saved"));
+    expect(status().hidden).toBe(false);
+    expect(status().textContent).toBe("Added 1 preset.");
+    act(() => {
+      window.history.replaceState(null, "", "/#presets=1.not-deflate");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    const unread = "That presets link couldn't be read. Nothing was added.";
+    await vi.waitFor(() => expect(status().textContent).toBe(unread));
+    page.rerender(tabs("find"));
+    expect(status().hidden).toBe(false);
+    expect(status().textContent).toBe(unread);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.resolve() }, configurable: true });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Copy the link" }));
+      await vi.waitFor(() => expect(status().textContent).toBe("Copied the link. Try it in another browser."));
+      expect(status().hidden).toBe(false);
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 
   // Value: protects=an import merges into the list as stored now, so a preset another tab saved after this one loaded survives the import (#97 review: Claude adversarial, owner chose fix); fails_when=addEntries merges into this tab's stale in-memory list and writes it over the other tab's save; why_new=/gstack-ship review finding; seam=react-query mocked, another tab simulated by writing localStorage; no_claim=Save and Delete, which still use this tab's list
@@ -407,7 +455,7 @@ describe("Presets: export, import and share links (#97)", () => {
     expect(stored().map((p) => p.name)).toEqual(["Saved in another tab", "Radio Australia", "WWV"]);
   });
 
-  // Value: protects=a page fragment that isn't a presets link (here a near-miss heading anchor) stays in the address bar and shows no "couldn't be read" notice or dialog (#97); fails_when=the isPresetsHash guard goes or loosens, so every fragment is cleared and reported as a broken link; why_new=coverage audit pass 2: only presets fragments were tested in the component; seam=react-query mocked; no_claim=other components' own use of the fragment
+  // Value: protects=a page fragment that isn't a presets link (here a near miss: an old heading anchor) stays in the address bar and shows no "couldn't be read" notice or dialog (#97); fails_when=the isPresetsHash guard goes or loosens, so every fragment is cleared and reported as a broken link; why_new=coverage audit pass 2: only presets fragments were tested in the component; seam=react-query mocked; no_claim=other components' own use of the fragment
   it("leaves a fragment that isn't a presets link alone", async () => {
     window.history.replaceState(null, "", "/#presets-heading");
     render(<Presets freqKhz={9580} mode="am" onSelect={() => {}} />);

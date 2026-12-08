@@ -1,16 +1,13 @@
 "use client";
 
-import { SectionBody, SectionHeading } from "@/components/SectionHeading";
-import type { Fold } from "@/lib/section-folds";
+import { TabPanel, useTabTail } from "@/components/ListenTabs";
 import { useState } from "react";
 import type { StationLine } from "@/lib/eibi";
 import type { ScanState } from "@/lib/use-radio";
 
 type Props = {
-  /** Folding this section (collapsible sections); without it the heading is a plain h2. */
-  fold?: Fold;
   scan: ScanState | null;
-  /** The radio service said it can't scan (an older one): the section goes. Not knowing yet isn't that (#237). */
+  /** The radio service said it can't scan (an older one): the section goes, and the page drops its tab. Not knowing yet isn't that (#237). */
   scanOff: boolean;
   /** A receiver is playing, so a scan can start. */
   listening: boolean;
@@ -19,8 +16,8 @@ type Props = {
   scanDelayMs: number;
   /** Pick best is still checking the receiver it chose, which the delay includes. */
   checking: boolean;
-  /** No scan starts until this section (or Find a station) is opened (#243). */
-  waitsForOpen?: boolean;
+  /** No scan starts until this tab (or Find a station) is shown (#243, #242). */
+  waitsForShown?: boolean;
   onTune: (freqKhz: number) => void;
   onScanAgain: () => void;
   /** Who the schedule has on a frequency now, if anyone. */
@@ -50,14 +47,13 @@ const receiver = (s: { host: string; port: number }) => `${s.host}:${s.port}`;
  * width, reading across and scrolling inside when longer (CSS).
  */
 export function SignalList({
-  fold,
   scan,
   scanOff,
   listening,
   freqKhz,
   scanDelayMs,
   checking,
-  waitsForOpen = false,
+  waitsForShown = false,
   onTune,
   onScanAgain,
   stationAt,
@@ -68,6 +64,16 @@ export function SignalList({
     // A failure replaced the list: its rows don't come back (owner, 2026-12-03).
     setLast({ from: scan, at: receiver(scan), signals: scan.state === "done" ? scan.signals : [] });
   }
+  // For its tab while another is shown (#242): where the scan stands. Before the
+  // scanOff return below, so the hook runs on every render.
+  let tabTail: string | null = null;
+  if (scan?.state === "scanning") tabTail = "scanning…";
+  else if (scan?.state === "error") tabTail = "scan failed";
+  // A receiver behind a converter can sit outside every broadcast band: nothing was scanned.
+  else if (scan?.state === "done") tabTail = scan.bandsTotal === 0 ? "no broadcast bands" : `${scan.signals.length} found`;
+  // Not scanned, and nothing shown that needs it (#243): showing this tab starts it.
+  else if (!scan && waitsForShown) tabTail = "scans when opened";
+  useTabTail("signals", tabTail);
   // There from page load, through switches, reconnects, dropped connections and Stop: its
   // coming and going would move the Listens below (#237, owner 2026-12-03). Only the service
   // saying it can't scan takes it away.
@@ -86,21 +92,9 @@ export function SignalList({
   // Pick best's watch for a late refusal comes first, then the usual wait.
   const checkNote = `The broadcast bands get scanned once Pick best has finished checking this receiver, about ${seconds} seconds in.`;
 
-  // While folded: where the scan stands (collapsible sections).
-  let foldTail: string | null = null;
-  if (scan?.state === "scanning") foldTail = "scanning…";
-  else if (scan?.state === "error") foldTail = "scan failed";
-  // A receiver behind a converter can sit outside every broadcast band: nothing was scanned.
-  else if (scan?.state === "done") foldTail = scan.bandsTotal === 0 ? "no broadcast bands" : `${scan.signals.length} found`;
-  // Not scanned, and nothing open to show it (#243): opening this section starts it.
-  else if (!scan && waitsForOpen) foldTail = "scans when opened";
-
   return (
-    <section className="presets signals" aria-labelledby="signals-heading">
-      <SectionHeading section="signals" fold={fold} tail={foldTail}>
-        Strong signals now
-      </SectionHeading>
-      <SectionBody section="signals" fold={fold}>
+    <div className="presets signals">
+      <TabPanel id="signals">
         {/* One grid cell: the note shown, over invisible copies of the longest ones, so the note
             is always the tallest one's height at this width (as the intro line, #177). */}
         <div className="signals-note">
@@ -184,7 +178,7 @@ export function SignalList({
             );
           })}
         </ul>
-      </SectionBody>
-    </section>
+      </TabPanel>
+    </div>
   );
 }

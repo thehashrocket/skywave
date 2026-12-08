@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.80.0.0",
+    date: "2026-12-07",
+    issue: 242,
+    title: "One tabbed panel under the waterfall",
+    body: "The tools under the waterfall are now tabs: On this receiver, Find a station, Signal stations, Beacons and nets, and Saved. One shows at a time, so there’s far less to scroll, and each tab you’re not on says what’s inside. The page remembers the tab you chose, and the World map link beside the tabs takes you to the map.",
+  },
+  {
     version: "0.79.0.0",
     date: "2026-12-06",
     issue: 263,

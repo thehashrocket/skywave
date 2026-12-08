@@ -1,7 +1,6 @@
 "use client";
 
-import { SectionBody, SectionHeading } from "@/components/SectionHeading";
-import type { Fold } from "@/lib/section-folds";
+import { LISTEN_TABS_ID, TabPanel, useTabTail } from "@/components/ListenTabs";
 import { useEffect, useRef, useState } from "react";
 import { formatWait } from "@/lib/ghostnet";
 import { PRIYOM_ON_AIR_MS, PRIYOM_SCHEDULE_PAGE, type PriyomTx } from "@/lib/priyom-schedule";
@@ -24,8 +23,6 @@ const CATEGORY_LABELS: Record<SignalCategory, string> = {
 };
 
 type Props = {
-  /** Folding this section (collapsible sections); without it the heading is a plain h2. */
-  fold?: Fold;
   /** Where the dial is, for the tuned marker. */
   freqKhz: number;
   mode: Mode;
@@ -48,9 +45,9 @@ type Props = {
   onListen: (station: SignalStation, channel: SignalChannel) => void;
 };
 
-/** The panel's heading, where a shared link with a station brings the page (#100). */
+/** The tabbed panel, where a shared link with a station brings the page (#100), this tab shown (#242). */
 export function focusSignalStations() {
-  document.getElementById("signal-stations-heading")?.scrollIntoView?.({ block: "start" });
+  document.getElementById(LISTEN_TABS_ID)?.scrollIntoView?.({ block: "start" });
 }
 
 
@@ -68,7 +65,6 @@ function listenLabel(station: SignalStation, ch: SignalChannel): string {
  * that's off the air for good.
  */
 export function SignalStations({
-  fold,
   freqKhz,
   mode,
   priyom,
@@ -82,18 +78,16 @@ export function SignalStations({
   const now = useServerTick(MINUTE);
   const groups = now === null ? null : panelGroups(now, priyom, schedule);
   const announce = useAnnouncements(groups?.onNow ?? null, picked, freqKhz, connecting, playing);
-  // While folded: what's on the air (collapsible sections).
-  let foldTail: string | null = null;
+  // For its tab while another is shown (#242): what's on the air.
+  let tabTail: string | null = null;
   if (groups?.onNow[0]) {
     const more = groups.onNow.length - 1;
-    foldTail = `${groups.onNow[0].station.name} on now${more > 0 ? ` +${more} more` : ""}`;
-  } else if (groups) foldTail = `${groups.always.length} always on`;
+    tabTail = `${groups.onNow[0].station.name} on now${more > 0 ? ` +${more} more` : ""}`;
+  } else if (groups) tabTail = `${groups.always.length} always on`;
+  useTabTail("signal-stations", tabTail);
   return (
-    <section className="presets signals" aria-labelledby="signal-stations-heading">
-      <SectionHeading section="signal-stations" fold={fold} tail={foldTail}>
-        Signal stations
-      </SectionHeading>
-      <SectionBody section="signal-stations" fold={fold}>
+    <div className="presets signals">
+      <TabPanel id="signal-stations">
         <p className="signals-about">
           Time signals, markers and numbers stations: the oddities people tune shortwave to find.
         </p>
@@ -118,12 +112,12 @@ export function SignalStations({
           (CC BY-NC-SA 4.0). Priyom lists start times only, so a transmission counts as on for{" "}
           {PRIYOM_ON_AIR_MS / MINUTE} minutes from its start. Times are UTC; local times follow your device clock.
         </p>
-      </SectionBody>
-      {/* Outside the fold: the picked station's lines are still spoken while the section is folded. */}
+      </TabPanel>
+      {/* Outside the panel: the picked station's lines are still spoken while another tab is shown. */}
       <div className="visually-hidden" role="status">
         {announce}
       </div>
-    </section>
+    </div>
   );
 }
 

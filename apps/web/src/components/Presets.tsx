@@ -1,7 +1,6 @@
 "use client";
 
-import { SectionBody, SectionHeading } from "@/components/SectionHeading";
-import type { Fold } from "@/lib/section-folds";
+import { TabPanel, useRevealTab, useShownTab, useTabTail } from "@/components/ListenTabs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
@@ -24,8 +23,6 @@ import { useServerTick } from "@/lib/use-server-tick";
 import { savedLabel, savedTitle } from "@/lib/utc-time";
 
 type Props = {
-  /** Folding this section (collapsible sections); without it the heading is a plain h2. */
-  fold?: Fold;
   freqKhz: number;
   mode: Mode;
   onSelect: (p: { freqKhz: number; mode: Mode }) => void;
@@ -48,6 +45,8 @@ const newId = () =>
 /** A presets file is a few tens of KB at 200 entries; anything this big isn't one. */
 const IMPORT_FILE_MAX_BYTES = 1_000_000;
 const UNREAD_LINK = "That presets link couldn't be read. Nothing was added.";
+// Copy the link's answer: pressed under any tab, so it shows under any tab, like UNREAD_LINK.
+const COPIED_UNREAD = "Copied the link. Try it in another browser.";
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** What an import or a link did, in one line: added, already saved, rejected, didn't fit. */
@@ -101,7 +100,7 @@ function saveLocal(list: Local[]): boolean {
   }
 }
 
-export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
+export function Presets({ freqKhz, mode, onSelect }: Props) {
   const isPublic = sitePublic();
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -196,12 +195,15 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
   // private site, whose list is the shared one. A StrictMode re-run finds the
   // fragment gone, and the first run's answer still lands. Only the newest link's
   // answer lands: a slower decode of an earlier link never replaces a later one.
+  // A link also opens the Saved tab for this visit, not remembered (owner, #242).
   const linkSeq = useRef(0);
+  const revealTab = useRevealTab();
   useEffect(() => {
     if (!isPublic) return;
     const takeLink = () => {
       const hash = window.location.hash;
       if (!isPresetsHash(hash)) return;
+      revealTab("saved");
       try {
         window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
       } catch {
@@ -222,7 +224,15 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
     takeLink();
     window.addEventListener("hashchange", takeLink);
     return () => window.removeEventListener("hashchange", takeLink);
-  }, [isPublic]);
+  }, [isPublic, revealTab]);
+
+  // The status line sits outside the panel for a link's result. While another tab is shown it's
+  // hidden, not cleared, so it doesn't sit under that tab with nothing saying whose it is, and a
+  // warning (an import this browser couldn't keep) is still there back on Saved, as is a message
+  // that lands meanwhile (owner, #242 review). A link that couldn't be read shows on any tab, with
+  // Copy the link: the address bar no longer holds it (owner).
+  const shownTab = useShownTab();
+  const noticeShown = shownTab === null || shownTab === "saved" || notice === UNREAD_LINK || notice === COPIED_UNREAD;
 
   // Modal where the browser has it (Esc cancels); an open dialog where it doesn't.
   useEffect(() => {
@@ -337,34 +347,33 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
     </ul>
   );
 
-  // While folded: how many frequencies the list holds (collapsible sections).
+  // For its tab while another is shown (#242): how many frequencies the list holds.
   // No count while the saved list is still loading or couldn't load: "none" would be a guess.
   const savedCount = mine.length + (isPublic ? 0 : shared.length);
   const countKnown = isPublic || (!list.isPending && !list.isError);
-  let foldTail: string | null = null;
-  if (savedCount > 0) foldTail = `${savedCount} saved`;
-  else if (countKnown) foldTail = "none saved yet";
+  let tabTail: string | null = null;
+  if (savedCount > 0) tabTail = `${savedCount} saved`;
+  else if (countKnown) tabTail = "none saved yet";
+  useTabTail("saved", tabTail);
 
   return (
-    <section className="presets" aria-labelledby="presets-heading">
-      <SectionHeading section="presets" fold={fold} tail={foldTail}>
-        Saved frequencies
-      </SectionHeading>
-      {/* Outside the body, like the dialog: a link's result shows (and is announced) while the section is folded. */}
+    <div className="presets">
+      {/* Outside the panel, like the dialog: a link's result shows (and is announced) whichever tab is
+          shown. The list's own messages are hidden while another tab is (above). */}
       {isPublic && (
-        <p className="presets-note presets-status" role="status">
+        <p className="presets-note presets-status" role="status" hidden={!noticeShown}>
           {notice}
         </p>
       )}
       {/* Only beside its own message: the link the address bar no longer holds, to try in another browser. */}
       {isPublic && unreadLink && notice === UNREAD_LINK && (
         <div className="presets-tools">
-          <button type="button" onClick={() => copyText(unreadLink, "Copied the link. Try it in another browser.")}>
+          <button type="button" onClick={() => copyText(unreadLink, COPIED_UNREAD)}>
             Copy the link
           </button>
         </div>
       )}
-      <SectionBody section="presets" fold={fold}>
+      <TabPanel id="saved">
         {isPublic && mine.length > 0 && renderList(mine, "Yours")}
         {isPublic && mine.length === 0 && (
           <p className="presets-note">Tune somewhere good and save it below. It stays in this browser.</p>
@@ -433,9 +442,9 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
             </p>
           )}
         </form>
-      </SectionBody>
+      </TabPanel>
 
-      {/* Outside the section's body, so a folded section still shows it. */}
+      {/* Outside the panel, so it shows whichever tab is shown. */}
       {offer && (
         <dialog
           ref={dialogRef}
@@ -471,6 +480,6 @@ export function Presets({ fold, freqKhz, mode, onSelect }: Props) {
           </div>
         </dialog>
       )}
-    </section>
+    </div>
   );
 }

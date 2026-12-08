@@ -1,7 +1,6 @@
 "use client";
 
-import { SectionBody, SectionHeading } from "@/components/SectionHeading";
-import type { Fold } from "@/lib/section-folds";
+import { TabPanel, useTabTail } from "@/components/ListenTabs";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   languageChoices,
@@ -50,8 +49,6 @@ import { PHONE_ROWS } from "./SignalList";
 export type SearchSchedule = { broadcasts: readonly SearchRow[]; season: string; targetNames: Record<string, string> } & PlaceNames;
 
 type Props = {
-  /** Folding this section (collapsible sections); without it the heading is a plain h2. */
-  fold?: Fold;
   /** Undefined until it loads. */
   schedule?: SearchSchedule;
   /** The schedule couldn't be loaded (and none is held). */
@@ -251,7 +248,6 @@ function areaOf(value: string): AreaFilter {
  * are aimed and their language, remembered between visits.
  */
 export function StationSearch({
-  fold,
   schedule,
   loadFailed,
   onRetry,
@@ -303,11 +299,12 @@ export function StationSearch({
   // The one language picked, whose rows needn't repeat it (#180).
   const onlyLanguage = pickedChoices.length === 1 ? pickedChoices[0]!.codes : undefined;
   const status = statusText(ready, loadFailed, query, result, described);
-  // While folded: what the list holds (collapsible sections), its filters included.
+  // For its tab while another is shown (#242): what the list holds, its filters included.
   // Browsing (nothing typed), every row found is on now.
-  let foldTail: string | null = null;
-  if (ready && typed) foldTail = `“${query.trim()}”`;
-  else if (ready) foldTail = `${found.length.toLocaleString("en-US")} on now${described ? ` ${described}` : ""}`;
+  let tabTail: string | null = null;
+  if (ready && typed) tabTail = `“${query.trim()}”`;
+  else if (ready) tabTail = `${found.length.toLocaleString("en-US")} on now${described ? ` ${described}` : ""}`;
+  useTabTail("find", tabTail);
   const suggested = receiverPlace && area === null ? broadRegionAt(receiverPlace.lat, receiverPlace.lon) : undefined;
   const areaRegion = area && "region" in area ? area.region : undefined;
   useEffect(() => {
@@ -466,16 +463,12 @@ export function StationSearch({
   const outside = split < 0 ? [] : visible.slice(split);
 
   return (
-    <section
+    <div
       className="presets station-search"
-      aria-labelledby="station-search-heading"
       data-phone-open={phoneOpen || undefined}
       data-browse={(ready && !typed) || undefined}
     >
-      <SectionHeading section="station-search" fold={fold} tail={foldTail}>
-        Find a station
-      </SectionHeading>
-      <SectionBody section="station-search" fold={fold}>
+      <TabPanel id="find">
         <div className="station-filters">
           <div className="field station-search-field">
             <label htmlFor="station-search-input">Station name</label>
@@ -623,7 +616,7 @@ export function StationSearch({
             {remaining > PAGE_ROWS ? `Show ${PAGE_ROWS} more of ${remaining}` : `Show the last ${remaining}`}
           </button>
         )}
-      </SectionBody>
-    </section>
+      </TabPanel>
+    </div>
   );
 }

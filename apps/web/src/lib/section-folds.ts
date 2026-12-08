@@ -1,15 +1,12 @@
 /**
- * Which of the main page's sections the listener has folded (collapsible
- * sections, owner 2026-11-25): Strong signals now, Saved frequencies, the
- * World map (D32), Beacons and nets (#236), Find a station and Signal
- * stations. A fold is remembered in this browser; absent or unreadable
- * storage means everything open. The page itself keeps Strong signals now
- * folded until a visit's first audio (#237).
+ * Whether the listener has folded the World map (D32), the one main-page section
+ * still foldable: the others became tabs of one panel (#242, lib/listen-tabs).
+ * A fold is remembered in this browser; absent or unreadable storage means open.
  */
 
-// In page order (saveFolded writes them in this order; loadFolded reads a set, so older saves still load).
-// Every section must be listed ("map", DD2/E1; "beacons", #236), or loadFolded drops its remembered fold.
-export const SECTION_IDS = ["signals", "presets", "map", "beacons", "station-search", "signal-stations"] as const;
+// The ids a save may hold. Older saves listed the sections that are tabs now; loadFolded
+// drops them, and the map's next toggle writes the key without them (owner, #242: for good).
+export const SECTION_IDS = ["map"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 
 const KEY = "skywave.folded";
