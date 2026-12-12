@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.81.1.0",
+    date: "2026-12-12",
+    issue: 218,
+    title: "Beacons the Reverse Beacon Network barely heard are marked",
+    body: "A beacon that’s switched off can still pick up a few stray spots, so the beacon strip used to show it as on the air. Now a beacon spotted far less than usual yesterday is greyed, with how often it was spotted and its usual count: “Spotted only 16 times by RBN yesterday (usually about 1,900).” It’s a hint from the day before, not proof the beacon is off: Listen still works, and your answer to “Did you hear it?” helps.",
+  },
+  {
     version: "0.81.0.0",
     date: "2026-12-12",
     issue: 258,

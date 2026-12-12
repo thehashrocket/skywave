@@ -8,10 +8,12 @@ import {
   maidenhead,
   parseSkimmerList,
   quietBeacons,
+  RBN_ABSOLUTE_FLOOR,
   RBN_DAY_URL,
   RBN_MIN_DAY_SPOTS,
   RBN_MIN_SKIMMERS,
   rbnDayFor,
+  usualSpots,
   type RbnDay,
 } from "./rbn";
 
@@ -72,11 +74,68 @@ describe("quietBeacons", () => {
     beacons: BEACONS.map((b) => ({ call: b.call, spots: spots[b.call] ?? 100 })),
   });
 
-  // Value: protects=a beacon counts as quiet only with no spot all day, and nothing is marked on a day RBN itself barely heard beacons (its own outage) or with no day; fails_when=a beacon with any spot is marked, or an RBN outage marks every beacon quiet; why_new=issue #69 v2 (owner: zero spots all day only); seam=none; no_claim=none beyond protects
-  it("marks only beacons with no spot all day, on a day RBN was working", () => {
-    expect([...quietBeacons(day({ VR2B: 0, YV5B: 0, OH2B: 1 }, RBN_MIN_DAY_SPOTS))]).toEqual(["VR2B", "YV5B"]);
+  // Value: protects=a beacon with no spot all day is quiet (spots 0, usual unknown), and nothing is marked on a day RBN itself barely heard beacons (its own outage) or with no day; fails_when=an RBN outage marks every beacon quiet, or a zero-spot beacon isn't marked; why_new=issue #69 v2 (owner: zero spots all day); seam=none; no_claim=none beyond protects
+  it("marks beacons with no spot all day, on a day RBN was working", () => {
+    const quiet = quietBeacons(day({ VR2B: 0, YV5B: 0 }, RBN_MIN_DAY_SPOTS));
+    expect([...quiet.keys()]).toEqual(["VR2B", "YV5B"]);
+    expect(quiet.get("VR2B")).toEqual({ spots: 0, usual: null });
     expect(quietBeacons(day({ VR2B: 0 }, RBN_MIN_DAY_SPOTS - 1)).size).toBe(0);
     expect(quietBeacons(null).size).toBe(0);
+  });
+
+  // Counts from VE3SUN's daily NCDXF beacon report over CQ WW CW 2026 (issue #218):
+  // 4U1UN's usual is the 3rd-highest of its 7 days before Nov 30; VE8AT's and 4S7B's
+  // usuals are the ones their Nov 28 shares (5.7%, 9.6%) imply.
+  const USUAL = new Map([
+    ["4U1UN", 1918],
+    ["VE8AT", 1303],
+    ["4S7B", 980],
+    ["OA4B", 1650],
+  ]);
+
+  // Value: protects=a beacon is quiet at 0 spots, under the absolute floor, or under 5% of its usual, and nothing is marked on an RBN-outage day; fails_when=4U1UN at 16 against a usual of 1918 isn't marked, VE8AT at 74 against 1303 is, or a missing usual marks a normal beacon; why_new=barely-spotted beacons (#218, VE3SUN report, CQ WW CW 2026); seam=none; no_claim=that the 25 and 5% defaults are right for every beacon
+  it("marks beacons RBN barely spotted, against a floor and their own usual day", () => {
+    // Nov 28: 4U1UN 16 (off), VE8AT 74 and 4S7B 94 (contest crowding), OA4B 435, 5Z4B 0 (listed off).
+    const nov28 = quietBeacons(day({ "4U1UN": 16, VE8AT: 74, "4S7B": 94, OA4B: 435, "5Z4B": 0 }, 20_000), USUAL);
+    expect([...nov28.keys()]).toEqual(["4U1UN", "5Z4B"]);
+    expect(nov28.get("4U1UN")).toEqual({ spots: 16, usual: 1918 });
+    expect(nov28.get("5Z4B")).toEqual({ spots: 0, usual: null });
+    // Nov 29: OA4B 6, 5Z4B 17 and VR2B 2 stray spots while listed off.
+    const nov29 = quietBeacons(day({ "4U1UN": 5, OA4B: 6, "5Z4B": 17, VR2B: 2 }, 20_000), USUAL);
+    expect([...nov29.keys()]).toEqual(["4U1UN", "VR2B", "5Z4B", "OA4B"]);
+    // Over the floor but under 5% of its usual (90 of 1,918 is 4.7%): quiet by the share alone.
+    expect(quietBeacons(day({ "4U1UN": 90 }, 20_000), USUAL).get("4U1UN")).toEqual({ spots: 90, usual: 1918 });
+    expect(quietBeacons(day({ "4U1UN": 96 }, 20_000), USUAL).has("4U1UN")).toBe(false);
+    // With no usual known, only the floor applies.
+    expect([...quietBeacons(day({ "4U1UN": RBN_ABSOLUTE_FLOOR - 1, OA4B: 30 }, 20_000)).keys()]).toEqual(["4U1UN"]);
+    expect(quietBeacons(day({ "4U1UN": RBN_ABSOLUTE_FLOOR }, 20_000), null).size).toBe(0);
+    // RBN's own outage day still marks nothing, however few the spots.
+    expect(quietBeacons(day({ "4U1UN": 3 }, RBN_MIN_DAY_SPOTS - 1), USUAL).size).toBe(0);
+  });
+});
+
+describe("usualSpots", () => {
+  const days = (counts: number[], total = 20_000): RbnDay[] =>
+    counts.map((n, i) => ({
+      day: `2026-11-${String(23 + i).padStart(2, "0")}`,
+      total,
+      beacons: BEACONS.map((b) => ({ call: b.call, spots: b.call === "4U1UN" ? n : 500 + i })),
+    }));
+
+  // Value: protects=a beacon's usual is its 3rd-highest count over the prior 7 saved days, skipping RBN-outage days, and is unknown with under 5 days; fails_when=the median or the max is used, an outage day drags the usual down, or 4 saved days give a usual; why_new=barely-spotted beacons (#218, VE3SUN report, CQ WW CW 2026); seam=none; no_claim=that 3rd-highest is the best statistic
+  it("takes each beacon's 3rd-highest day, from 5 or more working days", () => {
+    // 4U1UN's 7 days before 2026-11-30: the median is 16, the max 3,743.
+    const usual = usualSpots(days([0, 0, 2910, 3743, 1918, 16, 5]))!;
+    expect(usual.get("4U1UN")).toBe(1918);
+    expect(usual.get("OA4B")).toBe(504);
+    expect(usualSpots(days([2910, 3743, 1918, 16, 5]))!.get("4U1UN")).toBe(1918);
+    expect(usualSpots(days([2910, 3743, 1918, 16]))).toBeNull();
+    expect(usualSpots([])).toBeNull();
+    // Outage days aren't a beacon's normal: 4 working days and 3 of RBN's own outages give no usual.
+    const outage = days([0, 0, 0], RBN_MIN_DAY_SPOTS - 1);
+    expect(usualSpots([...days([2910, 3743, 1918, 2000]), ...outage])).toBeNull();
+    // And with 5 working days, outage days around them don't pull the usual down.
+    expect(usualSpots([...days([2910, 3743, 1918, 2000, 1500]), ...outage])!.get("4U1UN")).toBe(2000);
   });
 });
 

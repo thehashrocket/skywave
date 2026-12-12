@@ -12,10 +12,15 @@
  * `NCDXF B`. Only those count, from the 18 beacons, within half a kHz of a
  * beacon frequency.
  *
- * Only a whole day without a spot counts as quiet: on ordinary days a
- * beacon can go unspotted for 16 hours just from propagation (checked
- * against RBN's files for 2026-11-15 and 2026-11-18). A day with few beacon
- * spots overall is RBN's own outage, so it marks nothing.
+ * A beacon counts as quiet for a whole day, never part of one: on ordinary
+ * days a beacon can go unspotted for 16 hours just from propagation (checked
+ * against RBN's files for 2026-11-15 and 2026-11-18). It's quiet with no
+ * spot that day, and also when it was barely spotted (#218): under
+ * RBN_ABSOLUTE_FLOOR spots, or under RBN_SHARE_OF_USUAL of its own usual
+ * day, since a beacon switched off still picks up a few stray or busted
+ * spots (4U1UN over CQ WW CW 2026: 16, 5 and 23 spots against a usual
+ * 1,900 to 3,700). A day with few beacon spots overall is RBN's own outage,
+ * so it marks nothing.
  *
  * Also RBN's skimmer list (#61, owner decision D14): where each skimmer is.
  * The daily file names skimmers by callsign only, and RBN publishes their
@@ -102,12 +107,72 @@ export function countBeaconSpots(csv: string, day: string): RbnDay {
 }
 
 /**
- * The beacons RBN didn't spot at all on the day, or none when the day's
- * total is too low to trust (RBN_MIN_DAY_SPOTS) or there's no day.
+ * Fewer spots than this on a working day and a beacon counts as quiet
+ * whatever its usual: a beacon heard by RBN's 300-odd skimmers gets well
+ * over 100 (JA2IGY, the lowest, ran 126 to 503 in the week to 2026-11-27).
  */
-export function quietBeacons(day: RbnDay | null | undefined): ReadonlySet<string> {
-  if (!day || day.total < RBN_MIN_DAY_SPOTS) return new Set();
-  return new Set(day.beacons.filter((b) => b.spots === 0).map((b) => b.call));
+export const RBN_ABSOLUTE_FLOOR = 25;
+
+/** Fewer spots than this share of its usual day and a beacon counts as quiet (#218). */
+export const RBN_SHARE_OF_USUAL = 0.05;
+
+/** A beacon's usual day is read from this many days before the one served. */
+export const RBN_USUAL_DAYS = 7;
+
+/** With fewer working days than this among RBN_USUAL_DAYS saved, a beacon's usual is unknown. */
+export const RBN_USUAL_MIN_DAYS = 5;
+
+/** Which of a beacon's days is its usual: the 3rd-highest, so up to 4 bad days in 7 don't move it. */
+const USUAL_RANK = 3;
+
+/**
+ * Each beacon's usual spot count, from the saved days before the one served:
+ * its 3rd-highest count. The median would follow a beacon down once it's
+ * been off a few days (4U1UN on 2026-11-30: 0, 0, 2910, 3743, 1918, 16, 5
+ * has a median of 16); the 3rd-highest still says 1,918. Days RBN itself was
+ * down (under RBN_MIN_DAY_SPOTS) are skipped, and with fewer than
+ * RBN_USUAL_MIN_DAYS days left the usual is unknown: null.
+ */
+export function usualSpots(prior: readonly RbnDay[]): Map<string, number> | null {
+  const working = prior.filter((d) => d.total >= RBN_MIN_DAY_SPOTS);
+  if (working.length < RBN_USUAL_MIN_DAYS) return null;
+  const counts = new Map<string, number[]>();
+  for (const d of working)
+    for (const b of d.beacons) {
+      const list = counts.get(b.call) ?? [];
+      list.push(b.spots);
+      counts.set(b.call, list);
+    }
+  const usual = new Map<string, number>();
+  for (const [call, list] of counts) {
+    // A beacon missing from some days (never, with today's 18) needs enough days of its own.
+    if (list.length < RBN_USUAL_MIN_DAYS) continue;
+    usual.set(call, list.sort((a, b) => b - a)[USUAL_RANK - 1]!);
+  }
+  return usual;
+}
+
+/** A quiet beacon's spots that day, and its usual day when known (for the strip's line). */
+export type QuietBeacon = { spots: number; usual: number | null };
+
+/**
+ * The beacons RBN didn't spot, or barely spotted, on the day: no spot, fewer
+ * than RBN_ABSOLUTE_FLOOR, or fewer than RBN_SHARE_OF_USUAL of its `usual`
+ * (when known). None when the day's total is too low to trust
+ * (RBN_MIN_DAY_SPOTS) or there's no day.
+ */
+export function quietBeacons(
+  day: RbnDay | null | undefined,
+  usual?: ReadonlyMap<string, number> | null,
+): ReadonlyMap<string, QuietBeacon> {
+  const quiet = new Map<string, QuietBeacon>();
+  if (!day || day.total < RBN_MIN_DAY_SPOTS) return quiet;
+  for (const { call, spots } of day.beacons) {
+    const known = usual?.get(call) ?? null;
+    if (spots === 0 || spots < RBN_ABSOLUTE_FLOOR || (known !== null && spots < known * RBN_SHARE_OF_USUAL))
+      quiet.set(call, { spots, usual: known });
+  }
+  return quiet;
 }
 
 /** RBN's live skimmer list: an HTML table, one row per skimmer seen in the last 7 days. */

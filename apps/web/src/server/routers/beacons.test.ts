@@ -127,6 +127,7 @@ describe("rbnSource", () => {
     const rows = new Map<string, RbnDay>();
     const store = {
       load: vi.fn(async (day: string) => rows.get(day) ?? null),
+      loadRange: vi.fn(async (days: string[]) => days.flatMap((d) => rows.get(d) ?? [])),
       save: vi.fn(async (d: RbnDay) => {
         rows.set(d.day, d);
       }),
@@ -166,12 +167,20 @@ describe("rbnSource", () => {
   it("downloads yesterday in the background and saves it", async () => {
     const r = setupRbn();
     r.rows.set("2026-11-17", saved("2026-11-17"));
+    // RBN's file arrives only when the test lets it.
+    let arrive!: () => void;
+    const arrived = new Promise<void>((resolve) => (arrive = resolve));
+    r.serve(async () => {
+      await arrived;
+      return new Response(ZIP);
+    });
     expect((await r.get())?.day).toBe("2026-11-17");
     expect(r.fetchImpl).toHaveBeenCalledTimes(1);
     expect(String(r.fetchImpl.mock.calls[0]![0])).toBe("https://data.reversebeacon.net/rbn_history/20261118.zip");
     expect(r.fetchImpl.mock.calls[0]![1]).toMatchObject({ redirect: "error" });
     expect((await r.get())?.day).toBe("2026-11-17"); // still downloading: no second request
     expect(r.fetchImpl).toHaveBeenCalledTimes(1);
+    arrive();
     await r.drain();
     const day = r.rows.get("2026-11-18")!;
     expect(day.beacons.filter((b) => b.spots === 0).map((b) => b.call)).toEqual(["VR2B", "YV5B"]);
@@ -211,6 +220,33 @@ describe("rbnSource", () => {
     await r.get();
     await r.drain();
     expect((await r.get())?.day).toBe("2026-11-18");
+  });
+
+  // Value: protects=the served day comes with its 7 prior days from one range read, cached after the first; fails_when=each request reads the DB again, or a missing prior day breaks the served day; why_new=barely-spotted beacons (#218); seam=RbnStore fake; no_claim=Prisma's in-query behaviour
+  it("serves each beacon's usual day from one read of the 7 days before", async () => {
+    const r = setupRbn();
+    const counted = (day: string, spots: number): RbnDay => ({ day, total: 20_000, beacons: [{ call: "4U1UN", spots }] });
+    r.rows.set("2026-11-18", counted("2026-11-18", 16));
+    // 2026-11-11 to 11-17, with 11-14 never saved and 11-10 outside the window.
+    const prior = { "11": 2910, "12": 3743, "13": 1918, "15": 16, "16": 5, "17": 0, "10": 9999 } as const;
+    for (const [d, n] of Object.entries(prior)) r.rows.set(`2026-11-${d}`, counted(`2026-11-${d}`, n));
+    const served = await r.get();
+    expect(served).toMatchObject({ day: "2026-11-18", usual: { "4U1UN": 1918 } });
+    expect(r.store.loadRange).toHaveBeenCalledTimes(1);
+    expect([...r.store.loadRange.mock.calls[0]![0]].sort()).toEqual(
+      ["11", "12", "13", "14", "15", "16", "17"].map((d) => `2026-11-${d}`),
+    );
+    await r.get();
+    await r.get();
+    expect(r.store.loadRange).toHaveBeenCalledTimes(1);
+    expect(r.store.load).toHaveBeenCalledTimes(1);
+    // Fewer than 5 days saved before: the day is still served, with no usual, and not read again.
+    const thin = setupRbn();
+    thin.rows.set("2026-11-18", counted("2026-11-18", 16));
+    thin.rows.set("2026-11-17", counted("2026-11-17", 3000));
+    expect(await thin.get()).toMatchObject({ day: "2026-11-18", usual: null });
+    await thin.get();
+    expect(thin.store.loadRange).toHaveBeenCalledTimes(1);
   });
 
   // Value: protects=peek (what reports.submit uses) reads only what's saved and never starts a download, and a database error reads as nothing rather than failing; fails_when=submitting a report triggers RBN's 6 MB download, or a database hiccup throws into the caller; why_new=issue #69 v2; seam=store and fetch injected; no_claim=none beyond protects
