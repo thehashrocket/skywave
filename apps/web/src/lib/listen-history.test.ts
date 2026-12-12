@@ -107,11 +107,11 @@ describe("historyStation", () => {
   it("names the held station on a shared frequency, else the first listed", () => {
     const held = historyStation(rows, { station: "BBC" }, names, sites);
     expect(held).toEqual({ station: { name: "BBC", held: true }, country: { code: "G", name: "United Kingdom" }, siteCountry: "Cyprus" });
-    expect(historyStationText(held)).toBe("picked: BBC (United Kingdom) · from Cyprus");
+    expect(historyStationText(held)).toBe("You picked: BBC (United Kingdom) · from Cyprus");
 
     const listed = historyStation(rows, null, names, sites);
     expect(listed).toEqual({ station: { name: "Radio Japan" }, country: { code: "J", name: "Japan" }, siteName: "Yamata" });
-    expect(historyStationText(listed)).toBe("listed: Radio Japan (Japan) · from Yamata");
+    expect(historyStationText(listed)).toBe("Scheduled: Radio Japan (Japan) · from Yamata");
 
     // A held station that isn't listed there falls back to the first listed, unmarked.
     expect(historyStation(rows, { station: "VOA" }, names, sites).station).toEqual({ name: "Radio Japan" });

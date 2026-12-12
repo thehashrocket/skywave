@@ -183,15 +183,15 @@ export function historyStation(
 
 /**
  * The station part of a history row. Never says heard or on the air (schedules
- * are hints): "listed: Radio Japan (Japan) · from Yamata" or, for one the
- * listener chose on a shared frequency, "picked: BBC (United Kingdom) · from
- * Cyprus". Null when nothing was listed.
+ * are hints): "Scheduled: Radio Japan (Japan) · from Yamata" or, for one the
+ * listener chose on a shared frequency, "You picked: BBC (United Kingdom) ·
+ * from Cyprus" (owner, #258 review). Null when nothing was listed.
  */
 export function historyStationText(e: Pick<HistoryEntry, "station" | "country" | "siteCountry" | "siteName">): string | null {
   if (!e.station) return null;
   const name = e.country ? `${e.station.name} (${e.country.name})` : e.station.name;
   const from = [e.siteName, e.siteCountry].filter(Boolean).join(", ");
-  return `${e.station.held ? "picked" : "listed"}: ${name}${from ? ` · from ${from}` : ""}`;
+  return `${e.station.held ? "You picked" : "Scheduled"}: ${name}${from ? ` · from ${from}` : ""}`;
 }
 
 /** "under a minute", "4 min", "1 h 20 min": how long a listen played. */

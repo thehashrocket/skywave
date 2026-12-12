@@ -82,7 +82,7 @@ export function ListenHistory({ entries, kept, receivers, freqKhz, mode, onSelec
                       <span className="preset-freq">{fmtKhz(e.freqKhz)}</span>
                       <span className="preset-mode">{MODE_LABELS[e.mode]}</span>
                       <span className="preset-what">
-                        <span className="preset-name">{station ?? "nothing listed"}</span>
+                        <span className="preset-name">{station ?? "Nothing scheduled"}</span>
                         {now !== null && (
                           <span className="preset-saved" title={stampTitle(e.at)}>
                             {stampLabel(e.at, now)} · {durationText(e.seconds)}

@@ -52,10 +52,10 @@ describe("ListenHistory", () => {
     ]);
     const rows = screen.getAllByRole("listitem");
     expect(rows[0]!.textContent).toContain("9,535");
-    expect(rows[0]!.textContent).toContain("picked: BBC (United Kingdom) · from Cyprus");
+    expect(rows[0]!.textContent).toContain("You picked: BBC (United Kingdom) · from Cyprus");
     expect(rows[0]!.textContent).toContain("Sat 0829 UTC · 4 min");
     expect(rows[0]!.textContent).toContain("Tremolat, France");
-    expect(rows[1]!.textContent).toContain("nothing listed");
+    expect(rows[1]!.textContent).toContain("Nothing scheduled");
     for (const name of document.querySelectorAll(".preset-name")) expect(name.textContent).not.toMatch(/heard|on the air/i);
 
     fireEvent.click(within(rows[0]!).getAllByRole("button")[0]!);
