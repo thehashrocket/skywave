@@ -2334,6 +2334,48 @@ html:has(.tuning-bar:not([hidden])) {
   background: rgba(240, 138, 126, 0.1);
 }
 
+/* Listening history (#258): Saved's rows, one column (the station lines run long), with the
+   receiver and its place under each row. A listed receiver is a brass text button. */
+.history-list {
+  grid-template-columns: 1fr;
+}
+
+.history-list li {
+  flex-wrap: wrap;
+}
+
+.history-list .preset-tune {
+  flex-basis: 100%;
+  padding-bottom: 2px;
+}
+
+.history-receiver {
+  /* Under the station, lined up with it: past the frequency and mode columns. */
+  padding: 0 4px 9px calc(8.4ch + 24px);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.history-receiver-pick {
+  font: inherit;
+  padding: 0;
+  color: var(--brass-bright);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.history-receiver-pick:hover {
+  color: var(--text-strong);
+}
+
+.history-ask {
+  margin: 0;
+  align-self: center;
+}
+
 .presets-save {
   display: grid;
   gap: 6px;

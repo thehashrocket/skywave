@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.81.0.0",
+    date: "2026-12-12",
+    issue: 258,
+    title: "A listening history, kept in your browser",
+    body: "The new History tab lists what you’ve listened to: the frequency, the station the schedule listed there (or the one you picked), the receiver, when and for how long. A listen counts once it’s played for 30 seconds, so sweeping the dial adds nothing. Click a row to tune it again. It stays in this browser and is never sent anywhere; Clear history empties it.",
+  },
+  {
     version: "0.80.1.0",
     date: "2026-12-12",
     issue: 141,

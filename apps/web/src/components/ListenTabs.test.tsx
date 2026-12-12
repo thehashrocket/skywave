@@ -54,9 +54,10 @@ describe("ListenTabs", () => {
       "Signal stations",
       "Beacons and nets",
       "Saved",
+      "History",
     ]);
     expect(tab("Find a station").getAttribute("aria-selected")).toBe("true");
-    expect(tabs.map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1, -1]);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1]);
     const panel = screen.getByRole("tabpanel");
     expect(panel.id).toBe(tab("Find a station").getAttribute("aria-controls"));
     expect(panel.getAttribute("aria-labelledby")).toBe(tab("Find a station").id);
@@ -74,14 +75,14 @@ describe("ListenTabs", () => {
     expect(document.activeElement).toBe(tab("Signal stations"));
     expect(tab("Signal stations").getAttribute("aria-selected")).toBe("true");
     press("End");
-    expect(document.activeElement).toBe(tab("Saved"));
+    expect(document.activeElement).toBe(tab("History"));
     press("ArrowRight");
     expect(document.activeElement).toBe(tab("On this receiver"));
     press("ArrowLeft");
-    expect(document.activeElement).toBe(tab("Saved"));
+    expect(document.activeElement).toBe(tab("History"));
     press("Home");
     expect(document.activeElement).toBe(tab("On this receiver"));
-    expect(onSelect.mock.calls.map(([id]) => id)).toEqual(["signal-stations", "saved", "signals", "saved", "signals"]);
+    expect(onSelect.mock.calls.map(([id]) => id)).toEqual(["signal-stations", "history", "signals", "history", "signals"]);
     for (const mod of ["altKey", "ctrlKey", "metaKey"]) {
       expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft", [mod]: true })).toBe(true);
     }

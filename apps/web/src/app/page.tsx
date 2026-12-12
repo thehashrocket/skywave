@@ -19,6 +19,7 @@ import { BeaconStrip, focusBeaconStrip } from "@/components/BeaconStrip";
 import { BeaconsSection } from "@/components/BeaconsSection";
 import { GhostNetStrip, type GhostPick } from "@/components/GhostNetStrip";
 import { focusSignalStations, SignalStations } from "@/components/SignalStations";
+import { ListenHistory } from "@/components/ListenHistory";
 import { ListenTabs } from "@/components/ListenTabs";
 import { onKhz } from "@/lib/signal-panel";
 import { rankForSignal } from "@/lib/signal-rank";
@@ -88,6 +89,8 @@ import { offerText, stationOnDial, type OfferStation, type SearchPick } from "@/
 import { useBetterReceiver } from "@/lib/use-better-receiver";
 import { useMapAdmission } from "@/lib/use-map-admission";
 import { useListenCount } from "@/lib/use-listen-count";
+import { useListenHistory, type ListenAt } from "@/lib/use-listen-history";
+import { historyStation, type HeldStation, type ListenDetails } from "@/lib/listen-history";
 import { useListenTracking } from "@/lib/use-listen-tracking";
 import { signalAsk, signalGroupAsk, type BeaconPick, type GroupAnswer, type Outcome } from "@/lib/reception";
 import { useRadio, type DecodedOrigin } from "@/lib/use-radio";
@@ -1906,6 +1909,31 @@ export default function ListenPage() {
   const offerStation = clock === null ? null : pathStation;
   // One anonymous site-wide count per 30 s listen (#261), with the station the dial names; never the receiver.
   useListenCount(status, radio.heardAudio, pathStation?.slug ?? null);
+  // This browser's own listening history (#258), never sent anywhere: the receiver's listed name
+  // and place, and the station listed at the listen's start, or the one held there (a Find a
+  // station or station-page pick, else a signal station's Listen), so a shared frequency's
+  // listen isn't logged under whichever station the readout names first.
+  const historyDetails = useCallback(
+    ({ host, port, freqKhz: khz, atMs }: ListenAt): ListenDetails => {
+      const r = findReceiver(receivers, host, port);
+      const rows = schedule ? scheduledOn(schedule, khz, atMs, audioRegion) : [];
+      const pick = searchPickRef.current;
+      const held: HeldStation | null =
+        pick && onKhz(khz, pick.khz)
+          ? { station: pick.station }
+          : signalPick?.khzs.some((k) => onKhz(khz, k))
+            ? { slug: signalPick.slug }
+            : null;
+      const location = r ? placeName(r.location) : "";
+      return {
+        ...(r && { name: r.name }),
+        ...(location && { location }),
+        ...historyStation(rows, held, { countryNames }, scheduleSites),
+      };
+    },
+    [receivers, schedule, audioRegion, signalPick, countryNames, scheduleSites],
+  );
+  const history = useListenHistory(status, radio.heardAudio, historyDetails);
   // A run ranked for one station loses its claim on the answer once a slot, a
   // Find a station pick or the schedule names another there (stationChangeCounts, #61).
   // Without the signal pick: what a run clearing it, as it starts, leaves the dial naming.
@@ -2814,6 +2842,16 @@ export default function ListenPage() {
           freqKhz={freqKhz}
           mode={mode}
           onSelect={(p) => changeFreq(clampKhz(p.freqKhz), p.mode)}
+        />
+        <ListenHistory
+          entries={history.entries}
+          kept={history.kept}
+          receivers={receivers}
+          freqKhz={freqKhz}
+          mode={mode}
+          onSelect={(p) => changeFreq(clampKhz(p.freqKhz), p.mode)}
+          onReceiver={chooseReceiver}
+          onClear={history.clear}
         />
       </ListenTabs>
 
