@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { unzipFile } from "@/server/unzip";
 import { BEACONS } from "./ibp";
 import {
+  beaconSpotCounter,
   countBeaconSpots,
   dayBefore,
   maidenhead,
@@ -34,6 +35,19 @@ describe("countBeaconSpots", () => {
     expect(count).toMatchObject({ VR2B: 0, YV5B: 0, "4U1UN": 103, CS3B: 130, JA2IGY: 3 });
     expect(day.total).toBe(CSV.split("\n").filter((l) => l.includes(",NCDXF B,")).length);
     expect(day.beacons.filter((b) => b.spots === 0).map((b) => b.call)).toEqual(["VR2B", "YV5B"]);
+  });
+
+  // Value: protects=counting RBN's file fed in pieces, split anywhere (mid-line, mid-header, CRLF split between pieces, one character at a time), gives exactly the whole-file count, so a contest day can be counted without holding its CSV as one string; fails_when=a line split across pieces is lost, counted twice or misread as the header; why_new=#273 (CQ WW CW days never saved: file over the caps); seam=a sample of RBN's file for 2026-11-18; no_claim=memory use itself
+  it("counts the same when fed a piece at a time", () => {
+    const whole = countBeaconSpots(CSV, "2026-11-18");
+    const crlf = CSV.replaceAll("\n", "\r\n");
+    for (const size of [1, 7, 64, 1000, 65_536]) {
+      for (const text of [CSV, crlf]) {
+        const counter = beaconSpotCounter("2026-11-18");
+        for (let i = 0; i < text.length; i += size) counter.push(text.slice(i, i + size));
+        expect(counter.finish()).toEqual(whole);
+      }
+    }
   });
 
   // Value: protects=damaged or odd lines are skipped rather than miscounted: other modes (including one that only contains "NCDXF B"), unknown callsigns, spots more than half a kHz off a beacon frequency (but 0.1 kHz off counts), another day's spots, short and junk lines, CRLF and lowercase callsigns; fails_when=any of those counts, or a near-frequency spot is dropped; why_new=issue #69 v2 (defensive parsing); seam=none; no_claim=none beyond protects

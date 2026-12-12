@@ -70,40 +70,65 @@ const CALLS = new Set(BEACONS.map((b) => b.call));
 const COLUMNS = ["freq", "dx", "mode", "date"] as const;
 
 /**
- * Counts each beacon's `NCDXF B` spots on `day` in RBN's CSV. Lines it can't
- * read, other modes, other callsigns, spots off the beacon frequencies and
- * spots dated another day are skipped. Throws when the header lacks a column
- * it needs (not RBN's file, or RBN changed it), so a cached day survives.
+ * Counts each beacon's `NCDXF B` spots on `day` in RBN's CSV, fed a piece at
+ * a time (`push`), so a contest day's file (#273) never has to be one string.
+ * Lines it can't read, other modes, other callsigns, spots off the beacon
+ * frequencies and spots dated another day are skipped. Throws when the
+ * header lacks a column it needs (not RBN's file, or RBN changed it), so a
+ * cached day survives.
  */
-export function countBeaconSpots(csv: string, day: string): RbnDay {
-  let at = 0;
-  const next = (): string | null => {
-    if (at >= csv.length) return null;
-    let end = csv.indexOf("\n", at);
-    if (end < 0) end = csv.length;
-    const line = csv.slice(at, end).replace(/\r$/, "");
-    at = end + 1;
-    return line;
-  };
-  const header = (next() ?? "").replace(/^﻿/, "").split(",").map((h) => h.trim().toLowerCase());
-  const col = Object.fromEntries(COLUMNS.map((c) => [c, header.indexOf(c)])) as Record<(typeof COLUMNS)[number], number>;
-  if (COLUMNS.some((c) => col[c] < 0)) throw new Error("Not RBN's spot file: missing columns.");
+export function beaconSpotCounter(day: string): { push: (text: string) => void; finish: () => RbnDay } {
+  let col: Record<(typeof COLUMNS)[number], number> | null = null;
+  let rest = "";
   const counts = new Map<string, number>();
   let total = 0;
-  for (let line = next(); line !== null; line = next()) {
+  const readHeader = (line: string) => {
+    const header = line.replace(/\r$/, "").replace(/^\uFEFF/, "").split(",").map((h) => h.trim().toLowerCase());
+    const found = Object.fromEntries(COLUMNS.map((c) => [c, header.indexOf(c)])) as Record<(typeof COLUMNS)[number], number>;
+    if (COLUMNS.some((c) => found[c] < 0)) throw new Error("Not RBN's spot file: missing columns.");
+    col = found;
+  };
+  const readLine = (line: string) => {
     // Most lines are other modes: skip them before splitting.
-    if (!line.includes("NCDXF B")) continue;
-    const f = line.split(",");
-    if (f[col.mode]?.trim() !== "NCDXF B") continue;
-    const call = f[col.dx]?.trim().toUpperCase();
-    if (!call || !CALLS.has(call)) continue;
-    const khz = Number(f[col.freq]);
-    if (!IBP_BANDS_KHZ.some((b) => Math.abs(khz - b) <= FREQ_TOLERANCE_KHZ)) continue;
-    if (!f[col.date]?.trim().startsWith(day)) continue;
+    if (!line.includes("NCDXF B")) return;
+    const f = line.replace(/\r$/, "").split(",");
+    if (f[col!.mode]?.trim() !== "NCDXF B") return;
+    const call = f[col!.dx]?.trim().toUpperCase();
+    if (!call || !CALLS.has(call)) return;
+    const khz = Number(f[col!.freq]);
+    if (!IBP_BANDS_KHZ.some((b) => Math.abs(khz - b) <= FREQ_TOLERANCE_KHZ)) return;
+    if (!f[col!.date]?.trim().startsWith(day)) return;
     counts.set(call, (counts.get(call) ?? 0) + 1);
     total++;
-  }
-  return { day, total, beacons: BEACONS.map((b) => ({ call: b.call, spots: counts.get(b.call) ?? 0 })) };
+  };
+  const lines = (text: string) => {
+    let at = 0;
+    for (let end = text.indexOf("\n"); end >= 0; end = text.indexOf("\n", at)) {
+      const line = text.slice(at, end);
+      at = end + 1;
+      if (col) readLine(line);
+      else readHeader(line);
+    }
+    return text.slice(at);
+  };
+  return {
+    push(text) {
+      rest = lines(rest + text);
+    },
+    finish() {
+      if (rest) lines(rest + "\n");
+      rest = "";
+      if (!col) readHeader("");
+      return { day, total, beacons: BEACONS.map((b) => ({ call: b.call, spots: counts.get(b.call) ?? 0 })) };
+    },
+  };
+}
+
+/** countBeaconSpots for a whole CSV in one string. */
+export function countBeaconSpots(csv: string, day: string): RbnDay {
+  const counter = beaconSpotCounter(day);
+  counter.push(csv);
+  return counter.finish();
 }
 
 /**

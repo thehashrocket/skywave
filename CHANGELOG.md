@@ -2,6 +2,11 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.81.2.1] - 2026-12-12 ([#273](https://github.com/thehashrocket/skywave/issues/273))
+
+### Fixed
+- **Contest days' RBN files are no longer refused as too large.** A CQ WW CW day's file is far bigger than the usual 6 MB, and the server refused anything over 40 MB zipped, which is most likely why 2026-11-28 and 29 were never saved, and why `rbn:backfill` failed on them. The server now takes a zip of up to 400 MB and counts the CSV inside a megabyte at a time, so a contest day's file is never held whole in memory. The download may take up to 2 minutes.
+
 ## [0.81.2.0] - 2026-12-12 ([#273](https://github.com/thehashrocket/skywave/issues/273))
 
 ### Fixed
