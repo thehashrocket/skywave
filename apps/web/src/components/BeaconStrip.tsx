@@ -46,7 +46,7 @@ type Props = {
 
 const SECOND = 1_000;
 const NONE_OFF: ReadonlyMap<string, string | null> = new Map();
-const NONE_QUIET: RbnQuiet = { day: null, quiet: new Set() };
+const NONE_QUIET: RbnQuiet = { day: null, quiet: new Map() };
 
 /** "yesterday" for the UTC day before `nowMs`, else the day as "17 Nov". */
 function whenText(day: string, nowMs: number): string {
@@ -55,19 +55,30 @@ function whenText(day: string, nowMs: number): string {
   return `on ${date.getUTCDate()} ${date.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })}`;
 }
 
+const COUNT = new Intl.NumberFormat("en-US");
+// A usual day to two significant figures: "about 1,900", not "about 1,918".
+const ABOUT = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 2 });
+
+/** RBN's line for a quiet beacon: none at all, or how few (and its usual, when known). */
+function rbnText(spots: number, usual: number | null, when: string): string {
+  if (spots === 0) return `Not spotted by RBN ${when}.`;
+  const times = spots === 1 ? "once" : `${COUNT.format(spots)} times`;
+  return `Spotted only ${times} by RBN ${when}${usual ? ` (usually about ${ABOUT.format(usual)})` : ""}.`;
+}
+
 /**
- * The line under a beacon that NCDXF lists as off the air or RBN didn't spot
- * all day, or null for neither: what's known, then an invitation to report
+ * The line under a beacon that NCDXF lists as off the air or RBN didn't (or
+ * barely) spot all day, or null for neither: what's known, then an invitation to report
  * it anyway (a working Listen on a greyed row).
  */
 export function markText(call: string, off: ReadonlyMap<string, string | null>, rbn: RbnQuiet, nowMs: number) {
   const isOff = off.has(call);
-  const quiet = rbn.day !== null && rbn.quiet.has(call);
+  const quiet = rbn.day !== null ? rbn.quiet.get(call) : undefined;
   if (!isOff && !quiet) return null;
   const note = off.get(call);
   const parts = [
     isOff && (note ? `Listed off the air. ${note}` : "Listed off the air by NCDXF."),
-    quiet && `Not spotted by RBN ${whenText(rbn.day!, nowMs)}.`,
+    quiet && rbnText(quiet.spots, quiet.usual, whenText(rbn.day!, nowMs)),
     `Heard it anyway? Answer the question after its turn${isOff ? "; NCDXF wants to know." : "."}`,
   ];
   return parts.filter(Boolean).join(" ");

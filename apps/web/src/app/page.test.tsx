@@ -225,8 +225,8 @@ vi.mock("@/lib/use-schedule", () => ({
 // NCDXF's beacons off the air (#69), as useBeaconStatus hands them to the page.
 const beaconsOff: { current: ReadonlyMap<string, string | null> } = { current: new Map() };
 // And RBN's quiet beacons (#69 v2), as useRbnQuiet hands them over.
-const rbnQuiet: { current: { day: string | null; quiet: ReadonlySet<string> } } = {
-  current: { day: null, quiet: new Set() },
+const rbnQuiet: { current: import("@/lib/use-beacon-status").RbnQuiet } = {
+  current: { day: null, quiet: new Map() },
 };
 vi.mock("@/lib/use-beacon-status", () => ({
   useBeaconStatus: () => beaconsOff.current,
@@ -364,7 +364,7 @@ beforeEach(() => {
   noise.current = null;
   held.current = new Set();
   beaconsOff.current = new Map();
-  rbnQuiet.current = { day: null, quiet: new Set() };
+  rbnQuiet.current = { day: null, quiet: new Map() };
   radio.showView.mockClear();
   radio.setDecode.mockClear();
   radio.startScan.mockClear();
@@ -6953,7 +6953,14 @@ describe("ListenPage", () => {
     // Value: protects=a beacon RBN didn't spot all yesterday is marked in the strip ("Not spotted by RBN yesterday." and an invitation to report it, tied to its Listen), dimmed on the map with NCDXF's own, and still listenable; a beacon both off and unspotted gets both lines and one invitation; a day older than yesterday is named by date; fails_when=the RBN mark is missing, says "yesterday" for an older day, duplicates the invitation, isn't sent to the map, or blocks Listen; why_new=issue #69 v2 (owner: mark only, like v1); seam=useBeaconStatus/useRbnQuiet, MapPanel, picker and radio mocked, real BeaconStrip; no_claim=RBN's accuracy
     it("marks a beacon RBN didn't spot, and still listens to it", () => {
       beaconsOff.current = new Map([["YV5B", null]]);
-      rbnQuiet.current = { day: "2026-11-17", quiet: new Set(["4U1UN", "YV5B"]) };
+      const zero = { spots: 0, usual: null };
+      rbnQuiet.current = {
+        day: "2026-11-17",
+        quiet: new Map([
+          ["4U1UN", zero],
+          ["YV5B", zero],
+        ]),
+      };
       const page = render(<ListenPage />);
       openStrip();
       const quiet = screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" });
@@ -6968,11 +6975,42 @@ describe("ListenPage", () => {
       expect(screen.getByLabelText("map beacons off").textContent!.split(" ").sort()).toEqual(["4U1UN", "YV5B"]);
       act(() => fireEvent.click(quiet));
       expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 14_100, mode: "cw" }));
-      rbnQuiet.current = { day: "2026-11-16", quiet: new Set(["4U1UN"]) };
+      rbnQuiet.current = { day: "2026-11-16", quiet: new Map([["4U1UN", zero]]) };
       page.rerender(<ListenPage />);
       expect(
         screen.getByRole("button", { name: "Listen to 4U1UN on 14.100 MHz" }).closest("tr")!.textContent,
       ).toContain("Not spotted by RBN on 16 Nov.");
+    });
+
+    // Value: protects=a barely-spotted beacon gets its own line with its count and usual, dimmed and still listenable, and a zero-spot beacon keeps today's line; fails_when=the two cases share wording, the count is missing, or Listen is blocked; why_new=barely-spotted beacons (#218); seam=useRbnQuiet mocked, real BeaconStrip; no_claim=RBN's accuracy
+    it("marks a beacon RBN barely spotted with its count and usual, and still listens to it", () => {
+      rbnQuiet.current = {
+        day: "2026-11-17",
+        quiet: new Map([
+          ["4U1UN", { spots: 0, usual: 1918 }],
+          ["OA4B", { spots: 6, usual: 1650 }],
+          ["YV5B", { spots: 1, usual: null }],
+        ]),
+      };
+      render(<ListenPage />);
+      openStrip();
+      const text = (call: string, mhz: string) => {
+        const button = screen.getByRole("button", { name: `Listen to ${call} on ${mhz} MHz` });
+        expect(button.closest("tr")!.getAttribute("data-quiet")).toBe("true");
+        return document.getElementById(button.getAttribute("aria-describedby")!)!.textContent;
+      };
+      expect(text("OA4B", "21.150")).toBe(
+        "Spotted only 6 times by RBN yesterday (usually about 1,700). Heard it anyway? Answer the question after its turn.",
+      );
+      expect(text("YV5B", "18.110")).toBe(
+        "Spotted only once by RBN yesterday. Heard it anyway? Answer the question after its turn.",
+      );
+      expect(text("4U1UN", "14.100")).toBe(
+        "Not spotted by RBN yesterday. Heard it anyway? Answer the question after its turn.",
+      );
+      expect(screen.getByLabelText("map beacons off").textContent!.split(" ").sort()).toEqual(["4U1UN", "OA4B", "YV5B"]);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen to OA4B on 21.150 MHz" })));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 21_150, mode: "cw" }));
     });
 
     it("marks a beacon listed off the air, and still listens to it", () => {

@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { offBeacons } from "@/lib/ibp-status";
-import { quietBeacons } from "@/lib/rbn";
+import { quietBeacons, type QuietBeacon } from "@/lib/rbn";
 import { useTRPC } from "@/lib/trpc";
 
 const HOUR = 60 * 60_000;
@@ -26,8 +26,11 @@ export function useBeaconStatus(enabled: boolean): ReadonlyMap<string, string | 
   return useMemo(() => offBeacons(data), [data]);
 }
 
-/** The beacons RBN's skimmers didn't spot all day on `day` (issue #69 v2); `day` null with none known. */
-export type RbnQuiet = { day: string | null; quiet: ReadonlySet<string> };
+/**
+ * The beacons RBN's skimmers didn't spot, or barely spotted, on `day` (issue
+ * #69 v2, #218), each with its count and usual; `day` null with none known.
+ */
+export type RbnQuiet = { day: string | null; quiet: ReadonlyMap<string, QuietBeacon> };
 
 /**
  * RBN's quiet beacons for the last day the server has counted, while beacon
@@ -42,5 +45,8 @@ export function useRbnQuiet(enabled: boolean): RbnQuiet {
     refetchOnWindowFocus: false,
     refetchInterval: HOUR,
   });
-  return useMemo(() => ({ day: data?.day ?? null, quiet: quietBeacons(data) }), [data]);
+  return useMemo(
+    () => ({ day: data?.day ?? null, quiet: quietBeacons(data, data?.usual ? new Map(Object.entries(data.usual)) : null) }),
+    [data],
+  );
 }

@@ -7,7 +7,9 @@ import {
   parseSkimmerList,
   RBN_DAY_URL,
   RBN_SKIMMERS_URL,
+  RBN_USUAL_DAYS,
   rbnDayFor,
+  usualSpots,
   utcDay,
   type RbnDay,
   type Skimmer,
@@ -123,14 +125,29 @@ const RBN_TIMEOUT_MS = 60_000;
 /** Where the counted days are kept: the database, so one server's download serves them all. */
 export type RbnStore = {
   load: (day: string) => Promise<RbnDay | null>;
+  /** The saved days among `days`, in one read; days not saved are left out. */
+  loadRange: (days: string[]) => Promise<RbnDay[]>;
   save: (day: RbnDay) => Promise<void>;
 };
+
+const rowToDay = (row: { day: string; total: number; beacons: unknown }): RbnDay => ({
+  day: row.day,
+  total: row.total,
+  beacons: row.beacons as RbnDay["beacons"],
+});
+
+/** A served day, with each beacon's usual count from the days before it (#218; null when too few are saved). */
+export type RbnServed = RbnDay & { usual: Record<string, number> | null };
 
 const dbStore: RbnStore = {
   async load(day) {
     const { db } = await import("../db");
     const row = await db.rbnBeaconDay.findUnique({ where: { day } });
-    return row ? { day: row.day, total: row.total, beacons: row.beacons as RbnDay["beacons"] } : null;
+    return row ? rowToDay(row) : null;
+  },
+  async loadRange(days) {
+    const { db } = await import("../db");
+    return (await db.rbnBeaconDay.findMany({ where: { day: { in: days } } })).map(rowToDay);
   },
   async save(d) {
     const { db } = await import("../db");
@@ -153,6 +170,10 @@ type RbnOptions = Omit<Options, "now"> & { now?: () => number; store?: RbnStore 
  * day before (or null) and downloads in the background (backing off ten
  * minutes after a failure). `peek` never downloads, for `reports.submit`.
  * Anything older than the day before is too stale to show: null.
+ *
+ * `get` also gives each beacon's usual day (#218), from the RBN_USUAL_DAYS
+ * saved days before the one served: read in one query the first time a day
+ * is served, then kept, since past days never change.
  */
 export function rbnSource({
   fetchImpl = (...args) => fetch(...args),
@@ -161,6 +182,8 @@ export function rbnSource({
   store = dbStore,
 }: RbnOptions = {}) {
   const memory = new Map<string, RbnDay>();
+  // Each served day's usual counts, worked out once.
+  const usuals = new Map<string, Record<string, number> | null>();
   let inflight: Promise<void> | null = null;
   let lastFailureAt: number | null = null;
 
@@ -218,7 +241,33 @@ export function rbnSource({
     return load(dayBefore(day));
   }
 
-  return { get: () => read(true), peek: () => read(false) };
+  /** Each beacon's usual count for `day`, from the saved days before it; null with too few (or on a database error, tried again next time). */
+  async function usualFor(day: string): Promise<Record<string, number> | null> {
+    if (usuals.has(day)) return usuals.get(day)!;
+    const days: string[] = [];
+    for (let d = dayBefore(day); days.length < RBN_USUAL_DAYS; d = dayBefore(d)) days.push(d);
+    const missing = days.filter((d) => !memory.has(d));
+    if (missing.length) {
+      try {
+        for (const found of await store.loadRange(missing)) memory.set(found.day, found);
+      } catch (error) {
+        console.warn("beacons.rbn: couldn't read the days before:", error);
+        return null;
+      }
+    }
+    const usual = usualSpots(days.flatMap((d) => memory.get(d) ?? []));
+    const result = usual && Object.fromEntries(usual);
+    usuals.set(day, result);
+    return result;
+  }
+
+  return {
+    get: async (): Promise<RbnServed | null> => {
+      const day = await read(true);
+      return day && { ...day, usual: await usualFor(day.day) };
+    },
+    peek: () => read(false),
+  };
 }
 
 // The list page is about 310 KB (2026-11-19); leave room to grow.

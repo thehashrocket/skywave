@@ -1291,7 +1291,7 @@ export default function ListenPage() {
         : {
             atMs: beaconSlot,
             selected: beaconPick?.call ?? null,
-            off: [...new Set([...offBeacons.keys(), ...rbnQuiet.quiet])],
+            off: [...new Set([...offBeacons.keys(), ...rbnQuiet.quiet.keys()])],
           },
     [beaconSlot, beaconPick, offBeacons, rbnQuiet],
   );

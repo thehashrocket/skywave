@@ -2,6 +2,12 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.81.1.0] - 2026-12-12 ([#218](https://github.com/thehashrocket/skywave/issues/218))
+
+### Changed
+- **The beacon strip marks a beacon the Reverse Beacon Network (RBN) barely spotted, not only one it never spotted.** A beacon switched off still picks up a few stray or busted spots: over CQ WW CW 2026, 4U1UN logged 16, 5 and 23 a day against its usual 1,900 to 3,700, and the strip showed it as on the air all three days. Now a beacon with under 25 spots that day, or under 5% of its usual day, is greyed in the strip and dimmed on the map with "Spotted only 16 times by RBN yesterday (usually about 1,900)." A beacon with no spot at all still reads "Not spotted by RBN yesterday." Listen and "Did you hear it?" work on it as before.
+- **A beacon's usual day is its 3rd-highest count over the 7 saved days before,** so up to 4 bad days don't drag it down. With fewer than 5 of those days saved, only the 25-spot floor applies. Days RBN itself was down (under 2,000 beacon spots in all) still mark nothing and don't count toward any beacon's usual. The server reads those days once per day it serves, not per request. Reception reports still store the raw count (`rbnSpots`), and the #61 analysis keeps its zero-spot definition.
+
 ## [0.81.0.0] - 2026-12-12 ([#258](https://github.com/thehashrocket/skywave/issues/258))
 
 ### Added

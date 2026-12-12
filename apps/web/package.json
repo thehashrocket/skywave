@@ -16,6 +16,7 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "eibi:snapshot": "tsx scripts/eibi-snapshot.ts",
+    "rbn:quiet": "tsx scripts/rbn-quiet.ts",
     "postinstall": "prisma generate",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\""
   },
