@@ -1,8 +1,9 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
+import { pinSslMode } from "../src/server/pg-url.ts";
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: pinSslMode(process.env.DATABASE_URL!) }) });
 
 // Frequencies that are reliably active, so there's always something to try.
 const presets = [

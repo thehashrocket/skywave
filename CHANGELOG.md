@@ -2,6 +2,11 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.80.0.1] - 2026-12-11
+
+### Fixed
+- **The web app's database connection asks for full certificate checks by name.** Neon's pooled `DATABASE_URL` says `sslmode=require`, which node-postgres 8 already treats as `verify-full` while logging a SECURITY WARNING (about 900 lines a week in Vercel's logs) that pg 9 will make it weaker. The app now rewrites `prefer`, `require` and `verify-ca` to `verify-full` before connecting, so the warning stops and pg 9 can't quietly drop the certificate check. A URL with no `sslmode` (local Postgres) is left alone. Nothing you see or hear changes.
+
 ## [0.80.0.0] - 2026-12-07 ([#242](https://github.com/thehashrocket/skywave/issues/242))
 
 ### Added
