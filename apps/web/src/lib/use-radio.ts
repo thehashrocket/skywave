@@ -57,6 +57,16 @@ const KNOWN_CODES: ReadonlySet<string> = new Set(RADIO_ERROR_CODES);
 const NEW_CODES: readonly RadioErrorCode[] = ["skywave_cap", "skywave_full", "same_source"];
 // How long a new connection to the radio service may take to open.
 const CONNECT_TIMEOUT_MS = 10_000;
+/**
+ * How long a session may sit with the sound paused by the browser (a phone hid
+ * the tab, or a call came in) before the page stops it, freeing the
+ * volunteer's Kiwi channel (#141, owner: 5 minutes).
+ */
+export const PAUSED_STOP_MS = 5 * 60_000;
+/** What the status row says after such a stop. */
+export const PAUSED_STOP_TEXT =
+  "Stopped after 5 minutes with the sound paused, so the volunteer's receiver is free for others. Press Listen to start again.";
+
 // The service closes a socket left idle (nothing playing, no messages) with
 // this code. It's a quiet hang-up, not an outage: the next tune reconnects.
 // Keep in step with IDLE_CLOSE_CODE in apps/radio/skywave_radio/server.py.
@@ -277,6 +287,11 @@ export function useRadio() {
   // The browser has stopped playing (a phone hid the tab, or a call came in)
   // and won't start again without a tap (#137).
   const [audioSuspended, setAudioSuspended] = useState(false);
+  // When the browser last stopped the sound (Date.now()), or null while it plays.
+  // A session paused for PAUSED_STOP_MS is stopped to free the Kiwi channel (#141).
+  const pausedAtRef = useRef<number | null>(null);
+  // The audio setup under way, shared so two Listens at once build one context (#135).
+  const audioPromiseRef = useRef<Promise<void> | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const ctxRef = useRef<AudioContext | null>(null);
@@ -439,11 +454,7 @@ export function useRadio() {
     setHeardAudio(v);
   }, []);
 
-  const ensureAudio = useCallback(async () => {
-    if (ctxRef.current) {
-      await ctxRef.current.resume();
-      return;
-    }
+  const buildAudio = useCallback(async () => {
     playThroughSilentMode();
     let ctx: AudioContext;
     try {
@@ -453,23 +464,30 @@ export function useRadio() {
     } catch {
       ctx = new AudioContext({ latencyHint: "playback" });
     }
-    await ctx.audioWorklet.addModule("/worklets/radio-player.js");
-    // The page unmounted while the worklet loaded: its cleanup found no
-    // context to close, so close this one here.
-    if (!mountedRef.current) {
+    let node: AudioWorkletNode;
+    let gain: GainNode;
+    let analyser: AnalyserNode;
+    try {
+      await ctx.audioWorklet.addModule("/worklets/radio-player.js");
+      // The page unmounted while the worklet loaded: its cleanup found no
+      // context to close, so this one is closed below.
+      if (!mountedRef.current) throw new Error("unmounted");
+      node = new AudioWorkletNode(ctx, "radio-player", { numberOfInputs: 0, outputChannelCount: [1] });
+      gain = ctx.createGain();
+      gain.gain.value = volumeRef.current;
+      node.connect(gain).connect(ctx.destination);
+      // The audio spectrum taps the player before the volume, so turning it
+      // down doesn't shrink the picture. Not connected onward: it only looks.
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.6;
+      node.connect(analyser);
+    } catch (e) {
+      // Nothing else holds this context, so nothing else would close it, and
+      // each retry would leave another one open (#135).
       ctx.close().catch(() => {});
-      throw new Error("unmounted");
+      throw e;
     }
-    const node = new AudioWorkletNode(ctx, "radio-player", { numberOfInputs: 0, outputChannelCount: [1] });
-    const gain = ctx.createGain();
-    gain.gain.value = volumeRef.current;
-    node.connect(gain).connect(ctx.destination);
-    // The audio spectrum taps the player before the volume, so turning it
-    // down doesn't shrink the picture. Not connected onward: it only looks.
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 1024;
-    analyser.smoothingTimeConstant = 0.6;
-    node.connect(analyser);
     node.port.postMessage({ type: "rate", rate: rateRef.current });
     ctxRef.current = ctx;
     nodeRef.current = node;
@@ -481,7 +499,10 @@ export function useRadio() {
       // What the player held when it stopped is stale now: drop it, or the
       // sound would play late from then on.
       if (running) node.port.postMessage({ type: "reset" });
-      setAudioSuspended(!running && ctx.state !== "closed");
+      const paused = !running && ctx.state !== "closed";
+      if (!paused) pausedAtRef.current = null;
+      else if (pausedAtRef.current === null) pausedAtRef.current = Date.now();
+      setAudioSuspended(paused);
     };
     ctx.onstatechange = onState;
     // A pause while the worklet loaded (a call, a tab switch) fired before
@@ -489,6 +510,25 @@ export function useRadio() {
     onState();
     await ctx.resume();
   }, []);
+
+  const ensureAudio = useCallback(async () => {
+    if (ctxRef.current) {
+      await ctxRef.current.resume();
+      return;
+    }
+    // A second Listen while the first is still building (a double click) waits
+    // for the same context instead of building one nobody would close (#135).
+    let build = audioPromiseRef.current;
+    if (!build) {
+      build = buildAudio();
+      audioPromiseRef.current = build;
+      const done = () => {
+        if (audioPromiseRef.current === build) audioPromiseRef.current = null;
+      };
+      build.then(done, done);
+    }
+    await build;
+  }, [buildAudio]);
 
   /** Start the sound again after the browser stopped it. Call from a tap: iOS may refuse otherwise. */
   const resumeAudio = useCallback(() => {
@@ -1093,19 +1133,45 @@ export function useRadio() {
     };
   }, []);
 
+  // A session left paused (a phone hid the tab, or a call came in, and the
+  // listener never came back) would hold a volunteer's Kiwi channel until the
+  // service's MAX_SESSION_MINUTES cap. Stop it after PAUSED_STOP_MS instead, and
+  // say why on the status row (#141).
+  const stopPaused = useCallback(() => {
+    stop();
+    pausedAtRef.current = null;
+    setStatus({ state: "idle", message: PAUSED_STOP_TEXT });
+  }, [stop]);
+
+  const listeningNow = status.state === "listening";
+  useEffect(() => {
+    if (!audioSuspended || !listeningNow) return;
+    const since = pausedAtRef.current ?? Date.now();
+    // A hidden page's timers may be throttled or held back; the visibility
+    // handler below catches a deadline that passed while this one waited.
+    const id = setTimeout(stopPaused, Math.max(0, since + PAUSED_STOP_MS - Date.now()));
+    return () => clearTimeout(id);
+  }, [audioSuspended, listeningNow, stopPaused]);
+
   // A phone (iOS Safari especially) stops the audio when the listener switches
   // tabs, say to a station's page. Start it again on the way back while a
   // session is live; if the browser wants a tap, audioSuspended stays true (#137).
+  // Back after the session was paused too long, it stops instead (#141).
   useEffect(() => {
     const onVisibility = () => {
       const ctx = ctxRef.current;
       if (document.visibilityState !== "visible" || !ctx || !wsRef.current) return;
       if (ctx.state === "running" || ctx.state === "closed") return;
+      const pausedAt = pausedAtRef.current;
+      if (pausedAt !== null && Date.now() - pausedAt >= PAUSED_STOP_MS) {
+        stopPaused();
+        return;
+      }
       ctx.resume().catch(() => {});
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, []);
+  }, [stopPaused]);
 
   useEffect(() => {
     // Set here too: React's dev double mount runs this cleanup once before the
@@ -1122,6 +1188,9 @@ export function useRadio() {
       ctxRef.current?.close().catch(() => {});
       // A closed context can't resume; a remount (dev double mount) builds a new one.
       ctxRef.current = null;
+      // A build still under way closes its own context once it sees the unmount.
+      audioPromiseRef.current = null;
+      pausedAtRef.current = null;
       setAudioSuspended(false);
       nodeRef.current = null;
       gainRef.current = null;
