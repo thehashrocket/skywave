@@ -2,6 +2,12 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.81.2.0] - 2026-12-12 ([#273](https://github.com/thehashrocket/skywave/issues/273))
+
+### Fixed
+- **RBN's daily beacon counts are saved every day, whether or not anyone opens the beacon strip.** The server only downloaded a day's Reverse Beacon Network file when a visitor had the beacon strip open in time, and never went back for a missed day. 2026-11-28 and 29 (CQ WW CW weekend) were never saved, so on Nov 29 and 30 the strip showed no RBN marks at all. Now a Vercel cron saves yesterday's file at 01:45 UTC (again at 13:45 if that failed) and fills any missing day of the 7 before, up to 4 files a run. A beacon's usual day (#218) is read again within an hour once a missing day is filled.
+- **`pnpm --filter web rbn:backfill FROM TO` saves older missing days by hand,** skipping days already saved.
+
 ## [0.81.1.0] - 2026-12-12 ([#218](https://github.com/thehashrocket/skywave/issues/218))
 
 ### Changed

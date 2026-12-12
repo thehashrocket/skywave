@@ -48,7 +48,7 @@ describe("RBN skimmer cron", () => {
   // Value: protects=Vercel calls this route twice a day (about 01:30 and 13:30 UTC), so a failed morning run is retried the same day; fails_when=vercel.json drops an entry, points at another path, or both runs share one time; why_new=#61 D14 (D2, D4); seam=reads apps/web/vercel.json as text; no_claim=Vercel running it
   it("is scheduled twice a day", () => {
     const config = JSON.parse(readFileSync(new URL("../../../../../vercel.json", import.meta.url), "utf8"));
-    expect(config.crons).toEqual([
+    expect(config.crons.filter((c: { path: string }) => c.path === "/api/cron/rbn-skimmers")).toEqual([
       { path: "/api/cron/rbn-skimmers", schedule: "30 1 * * *" },
       { path: "/api/cron/rbn-skimmers", schedule: "30 13 * * *" },
     ]);

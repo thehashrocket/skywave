@@ -2,10 +2,8 @@ import { after } from "next/server";
 import { IBP_FOOTNOTES_URL, IBP_STATUS_URL, parseFootnotes, parseIbpStatus, type IbpStatus } from "@/lib/ibp-status";
 import { gzipSync } from "node:zlib";
 import {
-  countBeaconSpots,
   dayBefore,
   parseSkimmerList,
-  RBN_DAY_URL,
   RBN_SKIMMERS_URL,
   RBN_USUAL_DAYS,
   rbnDayFor,
@@ -15,13 +13,15 @@ import {
   type Skimmer,
 } from "@/lib/rbn";
 import { readCapped } from "../read-capped";
-import { unzipFile } from "../unzip";
+import { downloadRbnDay } from "../rbn-download";
 import { publicProcedure, router } from "../trpc";
 
 // NCDXF checks the list daily; every few hours is plenty.
 const TTL_MS = 3 * 60 * 60_000;
 // After a failed fetch, serve what we have and ask again in ten minutes.
 const RETRY_AFTER_MS = 10 * 60_000;
+// A usual worked out with days missing is worked out again after this long.
+const USUAL_RECHECK_MS = 60 * 60_000;
 const TIMEOUT_MS = 10_000;
 // Each real file is well under 1 KB.
 const MAX_BYTES = 64_000;
@@ -117,11 +117,6 @@ export function beaconStatusSource({ fetchImpl = (...args) => fetch(...args), no
 /** The one cached status for this server: `beacons.status` serves it, and `reports.submit` records it. */
 export const getBeaconStatus = beaconStatusSource();
 
-// RBN's daily zip is about 6 MB (41 MB of CSV); leave room to grow.
-const RBN_MAX_ZIP_BYTES = 40_000_000;
-const RBN_MAX_CSV_BYTES = 300_000_000;
-const RBN_TIMEOUT_MS = 60_000;
-
 /** Where the counted days are kept: the database, so one server's download serves them all. */
 export type RbnStore = {
   load: (day: string) => Promise<RbnDay | null>;
@@ -182,8 +177,10 @@ export function rbnSource({
   store = dbStore,
 }: RbnOptions = {}) {
   const memory = new Map<string, RbnDay>();
-  // Each served day's usual counts, worked out once.
-  const usuals = new Map<string, Record<string, number> | null>();
+  // Each served day's usual counts: kept for good once all the days before
+  // were found, else worked out again after USUAL_RECHECK_MS (the cron may
+  // backfill a missing day, #273).
+  const usuals = new Map<string, { usual: Record<string, number> | null; complete: boolean; at: number }>();
   let inflight: Promise<void> | null = null;
   let lastFailureAt: number | null = null;
 
@@ -201,15 +198,7 @@ export function rbnSource({
   }
 
   async function download(day: string): Promise<void> {
-    const res = await fetchImpl(RBN_DAY_URL(day), {
-      redirect: "error",
-      signal: AbortSignal.timeout(RBN_TIMEOUT_MS),
-      headers: { "user-agent": "skywave (+https://github.com/thehashrocket/skywave)" },
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error(`RBN's file for ${day}: HTTP ${res.status}`);
-    const zip = await readCapped(res, RBN_MAX_ZIP_BYTES, `RBN's file for ${day}`);
-    const counted = countBeaconSpots(unzipFile(zip, ".csv", RBN_MAX_CSV_BYTES).toString("utf8"), day);
+    const counted = await downloadRbnDay(day, fetchImpl);
     memory.set(day, counted);
     await store.save(counted);
   }
@@ -243,7 +232,8 @@ export function rbnSource({
 
   /** Each beacon's usual count for `day`, from the saved days before it; null with too few (or on a database error, tried again next time). */
   async function usualFor(day: string): Promise<Record<string, number> | null> {
-    if (usuals.has(day)) return usuals.get(day)!;
+    const kept = usuals.get(day);
+    if (kept && (kept.complete || now() - kept.at < USUAL_RECHECK_MS)) return kept.usual;
     const days: string[] = [];
     for (let d = dayBefore(day); days.length < RBN_USUAL_DAYS; d = dayBefore(d)) days.push(d);
     const missing = days.filter((d) => !memory.has(d));
@@ -255,9 +245,10 @@ export function rbnSource({
         return null;
       }
     }
-    const usual = usualSpots(days.flatMap((d) => memory.get(d) ?? []));
+    const found = days.flatMap((d) => memory.get(d) ?? []);
+    const usual = usualSpots(found);
     const result = usual && Object.fromEntries(usual);
-    usuals.set(day, result);
+    usuals.set(day, { usual: result, complete: found.length === days.length, at: now() });
     return result;
   }
 
@@ -465,6 +456,44 @@ export async function saveSkimmerDay({
     throw error;
   }
   return { status: "saved", day, total: skimmers.length };
+}
+
+/** How many RBN days one cron run downloads at most: each is about 6 MB zipped and a few seconds to count. */
+export const RBN_BACKFILL_PER_RUN = 4;
+
+/**
+ * Saves RBN's counts for yesterday (once its file is up) and any of the
+ * RBN_USUAL_DAYS days before that aren't saved yet (#273), for the Vercel
+ * cron: a day no visitor asked for would otherwise never be saved. One range
+ * read finds the missing days; they're downloaded newest first, at most
+ * RBN_BACKFILL_PER_RUN per run, and a day that fails is reported and left
+ * for the next run without stopping the rest.
+ */
+export async function saveRbnDays({
+  fetchImpl = (...args) => fetch(...args),
+  now = () => Date.now(),
+  store = dbStore,
+}: { fetchImpl?: typeof fetch; now?: () => number; store?: RbnStore } = {}): Promise<{
+  saved: string[];
+  failed: { day: string; reason: string }[];
+  kept: number;
+  left: string[];
+}> {
+  const days = [rbnDayFor(now())];
+  while (days.length <= RBN_USUAL_DAYS) days.push(dayBefore(days.at(-1)!));
+  const have = new Set((await store.loadRange(days)).map((d) => d.day));
+  const missing = days.filter((d) => !have.has(d));
+  const saved: string[] = [];
+  const failed: { day: string; reason: string }[] = [];
+  for (const day of missing.slice(0, RBN_BACKFILL_PER_RUN)) {
+    try {
+      await store.save(await downloadRbnDay(day, fetchImpl));
+      saved.push(day);
+    } catch (error) {
+      failed.push({ day, reason: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return { saved, failed, kept: have.size, left: missing.slice(RBN_BACKFILL_PER_RUN) };
 }
 
 /** The one RBN source for this server: `beacons.rbn` serves it, and `reports.submit` records it. */
