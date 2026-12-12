@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 // The real module opens a Prisma client at import; this router never uses it.
 vi.mock("@/server/db", () => ({ db: {} }));
 
-const { beaconStatusSource, rbnSource, saveSkimmerDay, SKIMMERS_MAX_REFUSALS, SKIMMERS_MAX_SHORT_REFUSALS } = await import("./beacons");
+const { beaconStatusSource, rbnSource, RBN_BACKFILL_PER_RUN, saveRbnDays, saveSkimmerDay, SKIMMERS_MAX_REFUSALS, SKIMMERS_MAX_SHORT_REFUSALS } = await import("./beacons");
 type SkimmerDay = import("./beacons").SkimmerDay;
 type SkimmerRefusal = import("./beacons").SkimmerRefusal;
 const { RBN_MIN_SKIMMERS, RBN_SKIMMERS_URL } = await import("@/lib/rbn");
@@ -249,6 +249,27 @@ describe("rbnSource", () => {
     expect(thin.store.loadRange).toHaveBeenCalledTimes(1);
   });
 
+  // Value: protects=a served day's usual is re-read after an hour while prior days were missing, and kept once all 7 are found; fails_when=a backfilled day is never used, or a complete window is read again; why_new=#273 (cron backfill); seam=RbnStore fake, clock injected; no_claim=none
+  it("reads the days before again once an hour while some are missing", async () => {
+    const r = setupRbn();
+    const counted = (day: string, spots: number): RbnDay => ({ day, total: 20_000, beacons: [{ call: "4U1UN", spots }] });
+    r.rows.set("2026-11-18", counted("2026-11-18", 16));
+    for (const d of ["11", "12", "13", "15", "16"]) r.rows.set(`2026-11-${d}`, counted(`2026-11-${d}`, 3000));
+    expect((await r.get())?.usual).toEqual({ "4U1UN": 3000 });
+    await r.get();
+    expect(r.store.loadRange).toHaveBeenCalledTimes(1);
+    // The cron fills the two missing days; the next read an hour on finds them, then stops asking.
+    r.rows.set("2026-11-14", counted("2026-11-14", 100));
+    r.rows.set("2026-11-17", counted("2026-11-17", 100));
+    r.advance(60 * 60_000);
+    await r.get();
+    expect(r.store.loadRange).toHaveBeenCalledTimes(2);
+    expect(r.store.loadRange.mock.calls[1]![0].sort()).toEqual(["2026-11-14", "2026-11-17"]);
+    r.advance(5 * 60 * 60_000);
+    await r.get();
+    expect(r.store.loadRange).toHaveBeenCalledTimes(2);
+  });
+
   // Value: protects=peek (what reports.submit uses) reads only what's saved and never starts a download, and a database error reads as nothing rather than failing; fails_when=submitting a report triggers RBN's 6 MB download, or a database hiccup throws into the caller; why_new=issue #69 v2; seam=store and fetch injected; no_claim=none beyond protects
   it("peeks without downloading, and survives a database error", async () => {
     const r = setupRbn();
@@ -259,6 +280,75 @@ describe("rbnSource", () => {
     const broken = setupRbn();
     broken.store.load.mockRejectedValue(new Error("db down"));
     expect(await broken.peek()).toBeNull();
+  });
+});
+
+describe("saveRbnDays", () => {
+  const ZIP = readFileSync(new URL("../../lib/fixtures/rbn-20261118-sample.zip", import.meta.url));
+  const saved = (day: string): RbnDay => ({ day, total: 20_000, beacons: [{ call: "VR2B", spots: 0 }] });
+
+  function setup() {
+    const rows = new Map<string, RbnDay>();
+    const store = {
+      load: vi.fn(async (day: string) => rows.get(day) ?? null),
+      loadRange: vi.fn(async (days: string[]) => days.flatMap((d) => rows.get(d) ?? [])),
+      save: vi.fn(async (d: RbnDay) => {
+        rows.set(d.day, d);
+      }),
+    };
+    // RBN's real file for 2026-11-18, answered for any day (only its date column decides what counts).
+    const fetchImpl = vi.fn(async (_url: string | URL | Request) => new Response(ZIP));
+    const run = (at = "2026-11-19T01:45:00Z") =>
+      saveRbnDays({ fetchImpl: fetchImpl as unknown as typeof fetch, now: () => Date.parse(at), store });
+    return { rows, store, fetchImpl, run };
+  }
+  const url = (day: string) => `https://data.reversebeacon.net/rbn_history/${day.replaceAll("-", "")}.zip`;
+
+  // Value: protects=the cron saves yesterday and any missing day of the 7 before from one range read, newest first and capped per run, never re-downloading a saved day, and one failed day doesn't stop the others; fails_when=a gap stays unfilled, saved days are downloaded again, or one 502 aborts the run; why_new=Nov 28-29 2026 never saved (#273, #218 check); seam=RbnStore fake, fetch injected, RBN's real file (cut down); no_claim=RBN keeping old files
+  it("saves yesterday and fills missing days, newest first, a few per run", async () => {
+    const r = setup();
+    for (const d of ["2026-11-17", "2026-11-14", "2026-11-12"]) r.rows.set(d, saved(d));
+    let result = await r.run();
+    expect(r.store.loadRange).toHaveBeenCalledTimes(1);
+    expect(r.store.loadRange.mock.calls[0]![0]).toEqual([
+      "2026-11-18", "2026-11-17", "2026-11-16", "2026-11-15", "2026-11-14", "2026-11-13", "2026-11-12", "2026-11-11",
+    ]);
+    expect(RBN_BACKFILL_PER_RUN).toBe(4);
+    expect(result).toEqual({
+      saved: ["2026-11-18", "2026-11-16", "2026-11-15", "2026-11-13"],
+      failed: [],
+      kept: 3,
+      left: ["2026-11-11"],
+    });
+    expect(r.fetchImpl.mock.calls.map((c) => String(c[0]))).toEqual(result.saved.map(url));
+    // Yesterday's file, counted: VR2B and YV5B unspotted, as on RBN's real day.
+    expect(r.rows.get("2026-11-18")!.beacons.filter((b) => b.spots === 0).map((b) => b.call)).toEqual(["VR2B", "YV5B"]);
+    // The next run takes what's left, and a run with nothing missing downloads nothing.
+    result = await r.run();
+    expect(result).toMatchObject({ saved: ["2026-11-11"], kept: 7, left: [] });
+    r.fetchImpl.mockClear();
+    expect(await r.run()).toEqual({ saved: [], failed: [], kept: 8, left: [] });
+    expect(r.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  // Value: protects=a failed day (RBN's 502 body or an HTTP error) is reported with its reason, saves nothing, and the run goes on to the next day; fails_when=an error page is saved as a day of zeros, or one failure stops the backfill; why_new=#273; seam=RbnStore fake, fetch injected; no_claim=none beyond protects
+  it("reports a failed day and carries on", async () => {
+    const r = setup();
+    for (const d of ["2026-11-16", "2026-11-15", "2026-11-14", "2026-11-13", "2026-11-12", "2026-11-11"]) r.rows.set(d, saved(d));
+    r.fetchImpl.mockImplementation(async (u) =>
+      String(u) === url("2026-11-18") ? new Response("error code: 502") : new Response(ZIP),
+    );
+    const result = await r.run();
+    expect(result.saved).toEqual(["2026-11-17"]);
+    expect(result.failed).toEqual([{ day: "2026-11-18", reason: expect.stringMatching(/Not RBN's spot file|zip/i) }]);
+    expect(r.rows.has("2026-11-18")).toBe(false);
+  });
+
+  // Value: protects=before 01:00 UTC yesterday's file isn't asked for (RBN posts just after midnight), only the day before and earlier; fails_when=a half-posted day is downloaded and saved for good; why_new=#273 (a saved day is never downloaded again, so a partial file would stick); seam=RbnStore fake, clock injected; no_claim=when RBN actually posts
+  it("waits until 01:00 UTC for yesterday", async () => {
+    const r = setup();
+    await r.run("2026-11-19T00:30:00Z");
+    expect(r.store.loadRange.mock.calls[0]![0][0]).toBe("2026-11-17");
   });
 });
 
