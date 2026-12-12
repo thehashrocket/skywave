@@ -2,7 +2,15 @@
 import { act, renderHook } from "@testing-library/react";
 import { Activity, createElement, StrictMode, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DECODED_MAX_CHARS, IDLE_CLOSE_CODE, TOO_MANY_SOCKETS_CODE, useRadio, type Tuning } from "./use-radio";
+import {
+  DECODED_MAX_CHARS,
+  IDLE_CLOSE_CODE,
+  PAUSED_STOP_MS,
+  PAUSED_STOP_TEXT,
+  TOO_MANY_SOCKETS_CODE,
+  useRadio,
+  type Tuning,
+} from "./use-radio";
 
 /** A WebSocket whose close completes only when the test says so, like a real close handshake. */
 class FakeSocket {
@@ -2034,5 +2042,133 @@ describe("coming back to a tab the phone paused (#137)", () => {
     await act(async () => setVisibility("visible"));
 
     expect(ctx.state).toBe("suspended");
+  });
+});
+
+describe("stopping a session left paused (#141)", () => {
+  async function pausedSession() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const hook = renderHook(() => useRadio());
+    await act(() => hook.result.current.tune(tuning));
+    const ws = FakeSocket.instances[0]!;
+    act(() => ws.status("listening", { host: tuning.host, port: tuning.port }));
+    const ctx = FakeAudioContext.instances[0]!;
+    act(() => {
+      setVisibility("hidden");
+      ctx.setState("suspended");
+    });
+    return { ...hook, ws, ctx };
+  }
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Value: protects=a phone that pauses and walks away frees the volunteer's Kiwi channel after 5 minutes instead of the service's 60-minute cap, and the listener is told why when they come back; fails_when=nothing times out a paused session, it stops early, or the stop doesn't send stop and close the socket; why_new=#141; seam=Web Audio, socket and clock faked; no_claim=whether a real phone keeps timers running in a hidden tab (a frozen tab is left to the service's send timeout)
+  it("stops after 5 minutes paused and says why", async () => {
+    const { result, ws } = await pausedSession();
+
+    act(() => vi.advanceTimersByTime(PAUSED_STOP_MS - 1000));
+    expect(result.current.status.state).toBe("listening");
+    expect(ws.sent.some((m) => m.type === "stop")).toBe(false);
+
+    act(() => vi.advanceTimersByTime(1000));
+    expect(ws.sent.at(-1)).toEqual({ type: "stop" });
+    expect(ws.readyState).toBe(FakeSocket.CLOSING);
+    expect(result.current.status).toEqual({ state: "idle", message: PAUSED_STOP_TEXT });
+  });
+
+  // Value: protects=a short pause (a quick tab switch, a call) never ends the session, and a later pause gets its full 5 minutes; fails_when=the clock keeps counting from the first pause after the sound came back; why_new=#141; seam=Web Audio and clock faked; no_claim=none
+  it("starts the 5 minutes over after the sound comes back", async () => {
+    const { result, ctx } = await pausedSession();
+
+    act(() => vi.advanceTimersByTime(PAUSED_STOP_MS - 60_000));
+    await act(async () => setVisibility("visible"));
+    expect(ctx.state).toBe("running");
+
+    act(() => {
+      setVisibility("hidden");
+      ctx.setState("suspended");
+    });
+    act(() => vi.advanceTimersByTime(PAUSED_STOP_MS - 1000));
+    expect(result.current.status.state).toBe("listening");
+  });
+
+  // Value: protects=a listener coming back after the deadline gets a stopped session and the reason, not a resume of a session that should have ended, even when the hidden tab's timer never ran; fails_when=the visibility handler resumes without checking how long the sound was paused; why_new=#141; seam=the clock jumps without timers firing, as in a throttled hidden tab; no_claim=real browser throttling
+  it("stops on return when the timer was held back", async () => {
+    const { result, ws, ctx } = await pausedSession();
+
+    vi.setSystemTime(Date.now() + PAUSED_STOP_MS + 30_000); // no timers run
+    await act(async () => setVisibility("visible"));
+
+    expect(ctx.state).toBe("suspended");
+    expect(ws.sent.at(-1)).toEqual({ type: "stop" });
+    expect(result.current.status.message).toBe(PAUSED_STOP_TEXT);
+  });
+
+  // Value: protects=after the paused stop, Listen starts again and plays with no leftover message or timer; fails_when=the stop leaves the hook unable to tune or the old deadline stops the new session; why_new=#141; seam=Web Audio, socket and clock faked; no_claim=none
+  it("lets Listen start again after the stop", async () => {
+    const { result } = await pausedSession();
+    act(() => vi.advanceTimersByTime(PAUSED_STOP_MS));
+
+    await act(() => result.current.tune(tuning));
+    act(() => FakeSocket.instances[1]!.status("listening", { host: tuning.host, port: tuning.port }));
+
+    expect(result.current.audioSuspended).toBe(false);
+    expect(result.current.status.message).toBeUndefined();
+    act(() => vi.advanceTimersByTime(PAUSED_STOP_MS * 2));
+    expect(result.current.status.state).toBe("listening");
+  });
+
+  // Value: protects=a page left on screen with nothing playing isn't touched by the paused timer; fails_when=the timer runs whenever the context is suspended, live session or not; why_new=#141; seam=Web Audio and clock faked; no_claim=none
+  it("does nothing once the listener has pressed Stop", async () => {
+    const { result } = await pausedSession();
+    act(() => result.current.stop());
+
+    act(() => vi.advanceTimersByTime(PAUSED_STOP_MS * 2));
+
+    expect(result.current.status).toEqual({ state: "idle" });
+  });
+});
+
+describe("closing the audio context on a failed or doubled setup (#135)", () => {
+  // Value: protects=a worklet that fails to load (offline, mid-deploy, a 404) leaves no AudioContext open, so retries can't pile up contexts until the browser refuses one; fails_when=ensureAudio's failure path doesn't close the context it built; why_new=#135; seam=Web Audio faked with a rejecting addModule; no_claim=how many contexts a real browser allows
+  it("closes the context when the worklet fails to load, on every retry", async () => {
+    const { result } = renderHook(() => useRadio());
+    workletReady = Promise.reject(new Error("404"));
+    workletReady.catch(() => {});
+
+    await act(() => result.current.tune(tuning));
+    await act(() => result.current.tune(tuning));
+
+    expect(FakeAudioContext.instances).toHaveLength(2);
+    expect(FakeAudioContext.instances.every((c) => c.closed)).toBe(true);
+    expect(FakeSocket.instances).toHaveLength(0);
+
+    // Once the worklet loads, Listen works again with a fresh context.
+    workletReady = Promise.resolve();
+    await act(() => result.current.tune(tuning));
+    expect(FakeAudioContext.instances).toHaveLength(3);
+    expect(FakeAudioContext.instances[2]!.closed).toBe(false);
+  });
+
+  // Value: protects=a double click on the first Listen builds one AudioContext, and unmount closes it, so no silent context is left open; fails_when=concurrent ensureAudio calls each build their own context; why_new=#135; seam=a stalled worklet load; no_claim=real double-click timing
+  it("builds one context for two Listens at once and closes it on unmount", async () => {
+    let finishAudio!: () => void;
+    workletReady = new Promise((resolve) => (finishAudio = resolve));
+    const { result, unmount } = renderHook(() => useRadio());
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    act(() => {
+      first = result.current.tune(tuning);
+      second = result.current.tune(tuning);
+    });
+    await act(async () => {
+      finishAudio();
+      await Promise.all([first, second]);
+    });
+
+    expect(FakeAudioContext.instances).toHaveLength(1);
+    unmount();
+    expect(FakeAudioContext.instances[0]!.closed).toBe(true);
   });
 });

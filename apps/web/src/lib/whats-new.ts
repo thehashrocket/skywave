@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.80.1.0",
+    date: "2026-12-12",
+    issue: 141,
+    title: "A paused phone lets the receiver go after 5 minutes",
+    body: "If your phone pauses the sound (you switch apps or take a call) and you don’t come back within 5 minutes, skywave stops listening so the volunteer’s receiver is free for someone else. The status line says what happened, and Listen starts it again.",
+  },
+  {
     version: "0.80.0.0",
     date: "2026-12-07",
     issue: 242,

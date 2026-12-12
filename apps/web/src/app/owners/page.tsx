@@ -75,7 +75,8 @@ export default function OwnersPage() {
               the next skywave listener is sent to another receiver.
             </li>
             <li>
-              <strong>Sessions end after an hour,</strong> and skywave as a whole holds only a small, fixed
+              <strong>Sessions end after an hour,</strong> or after 5 minutes if the listener&rsquo;s phone has
+              paused the sound and they haven&rsquo;t come back. skywave as a whole holds only a small, fixed
               number of listeners at once.
             </li>
             <li>
