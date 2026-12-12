@@ -2,6 +2,12 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.80.1.0] - 2026-12-12 ([#141](https://github.com/thehashrocket/skywave/issues/141))
+
+### Fixed
+- **A phone left paused frees the volunteer's receiver after 5 minutes.** When a phone stopped skywave's sound (the tab went to the background, or a call came in) and the listener never came back, the page stayed connected and held one of a volunteer's receiver channels until the radio service's one-hour limit. Now the page stops the session after 5 minutes with the sound paused. Coming back, you see "Stopped after 5 minutes with the sound paused, so the volunteer's receiver is free for others. Press Listen to start again." A shorter pause still comes back by itself, or with **Tap to resume audio**, as before. The `/owners` page says so.
+- **A failed or doubled Listen no longer leaves audio players open in the background** ([#135](https://github.com/thehashrocket/skywave/issues/135)). If the audio player couldn't load (offline, or mid-deploy), each Listen left an unused one open, and a double click on the first Listen built two. Browsers cap how many a page may hold, so enough of these could stop Listen making sound until a reload. Now a failed setup closes its player, and a double click builds one.
+
 ## [0.80.0.1] - 2026-12-11
 
 ### Fixed
