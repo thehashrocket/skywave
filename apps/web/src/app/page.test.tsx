@@ -2201,6 +2201,7 @@ describe("ListenPage", () => {
       "listen-panel-signal-stations",
       "listen-panel-beacons",
       "listen-panel-saved",
+      "listen-panel-history",
     ]);
     const order = [
       screen.getByLabelText("waterfall"),
@@ -2211,6 +2212,7 @@ describe("ListenPage", () => {
       document.getElementById("listen-panel-signal-stations")!,
       document.getElementById("listen-panel-beacons")!,
       screen.getByLabelText("presets"),
+      document.getElementById("listen-panel-history")!,
       screen.getByRole("region", { name: "World map" }),
     ];
     for (let i = 1; i < order.length; i++) {

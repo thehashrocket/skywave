@@ -58,27 +58,35 @@ export function utcClockShort(ms: number): string {
 }
 
 /**
- * When a frequency was saved (#107): "saved Sat 2214 UTC"
+ * When something happened, for a list's stamp (#107, #258): "Sat 2214 UTC"
  * within the last 6 UTC days, so the weekday can't be read as last week's;
- * "saved 8 Nov 2214 UTC" for older saves this UTC year; "saved 8 Nov 2025"
- * from another year. A save stamped a few minutes ahead of `nowMs` (the list's
- * minute tick, a clock corrected since) still reads as this week; further ahead
- * (a device clock running fast before the server's was measured) gets the
- * date, since a later weekday would read as one from last week.
+ * "8 Nov 2214 UTC" for older ones this UTC year; "8 Nov 2025" from another
+ * year. A stamp a few minutes ahead of `nowMs` (the list's minute tick, a clock
+ * corrected since) still reads as this week; further ahead (a device clock
+ * running fast before the server's was measured) gets the date, since a later
+ * weekday would read as one from last week.
  */
-export function savedLabel(savedMs: number, nowMs: number): string {
-  const daysAgo = Math.floor(nowMs / DAY_MS) - Math.floor(savedMs / DAY_MS);
-  const ahead = savedMs - nowMs > AHEAD_SLACK_MS;
-  if (!ahead && daysAgo <= 6) return `saved ${utcLabel(savedMs)}`;
-  if (new Date(savedMs).getUTCFullYear() !== new Date(nowMs).getUTCFullYear()) {
-    return `saved ${utcDate(savedMs, true)}`;
-  }
-  return `saved ${utcDate(savedMs)} ${utcHhmm(savedMs)} UTC`;
+export function stampLabel(ms: number, nowMs: number): string {
+  const daysAgo = Math.floor(nowMs / DAY_MS) - Math.floor(ms / DAY_MS);
+  const ahead = ms - nowMs > AHEAD_SLACK_MS;
+  if (!ahead && daysAgo <= 6) return utcLabel(ms);
+  if (new Date(ms).getUTCFullYear() !== new Date(nowMs).getUTCFullYear()) return utcDate(ms, true);
+  return `${utcDate(ms)} ${utcHhmm(ms)} UTC`;
 }
 
-/** The stamp's hover detail (#107): "Saved Sat 21 Nov 2026, 2214 UTC · Sat 2:14 pm PST". */
+/** A stamp's hover detail: "Sat 21 Nov 2026, 2214 UTC · Sat 2:14 pm PST". */
+export function stampTitle(ms: number, timeZone?: string): string {
+  return `${utcWeekday(ms)} ${utcDate(ms, true)}, ${utcHhmm(ms)} UTC · ${localLabel(ms, timeZone)}`;
+}
+
+/** When a frequency was saved (#107): stampLabel's rule, "saved Sat 2214 UTC". */
+export function savedLabel(savedMs: number, nowMs: number): string {
+  return `saved ${stampLabel(savedMs, nowMs)}`;
+}
+
+/** The saved stamp's hover detail (#107): "Saved Sat 21 Nov 2026, 2214 UTC · Sat 2:14 pm PST". */
 export function savedTitle(savedMs: number, timeZone?: string): string {
-  return `Saved ${utcWeekday(savedMs)} ${utcDate(savedMs, true)}, ${utcHhmm(savedMs)} UTC · ${localLabel(savedMs, timeZone)}`;
+  return `Saved ${stampTitle(savedMs, timeZone)}`;
 }
 
 const LOCAL_OPTIONS: Intl.DateTimeFormatOptions = {

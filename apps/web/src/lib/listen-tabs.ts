@@ -7,7 +7,7 @@
  */
 
 // In page order: the tab row and the panels below it both follow it.
-export const TAB_IDS = ["signals", "find", "signal-stations", "beacons", "saved"] as const;
+export const TAB_IDS = ["signals", "find", "signal-stations", "beacons", "saved", "history"] as const;
 export type ListenTabId = (typeof TAB_IDS)[number];
 
 export const TAB_LABELS: Record<ListenTabId, string> = {
@@ -16,6 +16,7 @@ export const TAB_LABELS: Record<ListenTabId, string> = {
   "signal-stations": "Signal stations",
   beacons: "Beacons and nets",
   saved: "Saved",
+  history: "History",
 };
 
 /** What a first visit opens (owner, #242): what's on now, in the listener's language. */
