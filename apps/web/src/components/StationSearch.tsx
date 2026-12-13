@@ -162,6 +162,10 @@ function describeFilters(f: Filters, choices: readonly LanguageChoice[], areaNam
     .join(" ");
 }
 
+/** What the filters leave out of the on-now list (Charles's report, 2026-12-13). */
+const hiddenText = (n: number) =>
+  `${n.toLocaleString("en-US")} more on now ${n === 1 ? "is" : "are"} hidden by your filters, and a station aimed elsewhere can still be heard.`;
+
 /**
  * The status line: what's happening, the totals, or why nothing matched
  * (design 2A, 3A, 4A, 5A; filters #109/#110 design 2A, eng D6).
@@ -178,8 +182,13 @@ function statusText(
   const { found, names, unfiltered } = result;
   const what = described ? ` ${described}` : "";
   if (query.trim() === "") {
-    if (found.length > 0)
-      return `${plural(found.length, "broadcast", "broadcasts")} on now${what}, broadcast bands first. Type a name to find one station.`;
+    if (found.length > 0) {
+      const list = `${plural(found.length, "broadcast", "broadcasts")} on now${what}, broadcast bands first. Type a name to find one station.`;
+      // Browsing, `unfiltered` is everything on now: say what the filters leave out, since an
+      // "aimed at" filter is about the broadcaster's target, not what reaches this receiver.
+      const hidden = unfiltered - found.length;
+      return described && hidden > 0 ? `${list} ${hiddenText(hidden)}` : list;
+    }
     return described ? `Nothing${what} is on now.` : "Nothing in the schedule is on now.";
   }
   if (found.length > 0) {
@@ -548,7 +557,9 @@ export function StationSearch({
             Try again
           </button>
         )}
-        {ready && found.length === 0 && filtering(filters) && (
+        {/* Whenever a filter is on, not only once it hides everything: a remembered filter
+            otherwise quietly shrinks the on-now list on every visit. */}
+        {ready && filtering(filters) && (
           <button
             type="button"
             className="link-button station-search-clear"
