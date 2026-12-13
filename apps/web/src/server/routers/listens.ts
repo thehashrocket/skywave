@@ -4,7 +4,9 @@ import { onAirSchedule, type OnAirRow, type PriyomCopy } from "@/lib/on-air";
 import { MODES } from "@/lib/radio-types";
 import { groupName, heldStationRow, stationSlug } from "@/lib/station-pages";
 import { findStation } from "@/lib/signal-stations";
+import type { db as Db } from "../db";
 import { publicProcedure, router } from "../trpc";
+import { withTimeout } from "../with-timeout";
 import { MAX_CLOCK_SKEW_MS, MAX_PICK_STATION, pickStationOk, stationVouched } from "./reports";
 import { getPriyomSchedule } from "./signals";
 import { getSchedule } from "./stations";
@@ -133,7 +135,115 @@ export function tallyFor(freqKhz: number, atMs: number, station?: string): Tally
     : { txKind: "eibi", txName: groupName(first.station).name, country: oneCountry(counted) };
 }
 
+/** The "most listened" list's window (#262): today and the 6 UTC days before it. */
+export const POPULAR_DAYS = 7;
+/** A station or country with fewer listens than this in the window isn't listed, so one listener can't put it there (#262). */
+export const POPULAR_MIN_LISTENS = 5;
+/** How many stations, and how many countries, the list shows. */
+export const POPULAR_TOP = 20;
+/**
+ * How long the server keeps a "most listened" answer before reading the
+ * tallies again: ten minutes, as signals.lastHeard, so the database (Neon) can
+ * sleep between reads.
+ */
+export const POPULAR_TTL_MS = 10 * MINUTE;
+/** How long a read may take before it counts as failed, as LAST_HEARD_READ_TIMEOUT_MS. */
+export const POPULAR_READ_TIMEOUT_MS = 8_000;
+
+export type PopularStation = { txKind: "eibi" | "signal"; txName: string; country: string; n: number };
+export type PopularCountry = { country: string; n: number };
+export type PopularAnswer = { stations: PopularStation[]; countries: PopularCountry[]; at: number };
+
+/** The first UTC day the window counts, "YYYY-MM-DD". */
+export const popularFrom = (now: number) => utcDay(now - (POPULAR_DAYS - 1) * 24 * HOUR);
+
+/** Larger first; a tie by name, so the order doesn't move between reads. */
+const byCount = <T extends { n: number }>(key: (r: T) => string) => (a: T, b: T) => b.n - a.n || key(a).localeCompare(key(b));
+
+/**
+ * The "most listened" list (#262): ListenTally summed over the last
+ * POPULAR_DAYS UTC days, the top POPULAR_TOP stations (EiBi and catalog;
+ * "none" never) and broadcaster countries, each with at least
+ * POPULAR_MIN_LISTENS. Receivers aren't in the tallies, so never in the list.
+ * A station tallied under several countries takes the one with the most
+ * listens. Read at most once a POPULAR_TTL_MS per server instance and shared
+ * between concurrent callers. It never throws: a failed or slow read serves
+ * the last answer, or an empty one, and the next read waits a POPULAR_TTL_MS.
+ */
+export function popularSource({ now = () => Date.now() }: { now?: () => number } = {}) {
+  let cached: PopularAnswer | null = null;
+  let inflight: Promise<PopularAnswer> | null = null;
+  let lastFailureAt: number | null = null;
+
+  async function read(db: typeof Db): Promise<PopularAnswer> {
+    const at = now();
+    const day = { gte: popularFrom(at) };
+    const [byStation, byCountry] = await Promise.all([
+      db.listenTally.groupBy({
+        by: ["txKind", "txName", "country"],
+        where: { day, txKind: { in: ["eibi", "signal"] } },
+        _sum: { n: true },
+      }),
+      db.listenTally.groupBy({ by: ["country"], where: { day, country: { not: "" } }, _sum: { n: true } }),
+    ]);
+    const stations = new Map<string, PopularStation & { best: number }>();
+    for (const r of byStation) {
+      if (r.txKind !== "eibi" && r.txKind !== "signal") continue;
+      const n = r._sum.n ?? 0;
+      const key = `${r.txKind}:${r.txName}`;
+      const s = stations.get(key);
+      if (!s) stations.set(key, { txKind: r.txKind, txName: r.txName, country: r.country, n, best: r.country ? n : -1 });
+      else {
+        s.n += n;
+        // A known country beats "", and more listens beat fewer.
+        if (r.country && n > s.best) Object.assign(s, { country: r.country, best: n });
+      }
+    }
+    return {
+      stations: [...stations.values()]
+        .filter((s) => s.n >= POPULAR_MIN_LISTENS)
+        .map(({ best: _, ...s }) => s)
+        .sort(byCount((s) => s.txName))
+        .slice(0, POPULAR_TOP),
+      countries: byCountry
+        .map((r) => ({ country: r.country, n: r._sum.n ?? 0 }))
+        .filter((c) => c.n >= POPULAR_MIN_LISTENS)
+        .sort(byCount((c) => c.country))
+        .slice(0, POPULAR_TOP),
+      at,
+    };
+  }
+
+  return async function get(db: typeof Db): Promise<PopularAnswer> {
+    const t = now();
+    if (cached && t - cached.at < POPULAR_TTL_MS) return cached;
+    const empty = { stations: [], countries: [], at: t };
+    if (lastFailureAt !== null && t - lastFailureAt < POPULAR_TTL_MS) return cached ?? empty;
+    inflight ??= withTimeout(read(db), POPULAR_READ_TIMEOUT_MS, "listens.popular")
+      .then((fresh) => {
+        lastFailureAt = null;
+        return (cached = fresh);
+      })
+      .finally(() => {
+        inflight = null;
+      });
+    try {
+      return await inflight;
+    } catch (error) {
+      lastFailureAt = now();
+      console.warn("listens.popular: read failed, serving the last answer:", error);
+      return cached ?? empty;
+    }
+  };
+}
+
+/** The one cached "most listened" answer for this server instance. */
+export const getPopular = popularSource();
+
 export const listensRouter = router({
+  /** The "most listened" list (#262): see popularSource. */
+  popular: publicProcedure.query(({ ctx }) => getPopular(ctx.db)),
+
   /**
    * Add one listen to today's tally. Fire and forget: the answer only says
    * whether it counted, and the page never shows it. Nothing is stored for a

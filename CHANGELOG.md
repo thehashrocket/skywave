@@ -2,12 +2,22 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
-## [0.82.0.0] - 2026-12-13 ([#277](https://github.com/thehashrocket/skywave/issues/277), [#278](https://github.com/thehashrocket/skywave/issues/278))
+## [0.83.0.0] - 2026-12-13 ([#277](https://github.com/thehashrocket/skywave/issues/277), [#278](https://github.com/thehashrocket/skywave/issues/278))
 
 ### Changed
 - **Receivers reached only through kiwisdr.com's proxy are no longer listed or dialed.** The proxy's operator bans the IP of any app not on his exempt list for 24 hours (KiwiSDR forum, Network abuse, Nov 23), and every try renews the ban. Since 2026-12-09 about 19:00 UTC the proxy refused every connection from the radio service. Listens on proxied receivers fell from about 250 a day to about 1, and about 900 failed tries a day piled up in the receiver log, often 3 per click of Listen. 409 of the 849 receivers on the public list are proxy-only. The list and map now leave them out, and a line under the receiver list says why, linking to the new section on /owners.
 - **The radio service refuses any `*.proxy*.kiwisdr.com` receiver before looking it up,** typed or listed, with code `blocked` and "This receiver is only reachable through kiwisdr.com's proxy, which doesn't allow apps like Skywave. Try another receiver." The receiver log records it as `code=blocked detail=kiwisdr_proxy`.
 - **/owners explains it:** an owner whose Kiwi is behind the proxy can give it its own public address and port (for example by forwarding 8073) to be listed.
+## [0.82.0.0] - 2026-12-13 ([#262](https://github.com/thehashrocket/skywave/issues/262))
+
+### Added
+- **The broadcaster index (`/stations`) now opens with what Skywave's listeners tuned to most over the last 7 days.** Up to 20 stations ("BBC (United Kingdom) · 84 listens", each linked to its page) and up to 20 broadcaster countries, from the anonymous listen counts Skywave has kept since #261. A station or country needs at least 5 listens in the window to show, so one listener can't put it there, and no receiver is ever named. Under it: "Counted from the published schedule for the frequency people tuned, so a few listens may be to something else." With too few listens yet, it says so instead.
+- **`listens.popular`** returns the same list. Each web server reads the tallies at most once every 10 minutes and serves its last answer, or an empty list, when the database is asleep or failing. No change on the radio service.
+
+## [0.81.2.2] - 2026-12-13 ([#213](https://github.com/thehashrocket/skywave/issues/213))
+
+### Fixed
+- **A receiver that refuses a scan because it allows one connection per address isn't asked again for a minute.** Its owner allows one connection per address (`badp=5`, `same_source`), and every Skywave listener shares the radio service's address, so the next listener's scan would get the same answer. The service already kept `busy`, `no_apps`, `password` and `down` refusals for 60 seconds and now keeps this one too, so it dials that volunteer's Kiwi less. Nothing you see or hear changes.
 
 ## [0.81.2.1] - 2026-12-12 ([#273](https://github.com/thehashrocket/skywave/issues/273))
 
