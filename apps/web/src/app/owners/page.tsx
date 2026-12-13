@@ -86,7 +86,8 @@ export default function OwnersPage() {
             </li>
             <li>
               <strong>A refusal is taken at its word.</strong> When your Kiwi says it&rsquo;s full, needs a
-              password or takes no apps, skywave&rsquo;s automatic picker leaves it alone for 15 minutes.
+              password or takes no apps, skywave&rsquo;s server doesn&rsquo;t connect to it again for anyone for 3
+              minutes, and that listener&rsquo;s automatic picker leaves it alone for 15.
             </li>
             <li>
               <strong>Band scans are shared.</strong> A finished scan of your receiver is kept for 10 minutes for

@@ -25,7 +25,7 @@ from fastapi.responses import JSONResponse
 from .config import Settings, is_local_origin, origin_allowed
 from .hostguard import is_public_address
 from .noise import BAND_IDS, WINDOW_DAYS, NoiseSampler, NoiseStore, utc_slot
-from .session import ClientGone, ListenSession, ScanCache, Slots, SweepTimes, receiver_log
+from .session import ClientGone, ListenRefusals, ListenSession, ScanCache, Slots, SweepTimes, receiver_log
 from .session import scan_stragglers
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -335,6 +335,8 @@ def create_app(settings: Settings | None = None, **session_kwargs) -> FastAPI:
     )
     # Shared, so a receiver scanned for one listener isn't rescanned for the next.
     scan_cache = app.state.scan_cache = ScanCache()
+    # Shared, so a Kiwi that just turned one listener away isn't dialed for the next (#283).
+    listen_refusals = app.state.listen_refusals = ListenRefusals()
     # Shared, so reconnecting doesn't get a listener a sooner sweep.
     sweep_times = app.state.sweep_times = SweepTimes()
     # Browser sockets open per socket_owner, for MAX_SOCKETS_PER_IP.
@@ -514,6 +516,7 @@ def create_app(settings: Settings | None = None, **session_kwargs) -> FastAPI:
             send_bytes,
             slots=slots,
             scan_cache=scan_cache,
+            listen_refusals=listen_refusals,
             sweep_times=sweep_times,
             # Behind a reverse proxy this is only the user's address if
             # FORWARDED_ALLOW_IPS trusts that proxy; the session copes if not.

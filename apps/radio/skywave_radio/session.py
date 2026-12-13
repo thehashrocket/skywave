@@ -151,6 +151,13 @@ SCAN_CACHE_S = 600.0
 # other connection leaves, which the minute covers (#213).
 SCAN_REFUSAL_CACHE_S = 60.0
 SCAN_REFUSALS = frozenset({"busy", "no_apps", "password", "down", "same_source"})
+# A receiver that refused a listener (full, apps turned away, password) isn't
+# dialed again for anyone for this long (#283). Each listener's Pick best already
+# skips it for 15 minutes, but every new listener tried the same full Kiwi;
+# "busy" doubled to about 180 a day once proxied Kiwis left the list (#277).
+# Short, since a full Kiwi frees channels all the time.
+LISTEN_REFUSAL_S = 180.0
+LISTEN_REFUSALS = frozenset({"busy", "no_apps", "password"})
 # Error codes a page built before them doesn't know, and what such a page gets
 # instead. A page lists the ones it knows in a tune's `codes`. skywave_cap and
 # same_source are a receiver's answer either way, so an older page gets "busy"
@@ -445,6 +452,14 @@ class ScanCache:
         self._entries[key] = (now + (self.ttl_s if ttl_s is None else ttl_s), result)
 
 
+class ListenRefusals(ScanCache):
+    """Receivers that just refused a listener, shared by every session for
+    LISTEN_REFUSAL_S: (host, port) -> the refusal's code."""
+
+    def __init__(self, ttl_s: float = LISTEN_REFUSAL_S):
+        super().__init__(ttl_s)
+
+
 class SweepTimes:
     """When each listener last started a sweep of each receiver, shared by every session.
 
@@ -497,6 +512,7 @@ class ListenSession:
         *,
         slots: Slots | None = None,
         scan_cache: ScanCache | None = None,
+        listen_refusals: ListenRefusals | None = None,
         sweep_times: SweepTimes | None = None,
         resolver: Callable[..., Awaitable[str]] = resolve_receiver,
         client_factory: Callable[..., KiwiClient] = KiwiClient,
@@ -518,6 +534,7 @@ class ListenSession:
         # or None for no one.
         self._owner = owner
         self._scan_cache = scan_cache or ScanCache()
+        self._listen_refusals = listen_refusals or ListenRefusals()
         self._sweep_times = sweep_times or SweepTimes()
         self._resolver = resolver
         self._client_factory = client_factory
@@ -875,6 +892,21 @@ class ListenSession:
                 host=host,
                 port=port,
             )
+        recent = self._listen_refusals.get(receiver)
+        if isinstance(recent, str):
+            if handing_over:
+                self._slots.release(lease)
+            # Its own answer, replayed without a socket: the page knows the
+            # code, so Pick best moves on as if the Kiwi had said it (#283).
+            raise BadRequest(
+                f"{host} turned a listener away moments ago. Try another receiver, "
+                f"or this one again in {round(LISTEN_REFUSAL_S / 60)} minutes.",
+                code=recent,
+                host=host,
+                port=port,
+                detail=f"recent_{recent}",
+                log_code="skywave_backoff",
+            )
         if handing_over:
             if not self._slots.move(lease, receiver):
                 self._slots.release(lease)
@@ -1156,6 +1188,8 @@ class ListenSession:
                 cancelled = True
                 raise asyncio.CancelledError from e
             self._log_receiver("error", host, port, code=e.code, detail=e.detail, audio_s=audio_s)
+            if e.code in LISTEN_REFUSALS:
+                self._listen_refusals.put((host, port), e.code)
             # An older page gets "busy" for a code it doesn't know (same_source);
             # the log above keeps the real one.
             ending = self._status_payload("error", message=str(e), code=for_page(e.code, known_codes))

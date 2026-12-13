@@ -2,6 +2,11 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.83.2.0] - 2026-12-13 ([#283](https://github.com/thehashrocket/skywave/issues/283))
+
+### Changed
+- **A Kiwi that just turned a listener away isn't dialed again for anyone for 3 minutes.** Each page's Pick best already skipped such a receiver for 15 minutes, but the radio service didn't, so every new listener knocked on the same full Kiwi. "busy" refusals doubled from about 90 to about 180 a day once proxied Kiwis left the list. Now, after a receiver answers full, no apps or password, the service gives the next listener that same answer for 3 minutes without opening a socket: "… turned a listener away moments ago. Try another receiver, or this one again in 3 minutes." Pick best moves on as before. The receiver log records these as `code=skywave_backoff`, so the daily radio-load post can tell them from the Kiwi's own refusals. /owners says so.
+
 ## [0.83.1.0] - 2026-12-13 ([#281](https://github.com/thehashrocket/skywave/issues/281))
 
 ### Changed
