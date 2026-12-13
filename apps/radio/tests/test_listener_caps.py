@@ -260,3 +260,78 @@ async def test_a_blocked_receiver_is_refused_with_a_coded_error():
     await s.handle({**tune("other.example"), "port": 8074})
     assert sent[-1]["code"] == "blocked"
     assert slots.active == 0
+
+
+# Value: protects=a Kiwi that just turned a listener away isn't dialed again for the next one (#283); fails_when=a second session with the same shared ListenRefusals opens a client for that receiver within LISTEN_REFUSAL_S, or a different receiver is caught too; why_new=each page's Pick best remembered refusals, the service didn't; seam=client_factory that counts dials and refuses with busy; no_claim=how long real Kiwis stay full
+async def test_a_receiver_that_just_refused_isnt_dialed_for_the_next_listener():
+    from skywave_radio.kiwi import KiwiError
+    from skywave_radio.session import LISTEN_REFUSAL_S, ListenRefusals
+
+    dials: list[str] = []
+
+    class FullClient(QuietClient):
+        def __init__(self, host, *args, **kwargs):
+            super().__init__()
+            self.host = host
+
+        async def connect(self):
+            dials.append(self.host)
+            if self.host == "full.example":
+                raise KiwiError("busy", "full.example is full (4 listeners max). Try another receiver.")
+            return self.info
+
+    refusals = ListenRefusals()
+    slots = Slots(10)
+
+    def make():
+        sent: list[dict] = []
+
+        async def send_text(payload):
+            sent.append(payload)
+
+        async def nothing(_):
+            pass
+
+        s = ListenSession(
+            settings(),
+            send_text,
+            nothing,
+            slots=slots,
+            resolver=resolver,
+            client_factory=lambda host, *a, **k: FullClient(host),
+            listen_refusals=refusals,
+        )
+        return s, sent
+
+    first, sent1 = make()
+    await first.handle(tune("full.example"))
+    for _ in range(100):
+        if sent1 and sent1[-1].get("state") == "error":
+            break
+        await asyncio.sleep(0.01)
+    assert sent1[-1]["code"] == "busy"
+    assert dials == ["full.example"]
+
+    second, sent2 = make()
+    await second.handle(tune("FULL.example"))
+    assert (sent2[-1]["state"], sent2[-1]["code"], sent2[-1]["host"]) == ("error", "busy", "full.example")
+    assert f"in {round(LISTEN_REFUSAL_S / 60)} minutes" in sent2[-1]["message"]
+    assert dials == ["full.example"]  # no second dial
+    assert slots.active == 0
+
+    # Another receiver is dialed as usual.
+    await second.handle(tune("ok.example"))
+    await listening(second)
+    assert dials == ["full.example", "ok.example"]
+
+    # Once the window has passed, it's dialed again.
+    refusals._entries = {k: (0.0, v) for k, (_, v) in refusals._entries.items()}
+    third, _ = make()
+    await third.handle(tune("full.example"))
+    for _ in range(100):
+        if len(dials) == 3:
+            break
+        await asyncio.sleep(0.01)
+    assert dials[-1] == "full.example"
+    for s in (first, second, third):
+        await s.close()
