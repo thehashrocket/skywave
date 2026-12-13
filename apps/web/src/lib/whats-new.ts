@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.82.0.0",
+    date: "2026-12-13",
+    issue: 262,
+    title: "See what other Skywave listeners tuned to",
+    body: "The broadcaster list at /stations now starts with the most listened stations and countries on Skywave over the last 7 days, each with its number of listens. Click a station to see its frequencies and times. The counts come from the published schedule for the frequency people tuned, so a few may be to something else. Nothing about who listened, or on which receiver, is kept.",
+  },
+  {
     version: "0.81.1.0",
     date: "2026-12-12",
     issue: 218,

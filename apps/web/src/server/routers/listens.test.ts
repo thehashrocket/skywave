@@ -30,7 +30,8 @@ vi.mock("./signals", async (actual) => ({
 
 const { appRouter } = await import("@/server/root");
 const { getSchedule } = await import("./stations");
-const { LISTEN_MAX_AGE_MS, LISTENS_PER_HOUR, resetListenLimitsForTests } = await import("./listens");
+const { LISTEN_MAX_AGE_MS, LISTENS_PER_HOUR, resetListenLimitsForTests, popularSource, POPULAR_MIN_LISTENS, POPULAR_TOP, POPULAR_TTL_MS } =
+  await import("./listens");
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0);
 
@@ -199,5 +200,132 @@ describe("ListenTally schema", () => {
       .map((l) => l.split(/\s+/)[0]);
     expect(fields).toEqual(["day", "txKind", "txName", "country", "band", "n"]);
     expect(model).not.toMatch(/DateTime|listener|host|port|ip\b|receiver/i);
+  });
+});
+
+describe("popularSource", () => {
+  type Row = { day: string; txKind: string; txName: string; country: string; band: number; n: number };
+  type Where = { day: { gte: string }; txKind?: { in: string[] }; country?: { not: string } };
+  type GroupBy = { by: ("txKind" | "txName" | "country")[]; where: Where; _sum: { n: true } };
+  const TODAY = "2026-12-06";
+  const tally = (txName: string, n: number, day = TODAY, country = "ROU", txKind = "eibi", band = 9): Row => ({
+    day,
+    txKind,
+    txName,
+    country,
+    band,
+    n,
+  });
+
+  /** A ListenTally answering groupBy the way Postgres would for the filters popular uses; `fail` rejects every read. */
+  function fakeDb(rows: Row[], fail = false) {
+    const groupBy = vi.fn(async ({ by, where }: GroupBy) => {
+      if (fail) throw new Error("database asleep and not waking");
+      const groups = new Map<string, { key: Partial<Row>; n: number }>();
+      for (const r of rows) {
+        if (r.day < where.day.gte) continue;
+        if (where.txKind && !where.txKind.in.includes(r.txKind)) continue;
+        if (where.country && r.country === where.country.not) continue;
+        const id = by.map((k) => r[k]).join("\u0000");
+        const g = groups.get(id) ?? { key: Object.fromEntries(by.map((k) => [k, r[k]])), n: 0 };
+        g.n += r.n;
+        groups.set(id, g);
+      }
+      return [...groups.values()].map((g) => ({ ...g.key, _sum: { n: g.n } }));
+    });
+    return { db: { listenTally: { groupBy } } as never, groupBy };
+  }
+
+  // Value: protects=popular rows are summed over the last 7 UTC days and ranked, a station's rows across bands and days added up; fails_when=an 8-day-old row counts or order is wrong; why_new=new query (#262); seam=popularSource with a faked groupBy; no_claim=that the counts reflect what was heard
+  it("sums the last 7 UTC days and ranks by listens", async () => {
+    const { db } = fakeDb([
+      tally("Radio Romania Int", 30),
+      tally("Radio Romania Int", 20, "2026-11-30", "ROU", "eibi", 7),
+      tally("Radio Romania Int", 500, "2026-11-29"),
+      tally("BBC", 40, TODAY, "G"),
+      tally("wwv", 12, TODAY, "USA", "signal", 10),
+      tally("", 900, TODAY, "", "none"),
+    ]);
+    const answer = await popularSource({ now: () => NOW })(db);
+    expect(answer.stations).toEqual([
+      { txKind: "eibi", txName: "Radio Romania Int", country: "ROU", n: 50 },
+      { txKind: "eibi", txName: "BBC", country: "G", n: 40 },
+      { txKind: "signal", txName: "wwv", country: "USA", n: 12 },
+    ]);
+    expect(answer.countries).toEqual([
+      { country: "ROU", n: 50 },
+      { country: "G", n: 40 },
+      { country: "USA", n: 12 },
+    ]);
+  });
+
+  // Value: protects=low-count rows are hidden, and the list stops at POPULAR_TOP; fails_when=a row under POPULAR_MIN_LISTENS is returned or the list runs long; why_new=new floor (#262); seam=popularSource; no_claim=coordinated stuffing
+  it("hides rows under the floor and keeps the top only", async () => {
+    const many = Array.from({ length: POPULAR_TOP + 5 }, (_, i) => tally(`Station ${i}`, POPULAR_MIN_LISTENS + i, TODAY, `C${i}`));
+    const { db } = fakeDb([...many, tally("Lonely", POPULAR_MIN_LISTENS - 1, TODAY, "XYZ")]);
+    const answer = await popularSource({ now: () => NOW })(db);
+    expect(answer.stations).toHaveLength(POPULAR_TOP);
+    expect(answer.stations[0]!.txName).toBe(`Station ${POPULAR_TOP + 4}`);
+    expect(answer.stations.some((s) => s.txName === "Lonely")).toBe(false);
+    expect(answer.countries.some((c) => c.country === "XYZ")).toBe(false);
+    expect(answer.stations.every((s) => s.n >= POPULAR_MIN_LISTENS)).toBe(true);
+  });
+
+  // Value: protects=a station tallied under several countries (one unknown) shows the known one with the most listens; fails_when=a station is split into two rows or takes "" over a known country; why_new=new merge; seam=popularSource; no_claim=which country is right
+  it("gives a station one row and its best-known country", async () => {
+    const { db } = fakeDb([tally("BBC", 30, TODAY, ""), tally("BBC", 6, TODAY, "G"), tally("BBC", 2, TODAY, "CYP")]);
+    const { stations } = await popularSource({ now: () => NOW })(db);
+    expect(stations).toEqual([{ txKind: "eibi", txName: "BBC", country: "G", n: 38 }]);
+  });
+
+  // Value: protects=the database is read at most once per TTL, concurrent callers share one read; fails_when=each request reads; why_new=Neon sleep (#262); seam=popularSource with a fake clock and a counting db stub; no_claim=cross-instance caching
+  it("reads at most once per TTL", async () => {
+    let t = NOW;
+    const { db, groupBy } = fakeDb([tally("BBC", 40, TODAY, "G")]);
+    const get = popularSource({ now: () => t });
+    await Promise.all([get(db), get(db), get(db)]);
+    expect(groupBy).toHaveBeenCalledTimes(2); // one read: stations and countries
+    t += POPULAR_TTL_MS - 1;
+    await get(db);
+    expect(groupBy).toHaveBeenCalledTimes(2);
+    t += 1;
+    await get(db);
+    expect(groupBy).toHaveBeenCalledTimes(4);
+  });
+
+  // Value: protects=an empty or failing database shows an empty list, never an error, and a failure isn't retried on every request; fails_when=popular throws, or a failing database is read per request; why_new=new read (#262); seam=popularSource with a rejecting groupBy; no_claim=Prisma's own errors
+  it("answers empty when the database fails, and backs off", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let t = NOW;
+    const { db, groupBy } = fakeDb([], true);
+    const get = popularSource({ now: () => t });
+    expect(await get(db)).toMatchObject({ stations: [], countries: [] });
+    expect(await get(db)).toMatchObject({ stations: [], countries: [] });
+    expect(groupBy).toHaveBeenCalledTimes(2);
+    t += POPULAR_TTL_MS;
+    await get(db);
+    expect(groupBy).toHaveBeenCalledTimes(4);
+    expect(await popularSource({ now: () => NOW })(fakeDb([]).db)).toMatchObject({ stations: [], countries: [] });
+  });
+
+  // Value: protects=a failed read after a good one serves the good answer; fails_when=a blip blanks the list; why_new=new read (#262); seam=popularSource; no_claim=how stale is too stale
+  it("serves the last good answer when a later read fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let t = NOW;
+    let fail = false;
+    const good = fakeDb([tally("BBC", 40, TODAY, "G")]);
+    const db = {
+      listenTally: {
+        groupBy: async (a: never) => {
+          if (fail) throw new Error("down");
+          return good.groupBy(a);
+        },
+      },
+    } as never;
+    const get = popularSource({ now: () => t });
+    await get(db);
+    fail = true;
+    t += POPULAR_TTL_MS;
+    expect((await get(db)).stations).toHaveLength(1);
   });
 });

@@ -333,6 +333,9 @@ function countryName(countries: Readonly<Record<string, string>>, code: string):
   return Object.hasOwn(SHORT_COUNTRY, code) ? SHORT_COUNTRY[code] : displayName(countries[code]!);
 }
 
+/** An ITU country code's name from the bundled country list, as the page shows it; undefined when unlisted (#262). */
+export const countryNameOf = (code: string) => countryName(snapshot.targets.countries, code);
+
 /**
  * What the page gets: the schedule without the server-only listing (#72 eng
  * review, D7), with each broadcast's own country (ITU column) and its
