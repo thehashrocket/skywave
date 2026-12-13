@@ -449,13 +449,28 @@ describe("StationSearch", () => {
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 
+  // Value: protects=with a filter on and rows still listed, the on-now status says how many more are on now but filtered out, and Clear filters is offered then too, not only once nothing is left; fails_when=the hidden count is missing or wrong, it shows with no filter on, or Clear filters only appears for an empty list; why_new=a listener whose remembered filter hid CRI on 6,100 kHz (aimed at Europe, heard in the US) thought the site listed only a few stations (2026-12-13); seam=none; no_claim=which receivers can hear a broadcast
+  it("says how many on-now broadcasts the filters hide while rows still show", () => {
+    show();
+    expect(statusLine()).toBe(BROWSE);
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    pickArea("region:eu");
+    expect(rowNames().length).toBe(1);
+    expect(statusLine()).toBe(
+      "1 broadcast on now to Europe, broadcast bands first. Type a name to find one station. 2 more on now are hidden by your filters, and a station aimed elsewhere can still be heard.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(statusLine()).toBe(BROWSE);
+    expect(rowNames().length).toBe(3);
+  });
+
   // Value: protects=filters are saved on change and come back after mount, a corrupt or wrong-shaped value or a storage that throws falls back to no filters without breaking the section, and a saved language the schedule lacks stays picked and is shown marked; fails_when=filters reset every visit, storage is read during render (hydration mismatch), a bad value crashes the section, or a stale pick vanishes (eng D8); why_new=#109/#110 persistence, eng D8, design 4A; seam=none; no_claim=real Safari private-mode quotas
   it("remembers filters", () => {
     localStorage.setItem(FILTERS_KEY, JSON.stringify({ area: "region:eu", languages: ["E", "VN"], nonVoice: false }));
     show();
     expect(areaSelect().value).toBe("region:eu");
     expect(statusLine()).toBe(
-      "1 broadcast on now in English or Vietnamese to Europe with non-voice hidden, broadcast bands first. Type a name to find one station.",
+      "1 broadcast on now in English or Vietnamese to Europe with non-voice hidden, broadcast bands first. Type a name to find one station. 2 more on now are hidden by your filters, and a station aimed elsewhere can still be heard.",
     );
     expect(languagesButton().textContent).toBe("English, Vietnamese");
     fireEvent.click(languagesButton());
@@ -645,7 +660,7 @@ describe("StationSearch", () => {
     expect(areaSelect().value).toBe("code:SAs");
     expect(rowNames().map((n) => n!.match(/^[\d,.]+ kHz/)![0])).toEqual(["12,095 kHz"]);
     expect(statusLine()).toBe(
-      "1 broadcast on now to South Asia, broadcast bands first. Type a name to find one station.",
+      "1 broadcast on now to South Asia, broadcast bands first. Type a name to find one station. 2 more on now are hidden by your filters, and a station aimed elsewhere can still be heard.",
     );
     expect(JSON.parse(localStorage.getItem(FILTERS_KEY)!)).toMatchObject({ area: "code:SAs" });
     cleanup();

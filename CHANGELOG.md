@@ -2,6 +2,11 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.83.1.0] - 2026-12-13 ([#281](https://github.com/thehashrocket/skywave/issues/281))
+
+### Changed
+- **The tabs under the waterfall look like tabs.** They were rounded pills like the mode buttons, so the row didn't read as tabs and Saved (your saved frequencies, since 0.80.0.0) was easy to miss. Now they're folder tabs on a line, the chosen one filled and joined to it, in body-colored text instead of muted.
+- **Find a station says what your filters leave out.** With a language or "Aimed at" filter on, the line over the list now ends "877 more on now are hidden by your filters, and a station aimed elsewhere can still be heard." **Clear filters** shows whenever a filter is on, not only once nothing is left. A listener in the US hearing CRI's English service to Europe on 6,100 kHz at 1830 UTC couldn't see it in the list, because a remembered "Aimed at North America" hid it.
 ## [0.83.0.0] - 2026-12-13 ([#277](https://github.com/thehashrocket/skywave/issues/277), [#278](https://github.com/thehashrocket/skywave/issues/278))
 
 ### Changed

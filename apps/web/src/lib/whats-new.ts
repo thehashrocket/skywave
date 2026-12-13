@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.83.1.0",
+    date: "2026-12-13",
+    issue: 281,
+    title: "Clearer tabs, and Find a station says what your filters hide",
+    body: "The row under the waterfall now looks like tabs, so Saved (your saved frequencies) and History are easier to spot. In Find a station, a language or “Aimed at” filter now says how many more stations are on the air but hidden by it, with Clear filters right there. A broadcast aimed at another part of the world can still come in strong where you are.",
+  },
+  {
     version: "0.83.0.0",
     date: "2026-12-13",
     issue: 277,
