@@ -5,6 +5,16 @@ export const DEFAULT_KIWI_PORT = 8073;
 export const HTTPS_PORT = 443;
 
 /**
+ * Whether a host is reached only through kiwisdr.com's proxy (proxy.kiwisdr.com,
+ * proxy2.kiwisdr.com, ...). Its operator bans the IP of any app not on his
+ * exempt list for 24 hours (KiwiSDR forum, Network abuse, 2026-11-23), so
+ * Skywave never lists or dials one (#277); the radio service refuses them too.
+ */
+export function isKiwiProxyHost(host: string): boolean {
+  return /(^|\.)proxy\d*\.kiwisdr\.com$/i.test(host.trim().replace(/\.$/, ""));
+}
+
+/**
  * The port a receiver URL means when it names none. kiwisdr.com's proxy
  * redirects port 80 to 8073; any other http:// URL without a port really is
  * on 80, and https:// on 443.

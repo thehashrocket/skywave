@@ -1,4 +1,4 @@
-import { defaultPort, HTTPS_PORT, parseReceiver } from "./receiver";
+import { defaultPort, HTTPS_PORT, isKiwiProxyHost, parseReceiver } from "./receiver";
 
 /**
  * The public KiwiSDR list, as republished by the dyatlov map maker.
@@ -137,6 +137,9 @@ function toReceiver(e: RawEntry): Receiver | null {
   // "kiwi.example." is the same name, but the service's hostname check refuses the dot.
   const host = dotted.replace(/\.$/, "");
   if (!host || isPrivateHost(host)) return null;
+  // kiwisdr.com's proxy bans apps like Skywave (#277): such a receiver could
+  // never play, and every try renews the ban on the radio service's IP.
+  if (isKiwiProxyHost(host)) return null;
   const port = Number(urlPort ?? defaultPort(host, secure));
   if (!isKiwiPort(port, secure)) return null;
   const bands = text(e.bands).match(/^(\d+)-(\d+)$/);

@@ -397,6 +397,10 @@ export const ReceiverTable = memo(function ReceiverTable({
         </a>
         , which mirrors kiwisdr.com/public. Listener counts can be up to 20 minutes older than that.
       </p>
+      <p className="receivers-credit">
+        Receivers reachable only through kiwisdr.com&rsquo;s proxy (about half the public list) aren&rsquo;t shown:
+        the proxy doesn&rsquo;t allow apps like Skywave. <a href="/owners#proxy">Why</a>
+      </p>
     </div>
   );
 });

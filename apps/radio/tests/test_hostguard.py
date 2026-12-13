@@ -254,3 +254,29 @@ async def test_cancelling_a_waiting_lookup_cancels_it():
     finally:
         earlier.set_result([])
         hostguard._last_lookup.pop(me, None)
+
+
+# Value: protects=kiwisdr.com's proxy from any Skywave dial (its operator bans apps like ours for 24 h, #277); fails_when=a proxied host reaches the resolver; why_new=no host-family refusal existed; seam=resolve_receiver with a lookup that fails the test if called; no_claim=the proxy's ban timing
+@pytest.mark.parametrize(
+    "host",
+    ["22545.proxy.kiwisdr.com", "Bern.PROXY.kiwisdr.com", "21263.proxy2.kiwisdr.com", "proxy.kiwisdr.com"],
+)
+async def test_kiwisdr_proxy_hosts_refused_before_lookup(monkeypatch, host):
+    def no_lookup(*_):
+        raise AssertionError("looked up a kiwisdr.com proxy host")
+
+    monkeypatch.setattr(hostguard, "_getaddrinfo", no_lookup)
+    for allow_private in (False, True):
+        with pytest.raises(HostRejected) as e:
+            await resolve_receiver(host, 8073, allow_private=allow_private)
+        assert e.value.code == "blocked"
+        assert e.value.detail == "kiwisdr_proxy"
+        assert "kiwisdr.com's proxy" in str(e.value)
+
+
+# Value: protects=direct receivers with proxy-ish names; fails_when=a host that isn't under kiwisdr.com's proxy is refused as one; why_new=new suffix match; seam=is_kiwisdr_proxy; no_claim=DNS
+@pytest.mark.parametrize(
+    "host", ["kiwisdr.com", "kiwi.example.com", "proxy.example.com", "myproxy.kiwisdr.com", "proxy.kiwisdr.com.evil.net"]
+)
+def test_other_hosts_are_not_kiwisdr_proxy(host):
+    assert not hostguard.is_kiwisdr_proxy(host)

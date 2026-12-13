@@ -48,4 +48,12 @@ describe("/owners", () => {
     expect(text).toContain("Anyone can ask.");
     expect(text).toContain("It says nothing about who is listening.");
   });
+
+  // Value: protects=owners behind kiwisdr.com's proxy learn why their Kiwi isn't listed and how to change that, and the list's "Why" link lands there (#278); fails_when=the #proxy section or its port-forward advice is dropped; why_new=Skywave stopped using the proxy (#277); seam=none; no_claim=the proxy operator's policy itself
+  it("explains receivers behind kiwisdr.com's proxy at #proxy", () => {
+    const { container } = render(<OwnersPage />);
+    const text = container.querySelector("#proxy")?.textContent?.replace(/\s+/g, " ");
+    expect(text).toContain("doesn’t list it and never connects to it");
+    expect(text).toContain("forward port 8073");
+  });
 });

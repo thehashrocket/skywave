@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatHostPort, parseReceiver } from "./receiver";
+import { formatHostPort, isKiwiProxyHost, parseReceiver } from "./receiver";
 
 describe("parseReceiver", () => {
   it.each([
@@ -35,5 +35,15 @@ describe("formatHostPort", () => {
   ])("%s %i", (host, port, shown) => {
     expect(formatHostPort(host, port)).toBe(shown);
     expect(parseReceiver(shown)).toEqual({ host, port: String(port) });
+  });
+});
+
+describe("isKiwiProxyHost", () => {
+  // Value: protects=every kiwisdr.com proxy name is caught, and nothing else; fails_when=proxy2 or a trailing dot slips through, or a look-alike direct host is caught; why_new=new helper (#277); seam=none; no_claim=the list's use of it (kiwi-list.test)
+  it("matches kiwisdr.com's proxy hosts only", () => {
+    for (const h of ["123.proxy.kiwisdr.com", "Bern.PROXY.kiwisdr.com.", "21263.proxy2.kiwisdr.com", "proxy.kiwisdr.com"])
+      expect(isKiwiProxyHost(h)).toBe(true);
+    for (const h of ["kiwisdr.com", "myproxy.kiwisdr.com", "proxy.example.com", "proxy.kiwisdr.com.evil.net"])
+      expect(isKiwiProxyHost(h)).toBe(false);
   });
 });
