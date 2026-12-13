@@ -47,6 +47,18 @@ _NAME_ERRNOS = {
     if hasattr(socket, name)
 }
 
+# kiwisdr.com's proxy (proxy.kiwisdr.com, proxy2.kiwisdr.com, ...) bans the IP
+# of any app not on its exempt list for 24 hours, and its operator won't add
+# more (KiwiSDR forum, Network abuse, 2026-11-23). Each dial renews the ban, so
+# we never dial one (#277).
+KIWISDR_PROXY_RE = re.compile(r"(^|\.)proxy\d*\.kiwisdr\.com$")
+
+
+def is_kiwisdr_proxy(host: str) -> bool:
+    """True for a receiver reached only through kiwisdr.com's proxy."""
+    return bool(KIWISDR_PROXY_RE.search(host.strip().rstrip(".").lower()))
+
+
 HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
 
 
@@ -76,10 +88,14 @@ class HostRejected(Exception):
     if it tries again after that long.
     """
 
-    def __init__(self, code: str | None, message: str, *, retry_after_ms: int | None = None):
+    def __init__(
+        self, code: str | None, message: str, *, retry_after_ms: int | None = None, detail: str | None = None
+    ):
         super().__init__(message)
         self.code = code
         self.retry_after_ms = retry_after_ms
+        # For the receiver log only.
+        self.detail = detail
 
 
 def _still_waiting() -> HostRejected:
@@ -195,6 +211,15 @@ async def resolve_receiver(host: str, port: int, *, allow_private: bool, owner: 
         literal = None
     if literal is None and not HOSTNAME_RE.match(host):
         raise HostRejected("invalid", "That doesn't look like a hostname.")
+    if literal is None and is_kiwisdr_proxy(host):
+        # Before any lookup or socket, whatever allow_private says. Coded
+        # "blocked" (a code every page knows), so Pick best moves on.
+        raise HostRejected(
+            "blocked",
+            "This receiver is only reachable through kiwisdr.com's proxy, which doesn't allow apps "
+            "like Skywave. Try another receiver.",
+            detail="kiwisdr_proxy",
+        )
 
     if literal is not None:
         candidates = [literal]

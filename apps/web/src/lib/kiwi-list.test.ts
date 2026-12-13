@@ -5,18 +5,19 @@ import { MAX_FIELD, MAX_ROWS, parseGps, parseKiwiList, placeName, rankReceivers,
 // Seven real entries from the mirror, kept in its exact format (comments,
 // `var` wrapper, trailing comma).
 const FIXTURE = readFileSync(new URL("./fixtures/kiwisdr_com.txt", import.meta.url), "utf8");
+// The same entries with kiwisdr.com's proxy names moved to their own hosts, for
+// the tests about fields: the real list's proxied entries are dropped (#277).
+const UNPROXIED = FIXTURE.replace(/http:\/\/([\w-]+)\.proxy\.kiwisdr\.com/g, "http://$1.example.net:8073");
 
 describe("parseKiwiList", () => {
-  const list = parseKiwiList(FIXTURE);
+  const list = parseKiwiList(UNPROXIED);
   const byHost = (host: string) => list.find((r) => r.host === host);
 
-  it("reads the mirror's format, dropping receivers we can't dial", () => {
-    expect(list.map((r) => r.host)).toEqual([
+  // Value: protects=kiwisdr.com's proxy from Skywave dials (its operator bans apps like ours, #277); fails_when=parseKiwiList keeps an entry whose url is on *.proxy.kiwisdr.com; why_new=the list kept them until 2026-12; seam=none; no_claim=the radio service's own refusal (test_hostguard)
+  it("reads the mirror's format, dropping receivers we can't dial, kiwisdr.com's proxy included", () => {
+    expect(parseKiwiList(FIXTURE).map((r) => r.host)).toEqual([
       "f4kiy.ddns.net",
-      "irelandnorthwest3.proxy.kiwisdr.com",
       "kiwi.770net.de",
-      "hasenberg04.proxy.kiwisdr.com",
-      "pb8w.proxy.kiwisdr.com",
       "sdr.k1vl.com",
       "swl-lippi-2.stbach.de",
     ]);
@@ -44,14 +45,13 @@ describe("parseKiwiList", () => {
     });
   });
 
-  it("defaults the port to 8073 on kiwisdr.com's proxy and 80 elsewhere", () => {
-    expect(byHost("irelandnorthwest3.proxy.kiwisdr.com")?.port).toBe(8073);
+  it("defaults the port to 80 when the URL names none", () => {
     expect(byHost("swl-lippi-2.stbach.de")?.port).toBe(80);
     expect(byHost("sdr.k1vl.com")?.port).toBe(8076);
   });
 
   it("turns HTML in names and antennas into plain text", () => {
-    const pb8w = byHost("pb8w.proxy.kiwisdr.com")!;
+    const pb8w = byHost("pb8w.example.net")!;
     expect(pb8w.antenna).toBe("Active Loop antenna PAHGOR (serial nr: 001) built by ► PA0EBC ◀ 👍");
     expect(pb8w.antenna).not.toMatch(/[<>]|&#/);
   });
@@ -124,9 +124,11 @@ describe("parseKiwiList", () => {
   });
 
   // Value: protects=a name written with its root dot still works, since the service refuses the dot; fails_when=toReceiver keeps the dot; why_new=TODOS small edges; seam=none; no_claim=none beyond protects
-  it("drops a trailing dot from a hostname, keeping the proxy port rule", () => {
+  it("drops a trailing dot from a hostname", () => {
     expect(one({ url: "http://kiwi.example.:8073" })[0]!.host).toBe("kiwi.example");
-    expect(one({ url: "http://x.proxy.kiwisdr.com." })[0]).toMatchObject({ host: "x.proxy.kiwisdr.com", port: 8073 });
+    expect(() => one({ url: "http://x.proxy.kiwisdr.com." })).toThrow(/no usable receivers/);
+    expect(() => one({ url: "http://21263.proxy2.kiwisdr.com" })).toThrow(/no usable receivers/);
+    expect(one({ url: "http://proxy.example.net:8073" })).toHaveLength(1);
   });
 
   // Value: protects=a giant or hostile list can't freeze the picker; fails_when=the row or field caps are removed; why_new=TODOS parser hardening (D6); seam=none; no_claim=render speed itself
@@ -252,11 +254,11 @@ describe("parseKiwiList", () => {
   });
 
   it("treats an SNR of 0 as unmeasured", () => {
-    expect(byHost("hasenberg04.proxy.kiwisdr.com")?.snr).toBeNull();
+    expect(byHost("hasenberg04.example.net")?.snr).toBeNull();
   });
 
   it("uses the band range as the tunable range, offset already applied", () => {
-    expect(byHost("hasenberg04.proxy.kiwisdr.com")).toMatchObject({ minKhz: 110_000, maxKhz: 142_000 });
+    expect(byHost("hasenberg04.example.net")).toMatchObject({ minKhz: 110_000, maxKhz: 142_000 });
     expect(byHost("sdr.k1vl.com")).toMatchObject({ minKhz: 10, maxKhz: 30_000 });
   });
 

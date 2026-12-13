@@ -1145,7 +1145,7 @@ class ListenSession:
                 raise asyncio.CancelledError from e
             # Throttled like our own refusals: a lookup dials no Kiwi, so a page
             # looping dead names could otherwise flood the receiver log.
-            self._log_refused(host, port, e.code or "service", event="error")
+            self._log_refused(host, port, e.code or "service", detail=e.detail, event="error")
             ending = self._status_payload("error", message=str(e), code=e.code, retryAfterMs=e.retry_after_ms)
         except KiwiError as e:
             if (current := asyncio.current_task()) is not None and current.cancelling():

@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.83.0.0",
+    date: "2026-12-13",
+    issue: 277,
+    title: "Receivers behind kiwisdr.com’s proxy are no longer listed",
+    body: "About half the public receivers are reached only through kiwisdr.com’s proxy, which doesn’t allow apps like Skywave. Picking one only ever ended in “didn’t answer”, so they’re now left out of the list and map, with a line under the list saying why. Every receiver you see is one Skywave can actually play.",
+  },
+  {
     version: "0.82.0.0",
     date: "2026-12-13",
     issue: 262,

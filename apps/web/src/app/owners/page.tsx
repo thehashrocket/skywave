@@ -95,6 +95,17 @@ export default function OwnersPage() {
           </ul>
         </section>
 
+        <section aria-labelledby="owners-proxy" id="proxy">
+          <h2 id="owners-proxy">Receivers behind kiwisdr.com&rsquo;s proxy</h2>
+          <p>
+            If your Kiwi is reached only through kiwisdr.com&rsquo;s proxy (an address ending in{" "}
+            <code>.proxy.kiwisdr.com</code>), skywave doesn&rsquo;t list it and never connects to it. The
+            proxy&rsquo;s operator bans apps like skywave from it, and we respect that. If you&rsquo;d like skywave
+            listeners, give your Kiwi its own public address and port (for example, forward port 8073 on your
+            router). It shows up in skywave&rsquo;s list once the public list carries that address.
+          </p>
+        </section>
+
         <section aria-labelledby="owners-opt-out">
           <h2 id="owners-opt-out">Keeping skywave off your receiver</h2>
           <p>Either works:</p>
