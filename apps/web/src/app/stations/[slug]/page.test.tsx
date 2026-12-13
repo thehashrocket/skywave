@@ -40,7 +40,14 @@ vi.mock("@/server/routers/stations", () => ({
     await scheduleGate.wait;
     return schedule;
   },
+  countryNameOf: (code: string) => ({ G: "United Kingdom", USA: "United States" })[code],
 }));
+// The most listened list (#262): none unless a test sets some.
+const popular: { stations: { txKind: "eibi" | "signal"; txName: string; country: string; n: number }[]; countries: { country: string; n: number }[] } = {
+  stations: [],
+  countries: [],
+};
+vi.mock("@/server/routers/listens", () => ({ getPopular: async () => ({ ...popular, at: 0 }) }));
 // Next season's filed plans (#130): none unless a test sets them.
 const nextSeason: { current: NextSeasonPlans | null } = { current: null };
 const nextSeasonCalls = { count: 0 };
@@ -219,6 +226,30 @@ describe("/stations (#129)", () => {
       ["WWV", "/signals/wwv"],
     ]);
     expect(screen.getByRole("navigation", { name: "Jump to letter" }).textContent).toBe("BRW");
+  });
+
+  // Value: protects=#262 the index shows what Skywave's listeners tuned to most, "Station (Country) · N listens" linked to its page, with the schedule-hint note, and an empty state when there's nothing to show; fails_when=the list is missing, says heard, or names a receiver; why_new=#262 placement on /stations (owner decision, recommended); seam=getPopular mocked; no_claim=the counts themselves
+  it("lists the most listened stations and countries", async () => {
+    render(await StationsIndex());
+    expect(screen.getByText("Not enough listens yet to make a list. Check back in a few days.")).toBeTruthy();
+    cleanup();
+    popular.stations = [
+      { txKind: "eibi", txName: "BBC", country: "G", n: 84 },
+      { txKind: "signal", txName: "wwv", country: "USA", n: 12 },
+    ];
+    popular.countries = [{ country: "G", n: 84 }];
+    try {
+      render(await StationsIndex());
+      const section = screen.getByRole("region", { name: "Most listened on Skywave, last 7 days" });
+      const items = [...section.querySelectorAll("li")].map((li) => li.textContent);
+      expect(items).toEqual(["BBC (United Kingdom) · 84 listens", "WWV (United States) · 12 listens", "United Kingdom · 84 listens"]);
+      expect(screen.getByRole("link", { name: "BBC (United Kingdom)" }).getAttribute("href")).toBe("/stations/bbc");
+      expect(section.textContent).toMatch(/Counted from the published schedule/);
+      expect(section.textContent).not.toMatch(/heard|receiver /i);
+    } finally {
+      popular.stations = [];
+      popular.countries = [];
+    }
   });
 });
 

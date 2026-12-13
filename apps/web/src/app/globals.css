@@ -3819,6 +3819,18 @@ body:has(.update-notice):has(.analytics-consent) {
   color: var(--muted);
 }
 
+/* Most listened on Skywave (#262): stations and countries side by side where there's room. */
+.most-listened-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0 24px;
+}
+
+.most-listened ol {
+  margin: 0 0 8px;
+  padding-left: 2em;
+}
+
 .signal-index {
   list-style: none;
   padding-left: 0;

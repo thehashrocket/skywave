@@ -2,6 +2,12 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.82.0.0] - 2026-12-13 ([#262](https://github.com/thehashrocket/skywave/issues/262))
+
+### Added
+- **The broadcaster index (`/stations`) now opens with what Skywave's listeners tuned to most over the last 7 days.** Up to 20 stations ("BBC (United Kingdom) · 84 listens", each linked to its page) and up to 20 broadcaster countries, from the anonymous listen counts Skywave has kept since #261. A station or country needs at least 5 listens in the window to show, so one listener can't put it there, and no receiver is ever named. Under it: "Counted from the published schedule for the frequency people tuned, so a few listens may be to something else." With too few listens yet, it says so instead.
+- **`listens.popular`** returns the same list. Each web server reads the tallies at most once every 10 minutes and serves its last answer, or an empty list, when the database is asleep or failing. No change on the radio service.
+
 ## [0.81.2.2] - 2026-12-13 ([#213](https://github.com/thehashrocket/skywave/issues/213))
 
 ### Fixed
