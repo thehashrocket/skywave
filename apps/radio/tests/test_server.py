@@ -3611,8 +3611,17 @@ async def test_a_scan_error_keeps_an_open_waterfall_and_is_remembered():
 
 
 # Value: protects=only refusals are remembered, for 60 s; a timeout or a dropped connection isn't, so one blip can't hide scans from every listener of a receiver (D10, red team); fails_when=every KiwiError is cached, or refusals keep the 10-minute life; why_new=cycle-2 red team (receiver drop poisoned the cache for 10 minutes); seam=stand-in waterfall, expiry read from the cache; no_claim=which real errors a Kiwi sends
+# Value: protects=#213: a scan refused with same_source (badp=5) is kept in the shared cache like the other refusals, so other listeners don't redial that receiver for SCAN_REFUSAL_CACHE_S; fails_when=same_source is missing from SCAN_REFUSALS or the cache key/expiry changes; why_new=the badp remap (#144) moved badp=5 into same_source, which SCAN_REFUSALS never listed; seam=stand-in waterfall that refuses with same_source; no_claim=a live Kiwi's no_dup_ip behavior
 @pytest.mark.parametrize(
-    "code,cached", [("busy", True), ("no_apps", True), ("timeout", False), ("closed", False), ("unpaired", False)]
+    "code,cached",
+    [
+        ("busy", True),
+        ("no_apps", True),
+        ("same_source", True),
+        ("timeout", False),
+        ("closed", False),
+        ("unpaired", False),
+    ],
 )
 async def test_only_refusals_are_remembered_briefly(code, cached):
     from skywave_radio.kiwi import KiwiError

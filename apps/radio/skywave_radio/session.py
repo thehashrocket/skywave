@@ -146,8 +146,11 @@ MAX_MARK_HZ = 5000.0
 SCAN_CACHE_S = 600.0
 # A receiver that refused a scan isn't asked again for this long. Only refusals
 # are kept: a dropped connection or a timeout says nothing about the next try.
+# same_source (badp=5: one connection per address) is about the service's
+# address, which every listener shares, so it's kept too; it can clear once the
+# other connection leaves, which the minute covers (#213).
 SCAN_REFUSAL_CACHE_S = 60.0
-SCAN_REFUSALS = frozenset({"busy", "no_apps", "password", "down"})
+SCAN_REFUSALS = frozenset({"busy", "no_apps", "password", "down", "same_source"})
 # Error codes a page built before them doesn't know, and what such a page gets
 # instead. A page lists the ones it knows in a tune's `codes`. skywave_cap and
 # same_source are a receiver's answer either way, so an older page gets "busy"
