@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const track = vi.fn();
 vi.mock("@vercel/analytics", () => ({ track: (...args: unknown[]) => track(...args) }));
 
-import { useListenTracking } from "./use-listen-tracking";
+import { forgetListenPress, noteListenPress, useListenTracking, waitBucket } from "./use-listen-tracking";
 import type { RadioRefusal, RadioStatus } from "./use-radio";
 
 type Props = { status: RadioStatus; heard: boolean };
@@ -25,7 +25,7 @@ describe("useListenTracking", () => {
     rerender({ status: listening("a.example"), heard: false });
     expect(starts()).toHaveLength(0);
     rerender({ status: listening("a.example"), heard: true });
-    expect(starts()).toEqual([["listen_start", { mode: "am", mhz: 9 }]]);
+    expect(starts()).toEqual([["listen_start", { mode: "am", mhz: 9, wait: null }]]);
   });
 
   it("doesn't count a retune on the same receiver again, but counts a new receiver", () => {
@@ -91,5 +91,48 @@ describe("useListenTracking", () => {
     hook.rerender({ status: { state: "connecting" }, picking: true });
     hook.rerender({ status: { ...full }, picking: true });
     expect(track.mock.calls).toEqual([]);
+  });
+});
+
+describe("listen_press and listen_start's wait", () => {
+  beforeEach(() => {
+    track.mockClear();
+    forgetListenPress();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  // Value: protects=the buckets cut where the review reads them (3, 10 and 30 s) and never send raw milliseconds; fails_when=a boundary moves or an exact time leaks into the event; why_new=engagement review #4 added time to audio; seam=pure function; no_claim=which buckets listeners actually land in
+  it.each([
+    [0, "<3s"],
+    [2_999, "<3s"],
+    [3_000, "3-10s"],
+    [9_999, "3-10s"],
+    [10_000, "10-30s"],
+    [30_000, "30s+"],
+  ])("buckets %i ms as %s", (ms, bucket) => {
+    expect(waitBucket(ms)).toBe(bucket);
+  });
+
+  // Value: protects=a Listen press is counted with where it came from and what it dials, and the first audio after it reports how long it took; the next listen (a new receiver, no press) reports no wait; fails_when=listen_press is missing or mislabelled, the wait is measured from the wrong moment, or one press times two listens; why_new=no event said how many visitors press Listen, or how long they wait (engagement review #4); seam=fake timers (performance.now), mocked track; no_claim=Vercel ingestion
+  it("counts a press and times the first audio after it, once", () => {
+    const { rerender } = setup({ status: { state: "connecting" }, heard: false });
+    noteListenPress("bar", "auto");
+    expect(track.mock.calls).toEqual([["listen_press", { source: "bar", receiver: "auto" }]]);
+    vi.advanceTimersByTime(4_000);
+    rerender({ status: listening("a.example"), heard: true });
+    expect(starts()).toEqual([["listen_start", { mode: "am", mhz: 9, wait: "3-10s" }]]);
+    rerender({ status: listening("b.example"), heard: true });
+    expect(starts()[1]).toEqual(["listen_start", { mode: "am", mhz: 9, wait: null }]);
+  });
+
+  // Value: protects=Stop ends a press's wait, so a later listen started some other way isn't timed from the old press; fails_when=forgetListenPress leaves pressedAt set and a 30s+ wait is reported for a listen nobody waited for; why_new=engagement review #4; seam=fake timers, mocked track; no_claim=none
+  it("doesn't time a listen against a press that was stopped", () => {
+    const { rerender } = setup({ status: { state: "connecting" }, heard: false });
+    noteListenPress("header", "pinned");
+    forgetListenPress();
+    vi.advanceTimersByTime(60_000);
+    rerender({ status: listening("a.example"), heard: true });
+    expect(starts()).toEqual([["listen_start", { mode: "am", mhz: 9, wait: null }]]);
   });
 });

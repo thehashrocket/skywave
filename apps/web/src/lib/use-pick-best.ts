@@ -7,6 +7,7 @@ import { pickContext, pickKey, type PickContext, type PickSource } from "./pick-
 import { DEFAULT_KIWI_PORT } from "./receiver";
 import { onServerOffset, serverClockCorrections, serverNow } from "./server-clock";
 import type { RadioErrorCode, RadioRefusal, RadioStatus } from "./use-radio";
+import { waitBucket } from "./use-listen-tracking";
 
 /**
  * Each attempt takes a channel on, or at least knocks on, a volunteer's
@@ -156,6 +157,10 @@ type Chain = {
   codes: RadioErrorCode[];
   /** pick_best_end was sent for this run. */
   reported?: boolean;
+  /** When the run started (performance.now()), for pick_best_end's wait bucket. */
+  startedAt: number;
+  /** When a receiver last answered listening, so a played run's wait leaves out the watch. */
+  listeningAt?: number;
   /** The status on screen when the run started, which says nothing about this run. */
   before: RadioStatus;
   /** What was playing (or connecting) when the run started, to go back to if nothing works. */
@@ -344,7 +349,13 @@ export function usePickBest(
   const report = useCallback((c: Chain | null, outcome: PickOutcome) => {
     if (!c || c.reported) return;
     c.reported = true;
-    track("pick_best_end", { outcome, codes: c.codes.join(",") || null });
+    // wait: from the run's start to the receiver it played on answering, or to its end.
+    const until = outcome === "played" && c.listeningAt !== undefined ? c.listeningAt : performance.now();
+    track("pick_best_end", {
+      outcome,
+      codes: c.codes.join(",") || null,
+      wait: waitBucket(until - c.startedAt),
+    });
     // Skywave's own cap isn't a receiver failing: one radio_refused per run, not per receiver.
     const capped = c.codes.filter((code) => code === "skywave_cap").length;
     if (capped) track("radio_refused", { code: "skywave_cap", receivers: capped, source: "pick_best" });
@@ -443,6 +454,7 @@ export function usePickBest(
       clearTimers(chain.current);
       const before = latestStatus.current;
       const c: Chain = {
+        startedAt: performance.now(),
         ranked: covering,
         run,
         candidates,
@@ -574,6 +586,7 @@ export function usePickBest(
 
     if (status.state === "listening") {
       // Done, as far as anyone can see; keep watching for a late refusal.
+      c.listeningAt = performance.now();
       clearTimeout(c.retryTimer);
       setRunning(false);
       setNote(null);

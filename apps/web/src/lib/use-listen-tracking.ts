@@ -25,7 +25,35 @@ import type { RadioRefusal, RadioStatus } from "./use-radio";
  *   or turned a listener away because it was full (skywave_full, #146).
  *   Once per listener action: `picking` (a Pick best run or its watch) leaves it
  *   to the run, which sends one at its end with how many receivers it met.
+ * - listen_press: the Listen button pressed to start (not Stop), from the header
+ *   or the tuning bar, with what it will dial (auto, pinned or typed). Against
+ *   visitors, it says how many never press Listen; against listen_start, how many
+ *   press and hear nothing (engagement review, 2026-12-14).
+ * - listen_start's `wait`: on the first audio after a press, how long it took,
+ *   as a coarse bucket (waitBucket), so no exact timing leaves the browser.
  */
+/** Coarse buckets for a wait, for analytics: never an exact time. */
+export function waitBucket(ms: number): string {
+  if (ms < 3_000) return "<3s";
+  if (ms < 10_000) return "3-10s";
+  if (ms < 30_000) return "10-30s";
+  return "30s+";
+}
+
+/** When the last Listen press started a listen, for listen_start's wait; null once used or stopped. */
+let pressedAt: number | null = null;
+
+/** A Listen press that starts listening (listen_press), and the start of its wait for audio. */
+export function noteListenPress(source: "header" | "bar", receiver: "auto" | "pinned" | "typed"): void {
+  pressedAt = performance.now();
+  track("listen_press", { source, receiver });
+}
+
+/** Stop pressed: the press's wait ends with no audio, and a later listen isn't timed against it. */
+export function forgetListenPress(): void {
+  pressedAt = null;
+}
+
 export function useListenTracking(
   status: RadioStatus,
   heardAudio: boolean,
@@ -40,9 +68,12 @@ export function useListenTracking(
     const key = `${status.host.toLowerCase()}:${status.port ?? ""}`;
     if (countedRef.current === key) return;
     countedRef.current = key;
+    const wait = pressedAt === null ? null : waitBucket(performance.now() - pressedAt);
+    pressedAt = null;
     track("listen_start", {
       mode: status.mode ?? null,
       mhz: status.freqKhz !== undefined ? Math.floor(status.freqKhz / 1000) : null,
+      wait,
     });
   }, [status, heardAudio]);
 

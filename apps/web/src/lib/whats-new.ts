@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.84.1.0",
+    date: "2026-12-14",
+    title: "Station pages start with what's scheduled now",
+    body: "On a broadcaster's page, the frequencies it's scheduled on right now are listed at the top of the table, and each one in the line above it plays with one tap.",
+  },
+  {
     version: "0.84.0.0",
     date: "2026-12-14",
     title: "Listen says what it's doing on a phone, and finds a receiver more often",
