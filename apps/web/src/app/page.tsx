@@ -91,7 +91,7 @@ import { useMapAdmission } from "@/lib/use-map-admission";
 import { useListenCount } from "@/lib/use-listen-count";
 import { useListenHistory, type ListenAt } from "@/lib/use-listen-history";
 import { historyStation, type HeldStation, type ListenDetails } from "@/lib/listen-history";
-import { useListenTracking } from "@/lib/use-listen-tracking";
+import { forgetListenPress, noteListenPress, useListenTracking } from "@/lib/use-listen-tracking";
 import { signalAsk, signalGroupAsk, type BeaconPick, type GroupAnswer, type Outcome } from "@/lib/reception";
 import { useRadio, type DecodedOrigin } from "@/lib/use-radio";
 import type { LatLon } from "@/lib/great-circle";
@@ -2348,6 +2348,8 @@ export default function ListenPage() {
             barListen.current = null;
             acted.current++;
             cancelPickBest();
+            if (busy) forgetListenPress();
+            else noteListenPress(fromBar ? "bar" : "header", !draft.host.trim() ? "auto" : pin ? "pinned" : "typed");
             if (busy) radio.stop();
             // A blank receiver is Auto: skywave picks one. When it can't start, the
             // reason is in the status row; from the tuning bar, far down the page,

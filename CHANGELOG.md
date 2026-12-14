@@ -2,6 +2,14 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.84.1.0] - 2026-12-14
+
+### Changed
+- **A station page puts what's scheduled now on top, one tap from playing.** The line above a broadcaster's table said "On the air now on 9,410 kHz, 3,955 kHz." with nothing to press, and the rows it meant stayed where EiBi lists them, sometimes hundreds of rows down on a big broadcaster. Each frequency in that line is now a Listen link (the first row on it that isn't DRM; a DRM-only frequency stays plain text), and once the page knows the time, the rows scheduled now move to the top of the table. The line now says "Scheduled now on …" and "Nothing scheduled at this minute.": EiBi is a schedule, not a log.
+
+### Added
+- **Two analytics fields for where listeners drop off before audio.** `listen_press` counts a Listen press that starts listening, with `source` (header or bar) and `receiver` (auto, pinned or typed), so visitors who never press Listen can be told from those who press and hear nothing. `listen_start` gains `wait`, the time from that press to the first audio, and `pick_best_end` gains `wait`, from the run's start to the receiver it played on answering (or to its end). Both are coarse buckets (<3s, 3-10s, 10-30s, 30s+), never an exact time. A listen with no press before it (a new receiver mid-listen, a station page opening with Pick best) sends `listen_start` with `wait: null`.
+
 ## [0.84.0.0] - 2026-12-14
 
 ### Fixed

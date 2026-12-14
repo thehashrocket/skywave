@@ -949,7 +949,14 @@ describe("usePickBest", () => {
       vi.useFakeTimers();
     });
     afterEach(() => vi.useRealTimers());
-    const ends = () => track.mock.calls.filter(([name]) => name === "pick_best_end").map(([, props]) => props);
+    // `wait` (time from the press to the run's end) has its own test below.
+    const ends = () =>
+      track.mock.calls
+        .filter(([name]) => name === "pick_best_end")
+        .map(([, props]) => {
+          const { wait: _wait, ...rest } = props as Record<string, unknown>;
+          return rest;
+        });
 
     // Value: protects=one run-end event per Pick best run, saying whether it played or gave up and which codes moved it on, in order (#144 D6); fails_when=the event is missing, sent twice, or the codes are wrong or out of order; why_new=only per-error events existed; seam=none (mocked track); no_claim=Vercel ingestion
     it("reports a run that gives up, once, with its codes in order", () => {
@@ -964,6 +971,20 @@ describe("usePickBest", () => {
       expect(ends()).toHaveLength(1);
     });
 
+    // Value: protects=pick_best_end says how long the run took to reach audio (leaving out the watch after it), in coarse buckets, so a slow-to-audio run shows up beside its outcome (engagement review #4); fails_when=wait is missing, raw milliseconds, measured from the last receiver instead of the run's start, or padded by the 15 s watch; why_new=no event said how long listeners waited; seam=fake timers (performance.now advances with them); no_claim=that listeners leave because of the wait
+    it("reports how long the run took, bucketed", () => {
+      const { hook, report } = setup();
+      act(() => hook.result.current.start(candidates));
+      act(() => vi.advanceTimersByTime(6_000));
+      report(fail("a", "busy"));
+      act(() => vi.advanceTimersByTime(6_000));
+      report({ state: "listening", host: "b", port: 8073 });
+      // The watch after it doesn't count: the listener was already hearing b.
+      act(() => vi.advanceTimersByTime(WATCH_MS));
+      const all = track.mock.calls.filter(([name]) => name === "pick_best_end").map(([, props]) => props);
+      expect(all).toEqual([expect.objectContaining({ outcome: "played", wait: "10-30s" })]);
+    });
+
     // Value: protects=a run cut short by the tab closing still sends its pick_best_end and radio_refused, once (a closing tab never unmounts); fails_when=only finish, Stop, a new run or unmount report, or pagehide and the later unmount both send; why_new=owner asked about runs cut short on busy evenings; seam=a dispatched pagehide event (mocked track); no_claim=that the browser delivers the beacon while the tab closes
     it("reports a run cut short by the tab closing, once", () => {
       // Hooks earlier tests left mounted would hear the same pagehide.
@@ -976,7 +997,7 @@ describe("usePickBest", () => {
       act(() => {
         window.dispatchEvent(new Event("pagehide"));
       });
-      expect(sent("pick_best_end")).toEqual([{ outcome: "stopped", codes: "skywave_cap" }]);
+      expect(sent("pick_best_end")).toEqual([{ outcome: "stopped", codes: "skywave_cap", wait: "<3s" }]);
       expect(sent("radio_refused")).toEqual([{ code: "skywave_cap", receivers: 1, source: "pick_best" }]);
       hook.unmount();
       expect(sent("pick_best_end")).toHaveLength(1);

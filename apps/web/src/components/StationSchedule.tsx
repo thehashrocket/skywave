@@ -19,9 +19,10 @@ const MINUTE = 60_000;
  * A broadcaster page's schedule (#129): each frequency and UTC window with
  * its days, languages and target areas, and Listen, which opens skywave tuned
  * there offering Pick best. A DRM row has no Listen: a KiwiSDR can't decode
- * it. Once the page knows the server's time it adds which rows are on now
- * and each window in the visitor's own time; until then (and in the server's
- * HTML) it shows UTC only, so nothing stale or in the wrong zone is cached.
+ * it. Once the page knows the server's time it adds which rows are scheduled
+ * now (listed first, each frequency in the summary a Listen link) and each
+ * window in the visitor's own time; until then (and in the server's HTML) it
+ * shows UTC only in EiBi's order, so nothing stale or in the wrong zone is cached.
  */
 export function StationSchedule({
   name,
@@ -37,7 +38,19 @@ export function StationSchedule({
 }) {
   const now = useServerTick(MINUTE);
   const on = now === null ? null : rows.map((r) => onAirAt({ ...r, station: name, target: r.targets[0] ?? "" }, now));
-  const onKhz = on ? [...new Set(rows.filter((_, i) => on[i]).map((r) => r.khz))] : [];
+  // One entry per frequency scheduled now, with the first of its rows that can be
+  // heard (not DRM) to link to: the summary is where a visitor looks first.
+  const onNow: { khz: number; row: StationRow | null }[] = [];
+  rows.forEach((r, i) => {
+    if (!on?.[i]) return;
+    const seen = onNow.find((o) => o.khz === r.khz);
+    if (!seen) onNow.push({ khz: r.khz, row: r.drm ? null : r });
+    else if (!seen.row && !r.drm) seen.row = r;
+  });
+  // What's scheduled now comes first in the table; the rest keep EiBi's order.
+  // Only once the clock is known, so the server's HTML keeps the plain order.
+  const order = rows.map((r, i) => ({ r, i }));
+  if (on) order.sort((a, b) => Number(on[b.i]) - Number(on[a.i]));
   return (
     <>
       {on === null ? (
@@ -45,9 +58,29 @@ export function StationSchedule({
       ) : (
         <p className="signal-live">
           <span className="signal-status">
-            {onKhz.length
-              ? `On the air now on ${onKhz.map(khzText).join(", ")}.`
-              : "Not on the air at this minute."}
+            {onNow.length ? (
+              <>
+                Scheduled now on{" "}
+                {onNow.map((o, i) => (
+                  <span key={o.khz}>
+                    {i > 0 && ", "}
+                    {o.row ? (
+                      <Link
+                        href={stationListenHref(o.row, slug)}
+                        prefetch={false}
+                        aria-label={`Listen to ${name} on ${khzText(o.khz)}`}>
+                        {khzText(o.khz)}
+                      </Link>
+                    ) : (
+                      khzText(o.khz)
+                    )}
+                  </span>
+                ))}
+                .
+              </>
+            ) : (
+              "Nothing scheduled at this minute."
+            )}
           </span>
         </p>
       )}
@@ -66,7 +99,7 @@ export function StationSchedule({
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => {
+            {order.map(({ r, i }) => {
               const langs = languageNames(r.lang) || r.lang;
               const areas = r.targets.map((t) => targetNames[t] ?? t).join(", ");
               const when = [r.days, datesText(r)].filter(Boolean).join(", ");
