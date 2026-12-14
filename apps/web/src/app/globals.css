@@ -1879,9 +1879,18 @@ html:has(.tuning-bar:not([hidden])) {
 
 /* The tabbed panel under the waterfall (#242): a row of tabs, one tool shown below it.
    Drawn as folder tabs on a ruled line, the selected one filled and joined to it, so the
-   row reads as tabs and not as a set of pill buttons (Charles's report, 2026-12-13). The
-   row wraps onto a second line on a phone rather than scrolling sideways, so every tab and
-   the World map link stay in reach. */
+   row reads as tabs and not as a set of pill buttons (Charles's report, 2026-12-13).
+   The tabs stay on one line at every width: wrapped rows left the chosen tab floating
+   above the line it should join. Tails give up their room first (cut shorter, then
+   dropped); when even the bare labels don't fit (a phone, a narrow tablet), the row scrolls
+   sideways and fades at the edge that has more. Only the World map link moves to a
+   line of its own. */
+/* A grid item of .console: without this its widest row (the tabs' full length) would set
+   the column's width and push the page sideways instead of letting the row scroll. */
+#listen-tabs {
+  min-width: 0;
+}
+
 .listen-tabs-row {
   display: flex;
   flex-wrap: wrap;
@@ -1891,19 +1900,47 @@ html:has(.tuning-bar:not([hidden])) {
 }
 
 .listen-tablist {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
-  flex-wrap: wrap;
+  min-width: 0;
+  flex-wrap: nowrap;
   align-items: flex-end;
   gap: 0 4px;
-  border-bottom: 2px solid var(--selected-bg);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  /* The ruled line, as a background so the scroll box doesn't clip the tabs standing on it. */
+  background: linear-gradient(var(--selected-bg), var(--selected-bg)) left bottom / 100% 2px no-repeat;
+}
+
+.listen-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+/* Set by ListenTabs while the row is scrolled: fade the side that has more tabs. */
+.listen-tablist[data-more="end"] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+}
+
+.listen-tablist[data-more="start"] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+}
+
+.listen-tablist[data-more="both"] {
+  mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
 }
 
 .listen-tab {
-  margin-bottom: -2px;
+  display: inline-flex;
+  align-items: baseline;
+  flex: 0 1 auto;
+  gap: 0.35em;
   padding: 7px 12px;
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
+  white-space: nowrap;
   color: var(--text);
   background: none;
   border: 1px solid var(--rule-strong);
@@ -1924,21 +1961,34 @@ html:has(.tuning-bar:not([hidden])) {
   font-weight: 700;
 }
 
+/* Inside the scroll box, so an outset ring would be clipped. */
 .listen-tab:focus-visible {
   outline: 2px solid var(--lamp);
-  outline-offset: 2px;
+  outline-offset: -3px;
 }
 
-/* A tab's live summary ("E11 on now"), shown while another tab is: cut short on a narrow row. */
+.listen-tab-label {
+  flex: none;
+}
+
+/* A tab's live summary ("E11 on now"), shown while another tab is. ListenTabs sets the
+   tablist's data-fit to the widest step that fits: full tails, short ones, none. */
 .listen-tab-tail {
+  flex: none;
+  max-width: 18ch;
   font-family: var(--font-ui);
   font-weight: 400;
-  display: inline-block;
-  max-width: 18ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  vertical-align: bottom;
+}
+
+.listen-tablist[data-fit="short"] .listen-tab-tail {
+  max-width: 9ch;
+}
+
+.listen-tablist[data-fit="none"] .listen-tab-tail {
+  display: none;
 }
 
 /* "World map ↓": a link to the section below the panel, not a tab. */

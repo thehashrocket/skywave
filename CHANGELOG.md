@@ -2,6 +2,11 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.83.3.0] - 2026-12-14
+
+### Fixed
+- **The tabs under the waterfall stay on one line.** With every tab showing what's inside ("Find a station · 1,147 on now", "Beacons and nets · next in 3d 3h"), the row wrapped: History dropped to a second line on a desktop, and a phone stacked the six tabs in four rows, so the chosen tab floated above the line it should join. Now the summaries get shorter, then drop, until the tabs fit. On a phone, where even the bare names don't fit, the row scrolls sideways, fades at the edge that has more, and keeps the chosen tab in view. The World map link moves to its own line when there's no room beside the tabs.
+
 ## [0.83.2.0] - 2026-12-13 ([#283](https://github.com/thehashrocket/skywave/issues/283))
 
 ### Changed
