@@ -86,6 +86,11 @@ export type RadioStatus = {
   code?: RadioErrorCode;
   /** On an uncoded error: the same receiver may work if tried again after this long. */
   retryAfterMs?: number;
+  /**
+   * On a coded error: the service replayed a refusal it heard from this receiver
+   * moments ago instead of dialing it again (#283), so no volunteer was asked.
+   */
+  backoff?: true;
   sampleRate?: number;
   host?: string;
   port?: number;
@@ -107,6 +112,8 @@ export type RadioRefusal = {
   code: RadioErrorCode;
   message: string;
   stillOn: { host: string; port: number };
+  /** A replayed refusal, as on RadioStatus. */
+  backoff?: true;
 };
 
 /** The service's tuning once it has answered every tune sent while it played. */
@@ -642,6 +649,7 @@ export function useRadio() {
           message: typeof msg.message === "string" ? msg.message : undefined,
           code,
           retryAfterMs: typeof msg.retryAfterMs === "number" && msg.retryAfterMs > 0 ? msg.retryAfterMs : undefined,
+          ...(code && msg.backoff === true && { backoff: true as const }),
           sampleRate,
           host,
           port,
@@ -687,6 +695,7 @@ export function useRadio() {
           code,
           message: typeof msg.message === "string" ? msg.message : "",
           stillOn: { host: still.host, port: still.port },
+          ...(msg.backoff === true && { backoff: true as const }),
         });
       } else if (msg.type === "view") {
         // Only about the view asked for now: an older one's error is moot.

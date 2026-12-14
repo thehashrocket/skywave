@@ -31,7 +31,7 @@ const WHY_SKIPPED: Record<RadioErrorCode, string> = {
   closed: "hung up",
   invalid: "has a bad address",
   dns: "couldn't be found",
-  blocked: "is on a private address",
+  blocked: "is off limits to Skywave",
 };
 
 /**
@@ -47,7 +47,9 @@ const ADDRESS_CODES = new Set<RadioErrorCode>(["dns", "blocked", "invalid"]);
  * above, the radio service's own per-receiver cap (skywave_cap), which knocks
  * on no one's receiver, and a receiver that takes one connection per address
  * turning away a second Skywave listener (same_source). Neither says whether
- * the receiver has room (#144).
+ * the receiver has room (#144). A refusal the service replayed from its
+ * back-off memory (`backoff`, #283) is free too, whatever its code: no
+ * receiver was dialed, so it says nothing new about this run's chances.
  */
 const FREE_CODES = new Set<RadioErrorCode>([...ADDRESS_CODES, "skywave_cap", "same_source"]);
 
@@ -492,11 +494,12 @@ export function usePickBest(
   /**
    * Receiver `current` of run `c` failed with `code`: try the next candidate,
    * or give up. `late`: it refused after it had played (during the watch).
+   * `replayed`: the service answered from its back-off memory without dialing.
    */
   const moveOn = useCallback(
-    (c: Chain, current: Receiver, code: RadioErrorCode, late = false) => {
+    (c: Chain, current: Receiver, code: RadioErrorCode, late = false, replayed = false) => {
       c.codes.push(code);
-      if (!FREE_CODES.has(code)) c.strikes++;
+      if (!FREE_CODES.has(code) && !replayed) c.strikes++;
       const tried = new Set(c.tried.map(receiverKey));
       // The dial may have moved since the run started; skip what no longer fits.
       const next = c.candidates.find((r) => !tried.has(receiverKey(r)) && acceptsRef.current(r));
@@ -609,7 +612,7 @@ export function usePickBest(
       }, status.retryAfterMs);
       return;
     }
-    moveOn(c, current, status.code, late);
+    moveOn(c, current, status.code, late, status.backoff === true);
   }, [status, tune, finish, drop, report, moveOn]);
 
   // A candidate the service refused while the station before it plays on (a
@@ -628,7 +631,7 @@ export function usePickBest(
       return;
     }
     const current = c.tried[c.tried.length - 1]!;
-    if (about(current)) moveOn(c, current, refusal.code);
+    if (about(current)) moveOn(c, current, refusal.code, false, refusal.backoff === true);
   }, [refusal, moveOn, finish]);
 
   /** How many choices have been dropped so far (see `drops`). */

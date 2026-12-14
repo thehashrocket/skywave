@@ -315,7 +315,7 @@ describe("usePickBest", () => {
     const { hook, report } = setup();
     act(() => hook.result.current.start(candidates));
     report(fail("a", "blocked"));
-    expect(hook.result.current.note).toBe("A is on a private address; trying B…");
+    expect(hook.result.current.note).toBe("A is off limits to Skywave; trying B…");
     report(fail("b", "unreachable"));
     expect(hook.result.current.note).toBe("B didn't answer; trying C…");
   });
@@ -830,6 +830,22 @@ describe("usePickBest", () => {
     report(fail("c", "busy"));
     report(fail("d", "busy"));
     // Two strikes so far: E is still tried, where four strikes-worth of busy would have stopped at C.
+    expect(tuned()).toEqual(["a", "b", "c", "d", "e"]);
+    report(fail("e", "busy"));
+    expect(hook.result.current.note).toMatch(/Tried 5 receivers and none worked/);
+  });
+
+  // Value: protects=a refusal the radio service replayed from its 3-minute back-off (backoff: true, #283) moves the run on without spending a try, while the same code without the flag still does; fails_when=a replay counts as a strike, so a run gives up after dialing only one or two Kiwis; why_new=#283 replays the Kiwi's own code, which the page counted like a real refusal (engagement review 2026-12-14); seam=none; no_claim=how use-radio reads the flag (use-radio tests) or the service sending it (radio test_listener_caps.py)
+  it("doesn't count a back-off replay against the tries", () => {
+    const many = ["a", "b", "c", "d", "e"].map(rx);
+    const { hook, report, tuned } = setup();
+    act(() => hook.result.current.start(many));
+    report({ ...fail("a", "busy"), backoff: true });
+    expect(hook.result.current.note).toBe("A was full; trying B…");
+    report({ ...fail("b", "busy"), backoff: true });
+    report(fail("c", "busy"));
+    report(fail("d", "busy"));
+    // Two strikes so far: E is still tried, where two more replays counted would have stopped at C.
     expect(tuned()).toEqual(["a", "b", "c", "d", "e"]);
     report(fail("e", "busy"));
     expect(hook.result.current.note).toMatch(/Tried 5 receivers and none worked/);

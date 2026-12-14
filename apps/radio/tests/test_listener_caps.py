@@ -262,7 +262,7 @@ async def test_a_blocked_receiver_is_refused_with_a_coded_error():
     assert slots.active == 0
 
 
-# Value: protects=a Kiwi that just turned a listener away isn't dialed again for the next one (#283); fails_when=a second session with the same shared ListenRefusals opens a client for that receiver within LISTEN_REFUSAL_S, or a different receiver is caught too; why_new=each page's Pick best remembered refusals, the service didn't; seam=client_factory that counts dials and refuses with busy; no_claim=how long real Kiwis stay full
+# Value: protects=a Kiwi that just turned a listener away isn't dialed again for the next one (#283), and the replayed answer carries backoff: true while the Kiwi's own doesn't; fails_when=a second session with the same shared ListenRefusals opens a client for that receiver within LISTEN_REFUSAL_S, or a different receiver is caught too, or the backoff flag is missing on the replay or present on a real refusal; why_new=each page's Pick best remembered refusals, the service didn't; seam=client_factory that counts dials and refuses with busy; no_claim=how long real Kiwis stay full
 async def test_a_receiver_that_just_refused_isnt_dialed_for_the_next_listener():
     from skywave_radio.kiwi import KiwiError
     from skywave_radio.session import LISTEN_REFUSAL_S, ListenRefusals
@@ -316,6 +316,9 @@ async def test_a_receiver_that_just_refused_isnt_dialed_for_the_next_listener():
     await second.handle(tune("FULL.example"))
     assert (sent2[-1]["state"], sent2[-1]["code"], sent2[-1]["host"]) == ("error", "busy", "full.example")
     assert f"in {round(LISTEN_REFUSAL_S / 60)} minutes" in sent2[-1]["message"]
+    # Marked as a replay, so Pick best doesn't spend a try on it; the Kiwi's own answer isn't.
+    assert sent2[-1].get("backoff") is True
+    assert "backoff" not in sent1[-1]
     assert dials == ["full.example"]  # no second dial
     assert slots.active == 0
 

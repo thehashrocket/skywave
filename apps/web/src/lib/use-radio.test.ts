@@ -202,6 +202,22 @@ describe("useRadio", () => {
     expect(result.current.status.retryAfterMs).toBe(5000);
   });
 
+  // Value: protects=the service's backoff flag on a replayed refusal reaches Pick best, only on a coded error; fails_when=handleText drops the flag, keeps a non-true value, or sets it on an uncoded error; why_new=engagement review 2026-12-14: replays (#283) used up Pick best tries; seam=FakeSocket; no_claim=what Pick best does with it (use-pick-best tests)
+  it("keeps the backoff flag on a replayed coded refusal", async () => {
+    const { result } = renderHook(() => useRadio());
+    await act(() => result.current.tune(tuning));
+    const [live] = FakeSocket.instances;
+
+    act(() => live!.status("error", { message: "full", code: "busy", host: "kiwi.example", port: 8073, backoff: true }));
+    expect(result.current.status.backoff).toBe(true);
+
+    act(() => live!.status("error", { message: "full", code: "busy", host: "kiwi.example", port: 8073, backoff: "yes" }));
+    expect(result.current.status.backoff).toBeUndefined();
+
+    act(() => live!.status("error", { message: "Something broke.", backoff: true }));
+    expect(result.current.status.backoff).toBeUndefined();
+  });
+
   it("passes the error code through and keeps the other status fields", async () => {
     const { result } = renderHook(() => useRadio());
     await act(() => result.current.tune(tuning));
