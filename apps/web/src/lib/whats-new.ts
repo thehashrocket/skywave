@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.84.0.0",
+    date: "2026-12-14",
+    title: "Listen says what it's doing on a phone, and finds a receiver more often",
+    body: "On a phone, the line under Listen now shows what's happening while Skywave looks for a receiver, and why if it can't find one. Picking the best receiver no longer gives up early on receivers it already knew were full. If you had a receiver saved that Skywave can no longer reach, it goes back to Auto instead of failing every time.",
+  },
+  {
     version: "0.83.3.0",
     date: "2026-12-14",
     title: "The tabs under the waterfall stay on one line",

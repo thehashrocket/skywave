@@ -1768,7 +1768,7 @@ describe("ListenPage", () => {
     radio.status = { state: "error", message: "This browser blocked audio. Click Listen again." };
     radio.tuning = true;
     render(<ListenPage />);
-    expect(screen.getByText("Connecting…")).toBeTruthy();
+    expect(document.querySelector(".status-state")!.textContent).toBe("Connecting…");
     expect(screen.queryByText(/Click Listen again/)).toBeNull();
     expect(document.querySelector(".status")!.getAttribute("data-state")).toBe("connecting");
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
@@ -2683,6 +2683,31 @@ describe("ListenPage", () => {
       expect(dial().hasAttribute("data-compact")).toBe(true);
     });
 
+    // Value: protects=before the first audio, the intro's slot repeats the status (state and message) while a Listen connects or after it fails, so a phone listener sees it under Listen, hidden from screen readers since the status row speaks it; fails_when=the echo is missing while connecting or on an error, stays once audio arrives, shows while idle with nothing to say, or reaches the accessibility tree; why_new=engagement review 2026-12-14 finding 2 (status row 330 px below a phone's first screen); seam=page render with radio mocked; no_claim=that CSS shows it only at 860 px and narrower (browser check)
+    it("repeats the status in the intro's slot while Listen works before the first audio", () => {
+      const echo = () => document.querySelector(".console-intro-echo");
+      const view = render(<ListenPage />);
+      expect(echo()).toBeNull();
+      expect(document.querySelector(".console-intro")!.hasAttribute("data-echo")).toBe(false);
+
+      radio.status = { state: "connecting", host: listed.host, port: listed.port };
+      view.rerender(<ListenPage />);
+      expect(echo()!.getAttribute("data-state")).toBe("Connecting…");
+      expect(echo()!.getAttribute("aria-hidden")).toBe("true");
+      expect(document.querySelector(".console-intro")!.hasAttribute("data-echo")).toBe(true);
+
+      radio.status = { state: "error", code: "busy", message: "kiwi.example is full.", host: listed.host, port: listed.port };
+      view.rerender(<ListenPage />);
+      expect(echo()!.getAttribute("data-message")).toBe("kiwi.example is full.");
+      // No text of its own: the status row's words appear once in the page.
+      expect(echo()!.textContent).toBe("");
+
+      radio.status = { state: "listening", host: listed.host, port: listed.port };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      expect(echo()).toBeNull();
+    });
+
     // Value: protects=a first-time visitor reads what skywave is and what Listen will play before pressing it, and the WWV sentence shows only while the dial is on the default 10,000 kHz AM; fails_when=the intro is dropped, stays after the first audio, names WWV on another frequency or without "usually", or both versions reach screen readers; why_new=design critique 2026-11-27: the page never says what it is; seam=the waterfallOpen latch has its own tests, and the strip's shortened line is checked in Waterfall.test; no_claim=does not check that WWV is actually audible on the receiver picked, or the held height (CSS, browser check)
     it("says what skywave is and what Listen plays until the first audio (#177)", () => {
       const intro = () => document.querySelector(".console-intro");
@@ -2789,6 +2814,36 @@ describe("ListenPage", () => {
       radio.status = { state: "listening", host, port };
       view.rerender(<ListenPage />);
     };
+
+    // Value: protects=a receiver behind kiwisdr.com's proxy pinned or saved before #277 loads as Auto with no Back to it, and one typed this visit that the service refuses as blocked goes back to Auto; fails_when=loadPin or loadReceiver lets a proxy host through, or a blocked proxy refusal leaves the pin, so every Listen is refused again; why_new=engagement review 2026-12-14 finding 1 (blocked fired for returning listeners after #280); seam=list hook mocked; no_claim=the service's refusal (radio test_hostguard.py)
+    it("drops a pinned or saved proxied receiver, and one the service refuses as blocked", () => {
+      savePin({ host: "abc.proxy.kiwisdr.com", port: 8073 });
+      localStorage.setItem("skywave.receiver", JSON.stringify({ host: "def.proxy2.kiwisdr.com", port: "8073" }));
+      const view = render(<ListenPage />);
+      expect(chip()).toBe("Auto (best for this frequency)");
+      expect(field().value).toBe("");
+      expect(screen.queryByRole("button", { name: /^Back to/ })).toBeNull();
+
+      // Typed this visit: pinned, refused as blocked, back to Auto.
+      act(() => fireEvent.change(field(), { target: { value: "ghi.proxy.kiwisdr.com" } }));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen" })));
+      expect(chip()).not.toBe("Auto (best for this frequency)");
+      radio.status = { state: "error", code: "blocked", message: "proxy", host: "ghi.proxy.kiwisdr.com", port: 8073 };
+      view.rerender(<ListenPage />);
+      expect(chip()).toBe("Auto (best for this frequency)");
+    });
+
+    // Value: protects=a blocked refusal for an ordinary host (an owner's opt-out or a private address) leaves a pin alone; fails_when=the proxy check is dropped and every blocked clears the pin; why_new=pairs with the proxy test above; seam=list hook mocked; no_claim=the service's refusal
+    it("keeps a pin through a blocked refusal for a host not behind the proxy", () => {
+      const view = render(<ListenPage />);
+      act(() => fireEvent.change(field(), { target: { value: "kiwi.example" } }));
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Listen" })));
+      const pinned = chip();
+      expect(pinned).not.toBe("Auto (best for this frequency)");
+      radio.status = { state: "error", code: "blocked", message: "owner", host: "kiwi.example", port: 8073 };
+      view.rerender(<ListenPage />);
+      expect(chip()).toBe(pinned);
+    });
 
     // Value: protects=a receiver saved before pins existed doesn't pin (owner: start in Auto); it's only offered by Back, and Listen picks the best instead of redialing it; fails_when=loadReceiver fills the fields or the tuned receiver again; why_new=Auto default; seam=list hook mocked; no_claim=none beyond protects
     it("starts in Auto with an old saved receiver, offering it only through Back", () => {

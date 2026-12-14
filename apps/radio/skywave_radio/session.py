@@ -302,6 +302,14 @@ class BadRequest(Exception):
         self.port = port
 
 
+def _backoff_flag(e: BadRequest) -> bool | None:
+    """True on a refusal the service replayed from its back-off memory (#283)
+    without dialing the Kiwi: the page's Pick best doesn't count it as one of
+    its tries, since no volunteer's receiver was asked. None otherwise, so the
+    key is left out of the message."""
+    return True if e.log_code == "skywave_backoff" else None
+
+
 class ClientGone(Exception):
     """The browser disconnected; stop quietly."""
 
@@ -670,7 +678,9 @@ class ListenSession:
         except BadRequest as e:
             if e.log_code is not None:
                 self._log_refused(e.host, e.port, e.log_code, detail=e.detail)
-            await self._status("error", message=str(e), code=e.code, host=e.host, port=e.port)
+            await self._status(
+                "error", message=str(e), code=e.code, host=e.host, port=e.port, backoff=_backoff_flag(e)
+            )
             if self._pump_owns_receiver():
                 # Refused before anything changed: the session still plays. The
                 # browser reads "error" as the radio having stopped, so say where
@@ -1013,17 +1023,18 @@ class ListenSession:
         assert self._target is not None
         still_host, still_port = self._target[0], self._target[1]
         assert e.code is not None
-        self._log_refused(e.host, e.port, e.code, detail=e.detail)
-        await self._send_text(
-            {
-                "type": "refused",
-                "host": e.host,
-                "port": e.port,
-                "code": e.code,
-                "message": str(e),
-                "stillOn": {"host": still_host, "port": still_port},
-            }
-        )
+        self._log_refused(e.host, e.port, e.log_code or e.code, detail=e.detail)
+        refused: dict[str, Any] = {
+            "type": "refused",
+            "host": e.host,
+            "port": e.port,
+            "code": e.code,
+            "message": str(e),
+            "stillOn": {"host": still_host, "port": still_port},
+        }
+        if _backoff_flag(e):
+            refused["backoff"] = True
+        await self._send_text(refused)
         await self._status("listening" if self._listening else "connecting")
 
     def _receiver_full(self, host: str, port: int, known: frozenset[str]) -> BadRequest:

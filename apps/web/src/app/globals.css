@@ -322,6 +322,14 @@ html,
   visibility: hidden;
 }
 
+/* The status, repeated in the intro's slot while Listen works before the first audio, on
+   screens where the status row is out of view under the dial (page.tsx, statusEcho). It
+   takes the intro's place rather than adding a line, so the dial moves only if it's longer. */
+.console-intro-echo {
+  display: none;
+}
+
+
 .wordmark {
   margin: 0;
   font-family: var(--font-instrument);
@@ -3303,6 +3311,31 @@ html:has(.tuning-bar:not([hidden])) {
 /* Small screens */
 
 @media (max-width: 860px) {
+  /* The status echo in the intro's slot (see .console-intro-echo). */
+  .console-intro[data-echo] > span {
+    visibility: hidden;
+  }
+
+  .console-intro[data-echo] > .console-intro-echo {
+    display: block;
+    visibility: visible;
+    color: var(--text);
+  }
+
+  .console-intro-echo::before {
+    content: attr(data-state);
+    font-weight: 700;
+    color: var(--text-strong);
+  }
+
+  .console-intro-echo[data-message]::after {
+    content: " " attr(data-message);
+  }
+
+  .console-intro-echo[data-tone="danger"] {
+    color: var(--danger);
+  }
+
   :root {
     --map-height: 300px;
   }

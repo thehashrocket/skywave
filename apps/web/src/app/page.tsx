@@ -71,7 +71,7 @@ import {
   tuningStepKhz,
   type Mode,
 } from "@/lib/radio-types";
-import { DEFAULT_KIWI_PORT, parseReceiver } from "@/lib/receiver";
+import { DEFAULT_KIWI_PORT, isKiwiProxyHost, parseReceiver } from "@/lib/receiver";
 import { keepsArrowKeys, keepsLetterKeys, modeForKey, pageStepKhz, steppedKhz } from "@/lib/tuning-keys";
 import { buildShareLink, parseShareLink } from "@/lib/share-link";
 import { isPresetsHash } from "@/lib/preset-transfer";
@@ -167,7 +167,8 @@ function loadReceiver(): Saved {
     const r: unknown = raw ? JSON.parse(raw) : null;
     if (r && typeof r === "object" && "host" in r && "port" in r) {
       const { host, port, fromList, secure } = r as Record<string, unknown>;
-      if (typeof host === "string" && typeof port === "string") {
+      // A receiver behind kiwisdr.com's proxy, saved before #277, would be refused on every Listen.
+      if (typeof host === "string" && typeof port === "string" && !isKiwiProxyHost(host)) {
         return { host, port, ...(fromList === true && { fromList }), ...(secure === true && { secure }) };
       }
     }
@@ -240,7 +241,14 @@ function loadPin(): Heard | null {
     const p: unknown = raw ? JSON.parse(raw) : null;
     if (p && typeof p === "object") {
       const { host, port, label, fromList, secure } = p as Record<string, unknown>;
-      if (typeof host === "string" && host.trim() && typeof port === "number" && validPort(port) === String(port)) {
+      // A pin on a receiver behind kiwisdr.com's proxy (before #277) loads as Auto: it would refuse every Listen.
+      if (
+        typeof host === "string" &&
+        host.trim() &&
+        !isKiwiProxyHost(host) &&
+        typeof port === "number" &&
+        validPort(port) === String(port)
+      ) {
         return {
           host,
           port,
@@ -1423,9 +1431,13 @@ export default function ListenPage() {
 
   // A receiver that only takes listeners on its own web page plays for about
   // 10 s before it refuses, so by then it's saved. It will refuse every time;
-  // don't offer it as the default again.
+  // don't offer it as the default again. Nor one behind kiwisdr.com's proxy,
+  // which the service refuses as blocked (#277): one pinned or saved before
+  // the list dropped them, or typed in this visit.
   useEffect(() => {
-    if (status.state !== "error" || status.code !== "no_apps" || !status.host) return;
+    if (status.state !== "error" || !status.host) return;
+    const always = status.code === "no_apps" || (status.code === "blocked" && isKiwiProxyHost(status.host));
+    if (!always) return;
     // Nor as the place Back goes.
     const refused = receiverKey({ host: status.host, port: status.port ?? DEFAULT_KIWI_PORT });
     const keep = (r: Heard | null) => (r && receiverKey(r) === refused ? null : r);
@@ -1730,6 +1742,15 @@ export default function ListenPage() {
   // The waterfall opens on the visit's first audio and stays open, so Stop and
   // Listen never resize it again.
   const waterfallOpen = useLatch(radio.heardAudio);
+
+  // Before the visit's first audio, on a phone, Listen sits at the top and the status row a
+  // screen below it: a Pick best run can take 30 s there with only Stop in view. The intro
+  // line's slot repeats the status meanwhile (narrow screens only, by CSS; aria-hidden,
+  // since the status row is the live region).
+  const statusEcho =
+    !waterfallOpen && (busy || pickBest.running || shownState === "error" || (messageTone && !!message))
+      ? { state: STATE_TEXT[shownState], message }
+      : null;
   // Where the intro line names WWV (#177): the default tuning, 10,000 kHz AM.
   const onDefaultTuning = freqKhz === DEFAULT_TUNING.freqKhz && mode === DEFAULT_TUNING.mode;
 
@@ -2272,7 +2293,7 @@ export default function ListenPage() {
           Both versions share one grid cell, the other hidden, so the line keeps the taller one's
           height: on a phone they wrap differently, and a switch would move the dial under a finger. */}
       {!waterfallOpen && (
-        <p className="console-intro">
+        <p className="console-intro" data-echo={statusEcho !== null || undefined}>
           <span aria-hidden={!onDefaultTuning || undefined}>
             Shortwave and ham radio through volunteer receivers around the world. Press Listen: the dial is on 10,000
             kHz, where the WWV time signal usually is.
@@ -2280,6 +2301,18 @@ export default function ListenPage() {
           <span aria-hidden={onDefaultTuning || undefined}>
             Shortwave and ham radio through volunteer receivers around the world. Press Listen to hear this frequency.
           </span>
+          {statusEcho !== null && (
+            <span
+              className="console-intro-echo"
+              aria-hidden="true"
+              data-state={statusEcho.state}
+              data-message={statusEcho.message || undefined}
+              // A stale error under a new Listen isn't a failure yet.
+              data-tone={messageTone && shownState !== "connecting" ? "danger" : undefined}
+            >
+              {/* Drawn by CSS from these: a picture of the status row, not a second copy of its text. */}
+            </span>
+          )}
         </p>
       )}
 
