@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.85.0.0",
+    date: "2026-12-14",
+    title: "Keep listening past the hour",
+    body: "Listening still stops after an hour, so a tab left open doesn't tie up a volunteer's receiver. Now, 5 minutes before that, the page tells you and offers Keep listening: one tap gives you another hour on the same receiver without a break in the audio.",
+  },
+  {
     version: "0.84.1.0",
     date: "2026-12-14",
     title: "Station pages start with what's scheduled now",

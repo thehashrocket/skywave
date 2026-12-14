@@ -918,6 +918,79 @@ def test_slot_freed_when_session_hits_time_limit():
     assert second[-1]["state"] == "listening"
 
 
+def until_type(ws, kind, limit=5000):
+    """Text messages up to and including the first of type `kind`; audio is skipped."""
+    seen = []
+    for _ in range(limit):
+        msg = ws.receive()
+        if msg.get("text"):
+            payload = json.loads(msg["text"])
+            seen.append(payload)
+            if payload.get("type") == kind:
+                return seen
+    raise AssertionError(f"never got {kind}: {seen}")
+
+
+# Value: protects=the page learns when the session limit will end a listen, on the first playing status and every later one (a retune), and an "extend" sent long before the end changes nothing, so a tab left open can't stack hours ahead (engagement review #7); fails_when=endsInMs missing from the first or a retune's playing status, or an early extend pushes the end out; why_new=listeners lost audio at 60 minutes with no warning; seam=FakeKiwi over a real socket; no_claim=the page's warning
+def test_limit_is_told_and_an_early_extend_does_nothing():
+    def body(kiwi):
+        client = TestClient(create_app(settings()))
+        with client.websocket_connect("/ws", headers=ORIGIN) as ws:
+            ws.send_text(tune_msg(kiwi.port))
+            first = until_state(ws, "listening", "error")[-1]
+            ws.send_text(json.dumps({"type": "extend"}))
+            after = until_type(ws, "limit")[-1]
+            ws.send_text(tune_msg(kiwi.port, freq=7210))
+            retuned = until_state(ws, "listening", "error")[-1]
+        return first, after, retuned
+
+    first, after, retuned = run_with_fake(body)
+    hour_ms = 60 * 60_000
+    assert hour_ms - 10_000 < first["endsInMs"] <= hour_ms
+    assert after["endsInMs"] <= first["endsInMs"]
+    assert retuned["state"] == "listening"
+    assert hour_ms - 10_000 < retuned["endsInMs"] <= hour_ms
+
+
+# Value: protects=Keep listening near the end gives the same Kiwi connection a fresh session limit, so audio goes on with no redial, and the reply says the new end; fails_when=extend is ignored and the listen still stops at the first limit, or it redials; why_new=engagement review #7 (owner chose one tap to go on); seam=FakeKiwi, a 1.8 s limit; no_claim=the 6-minute window at real scale (EXTEND_WINDOW_S)
+def test_extend_near_the_end_moves_the_limit():
+    def body(kiwi):
+        client = TestClient(create_app(settings(max_session_minutes=0.03)))  # 1.8 s, all inside the window
+        with client.websocket_connect("/ws", headers=ORIGIN) as ws:
+            ws.send_text(tune_msg(kiwi.port))
+            until_state(ws, "listening", "error")
+            started = time.monotonic()
+            time.sleep(1.0)
+            ws.send_text(json.dumps({"type": "extend"}))
+            reply = until_type(ws, "limit")[-1]
+            ended = until_state(ws, "stopped", "error")[-1]
+            return reply, ended, time.monotonic() - started, [p for p in kiwi.paths if "SND" in p]
+
+    reply, ended, elapsed, connections = run_with_fake(body)
+    assert reply["endsInMs"] > 1_500
+    assert ended["state"] == "stopped" and "session limit" in ended["message"]
+    assert elapsed >= 2.4
+    assert len(connections) == 1
+
+
+# Value: protects=MAX_SESSION_MINUTES=inf (no limit) still plays, with no endsInMs on its statuses and no reply to extend, instead of an overflow turning every listen into "Something broke"; fails_when=an infinite deadline is rounded to milliseconds; why_new=endsInMs (engagement review #7); seam=FakeKiwi; no_claim=none
+def test_no_limit_tells_no_end():
+    def body(kiwi):
+        client = TestClient(create_app(settings(max_session_minutes=float("inf"))))
+        with client.websocket_connect("/ws", headers=ORIGIN) as ws:
+            ws.send_text(tune_msg(kiwi.port))
+            playing = until_state(ws, "listening", "error")[-1]
+            ws.send_text(json.dumps({"type": "extend"}))
+            ws.send_text(tune_msg(kiwi.port, freq=7210))
+            retuned = until_state(ws, "listening", "error")
+        return playing, retuned
+
+    playing, retuned = run_with_fake(body)
+    assert playing["state"] == "listening" and "endsInMs" not in playing
+    assert not [m for m in retuned if m.get("type") == "limit"]
+    assert "endsInMs" not in retuned[-1]
+
+
 def _held_close_client(end: str, closing: asyncio.Event, closed: asyncio.Event):
     """A fake Kiwi whose close() waits until the test sets `closed`.
 

@@ -359,6 +359,14 @@ const STATE_TEXT = {
  */
 const AUTO_SCAN_MS = 10_000;
 
+/**
+ * The radio service ends a listen after an hour (MAX_SESSION_MINUTES), so a tab
+ * left open doesn't hold a volunteer's channel. In its last 5 minutes the status
+ * row says so and offers Keep listening, which asks for another hour on the same
+ * receiver (engagement review #7). The service takes it only this close to the end.
+ */
+const LIMIT_WARN_MS = 5 * 60_000;
+
 /** The Decode choice under the mode buttons (#216): one decoder at a time, or none. */
 const DECODE_CHOICES = [
   [null, "Off"],
@@ -1647,6 +1655,19 @@ export default function ListenPage() {
   useEffect(() => {
     if (listGone && drawerAsk && pageShown) setDrawerOpen(true);
   }, [listGone, drawerAsk, pageShown]);
+  // The session limit near (LIMIT_WARN_MS): minutes left, rounded up, or null.
+  const { sessionEndsAt } = radio;
+  const [limitNow, setLimitNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (sessionEndsAt === null) return;
+    const tick = () => setLimitNow(Date.now());
+    tick();
+    const id = setInterval(tick, 10_000);
+    return () => clearInterval(id);
+  }, [sessionEndsAt]);
+  const limitLeftMs = sessionEndsAt !== null && status.state === "listening" ? sessionEndsAt - limitNow : null;
+  const limitMinutes =
+    limitLeftMs !== null && limitLeftMs > 0 && limitLeftMs <= LIMIT_WARN_MS ? Math.ceil(limitLeftMs / 60_000) : null;
   const messageTone =
     source === "service"
       ? status.state === "error"
@@ -2606,6 +2627,12 @@ export default function ListenPage() {
           )}
           {/* The first wait says why Pick best is greyed, on screens with no hover too (owner, 2026-12-05 run 13). */}
           {linkWaiting && !linkRewait && !message && <span className="status-message">{linkWaitText}</span>}
+          {limitMinutes !== null && !message && (
+            <span className="status-message">
+              Stops in {limitMinutes} min. Listens end after an hour so a tab left open doesn&rsquo;t hold a
+              volunteer&rsquo;s receiver.
+            </span>
+          )}
         </div>
         {/* Outside the live region, so a new Back target isn't announced. */}
         {backTo && (
@@ -2629,6 +2656,12 @@ export default function ListenPage() {
         {soundPaused && (
           <button type="button" className="link-button status-resume" onClick={radio.resumeAudio}>
             Tap to resume audio
+          </button>
+        )}
+        {/* Another hour on the same receiver, near the session limit (engagement review #7). */}
+        {limitMinutes !== null && (
+          <button type="button" className="link-button status-keep" onClick={radio.keepListening}>
+            Keep listening
           </button>
         )}
         {/* A station page's Listen (#129): its frequency, ready for the click that picks a receiver. */}

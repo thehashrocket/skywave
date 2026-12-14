@@ -76,7 +76,8 @@ export default function OwnersPage() {
             </li>
             <li>
               <strong>Sessions end after an hour,</strong> or after 5 minutes if the listener&rsquo;s phone has
-              paused the sound and they haven&rsquo;t come back. skywave as a whole holds only a small, fixed
+              paused the sound and they haven&rsquo;t come back. A listener can keep going for another hour only by
+              tapping Keep listening in that hour&rsquo;s last 5 minutes, so a tab left open still lets go. skywave as a whole holds only a small, fixed
               number of listeners at once.
             </li>
             <li>
