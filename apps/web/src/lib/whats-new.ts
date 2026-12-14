@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.83.3.0",
+    date: "2026-12-14",
+    title: "The tabs under the waterfall stay on one line",
+    body: "The row of tabs no longer wraps onto a second line, or four on a phone. When space is short, the notes after each tab name get shorter or drop out. On a phone, swipe the row sideways to reach Saved and History.",
+  },
+  {
     version: "0.83.1.0",
     date: "2026-12-13",
     issue: 281,

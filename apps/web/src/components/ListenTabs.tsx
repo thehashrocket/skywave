@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -105,6 +106,9 @@ export function ListenTabs({ tabs, selected, onSelect, onReveal, after, children
   }, []);
   const value = useMemo(() => ({ selected, report, reveal: onReveal }), [selected, report, onReveal]);
   const buttons = useRef(new Map<ListenTabId, HTMLButtonElement>());
+  const list = useRef<HTMLDivElement>(null);
+  useRowFit(list, tails);
+  useKeepInView(list, buttons, selected);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
@@ -138,7 +142,13 @@ export function ListenTabs({ tabs, selected, onSelect, onReveal, after, children
         What to listen to
       </h2>
       <div className="listen-tabs-row">
-        <div role="tablist" aria-labelledby="listen-tabs-heading" className="listen-tablist" onKeyDown={onKeyDown}>
+        <div
+          ref={list}
+          role="tablist"
+          aria-labelledby="listen-tabs-heading"
+          className="listen-tablist"
+          onKeyDown={onKeyDown}
+        >
           {tabs.map((id) => {
             const on = id === selected;
             const tail = on ? undefined : tails[id];
@@ -159,11 +169,11 @@ export function ListenTabs({ tabs, selected, onSelect, onReveal, after, children
                 tabIndex={on ? 0 : -1}
                 onClick={() => onSelect(id)}
               >
-                {TAB_LABELS[id]}
+                <span className="listen-tab-label">{TAB_LABELS[id]}</span>
                 {tail && (
                   // aria-hidden keeps it out of the name; aria-describedby still reads the tail itself.
                   <span className="listen-tab-tail" aria-hidden="true">
-                    {" "}
+                    {/* Collapsed on screen (the tab's gap spaces it), kept in its text. */}{" "}
                     · <span id={`listen-tab-${id}-tail`}>{tail}</span>
                   </span>
                 )}
@@ -176,4 +186,77 @@ export function ListenTabs({ tabs, selected, onSelect, onReveal, after, children
       <TabsContext.Provider value={value}>{children}</TabsContext.Provider>
     </div>
   );
+}
+
+/** The tails' widths ListenTabs tries, widest first: the first that fits the row wins. */
+export const FIT_STEPS = ["full", "short", "none"] as const;
+
+/** Whether the row overflows, with a pixel of slack for rounding. */
+const overflows = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 1;
+
+/**
+ * Keeps the row on one line: sets the tablist's data-fit to the widest tails that fit
+ * (full, short, none), and data-more to the side(s) the row can still scroll to, for the
+ * edge fade. Rechecked when the row's width or a tail changes, and as it scrolls.
+ */
+function useRowFit(list: { current: HTMLDivElement | null }, tails: object) {
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const edges = () => {
+      const start = el.scrollLeft > 1;
+      const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      const more = start && end ? "both" : start ? "start" : end ? "end" : null;
+      if (more) el.dataset.more = more;
+      else delete el.dataset.more;
+    };
+    let width = -1;
+    const fit = () => {
+      width = el.clientWidth;
+      for (const step of FIT_STEPS) {
+        el.dataset.fit = step;
+        if (!overflows(el)) break;
+      }
+      edges();
+    };
+    fit();
+    // The webfont can land after this first fit and widen every label.
+    let live = true;
+    document.fonts?.ready.then(() => live && fit());
+    el.addEventListener("scroll", edges, { passive: true });
+    // Only a change of the row's own width refits: a refit never changes it, so no loop.
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            if (el.clientWidth !== width) fit();
+          });
+    observer?.observe(el);
+    return () => {
+      live = false;
+      el.removeEventListener("scroll", edges);
+      observer?.disconnect();
+    };
+  }, [list, tails]);
+}
+
+/**
+ * Scrolls the row, never the page, so the selected tab shows whole: a link or a return
+ * visit can open a tab that starts off the edge of a phone's row.
+ */
+function useKeepInView(
+  list: { current: HTMLDivElement | null },
+  buttons: { current: Map<ListenTabId, HTMLButtonElement> },
+  selected: ListenTabId,
+) {
+  useLayoutEffect(() => {
+    const el = list.current;
+    const tab = buttons.current.get(selected);
+    if (!el || !tab || !overflows(el)) return;
+    const left = tab.offsetLeft;
+    const right = left + tab.offsetWidth;
+    const room = 40; // the fade's width, so the tab isn't under it
+    if (left - room < el.scrollLeft) el.scrollLeft = Math.max(0, left - room);
+    else if (right + room > el.scrollLeft + el.clientWidth) el.scrollLeft = right + room - el.clientWidth;
+  }, [list, buttons, selected]);
 }

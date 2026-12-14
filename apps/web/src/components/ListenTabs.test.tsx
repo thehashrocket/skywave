@@ -128,4 +128,40 @@ describe("ListenTabs", () => {
     expect(panel.hidden).toBe(false);
     expect(panel.getAttribute("role")).toBeNull();
   });
+
+  // Value: protects=the tab row stays on one line by cutting tails (full, then short, then none) before it scrolls, and marks the side it can scroll to for the fade; fails_when=the row overflows while a narrower tail step would fit, keeps tails when only bare labels fit, or the edge mark is missing or wrong; why_new=the row wrapped onto two lines on desktop and four on a phone (Jason, 2026-12-13); seam=useRowFit's measuring of the tablist; no_claim=the real widths a browser lays out (checked by screenshot), or the CSS for each step
+  it("picks the widest tails that fit, and marks the side with more", () => {
+    // jsdom has no layout: the row's content width follows data-fit, against a 400 px row.
+    const widths: Record<string, number> = { full: 700, short: 520, none: 380 };
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return widths[this.dataset.fit ?? "full"] ?? 0;
+    });
+    const client = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    try {
+      render(<Panel tails={{ saved: "12 saved" }} />);
+      const row = screen.getByRole("tablist");
+      expect(row.dataset.fit).toBe("none");
+      expect(row.dataset.more).toBeUndefined();
+      cleanup();
+
+      widths.short = 400;
+      render(<Panel tails={{ saved: "12 saved" }} />);
+      expect(screen.getByRole("tablist").dataset.fit).toBe("short");
+      cleanup();
+
+      widths.short = 520;
+      widths.none = 650; // even bare labels overflow: the row scrolls, faded on the right
+      render(<Panel tails={{ saved: "12 saved" }} />);
+      const narrow = screen.getByRole("tablist");
+      expect(narrow.dataset.fit).toBe("none");
+      expect(narrow.dataset.more).toBe("end");
+      narrow.scrollLeft = 100;
+      fireEvent.scroll(narrow);
+      expect(narrow.dataset.more).toBe("both");
+    } finally {
+      scroll.mockRestore();
+      client.mockRestore();
+    }
+  });
 });
+
