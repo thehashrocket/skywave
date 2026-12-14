@@ -294,6 +294,10 @@ export function useRadio() {
   // The browser has stopped playing (a phone hid the tab, or a call came in)
   // and won't start again without a tap (#137).
   const [audioSuspended, setAudioSuspended] = useState(false);
+  // When the service's session limit will stop this listen (Date.now() terms), from
+  // endsInMs on its playing statuses and its "limit" reply to Keep listening;
+  // null when nothing is playing or the service doesn't say (engagement review #7).
+  const [sessionEndsAt, setSessionEndsAt] = useState<number | null>(null);
   // When the browser last stopped the sound (Date.now()), or null while it plays.
   // A session paused for PAUSED_STOP_MS is stopped to free the Kiwi channel (#141).
   const pausedAtRef = useRef<number | null>(null);
@@ -577,6 +581,9 @@ export function useRadio() {
         if (state !== "listening") {
           setMeter(null);
           setHeardAudioBoth(false);
+          setSessionEndsAt(null);
+        } else if (typeof msg.endsInMs === "number" && Number.isFinite(msg.endsInMs) && msg.endsInMs >= 0) {
+          setSessionEndsAt(Date.now() + msg.endsInMs);
         }
         setCanScan(Array.isArray(msg.features) && msg.features.includes("scan"));
         setScanOff(!(Array.isArray(msg.features) && msg.features.includes("scan")));
@@ -739,6 +746,10 @@ export function useRadio() {
             ? appendTagged(old, text, origin, DECODED_MAX_CHARS, sameOrigin)
             : { text: (old.text + text).slice(-DECODED_MAX_CHARS), tags: [] },
         );
+      } else if (msg.type === "limit") {
+        // The answer to Keep listening: the session's end, moved or not.
+        if (listeningRef.current && typeof msg.endsInMs === "number" && Number.isFinite(msg.endsInMs) && msg.endsInMs >= 0)
+          setSessionEndsAt(Date.now() + msg.endsInMs);
       } else if (msg.type === "meter") {
         setMeter({ rssi: Number(msg.rssi), overflow: Boolean(msg.overflow) });
       } else if (msg.type === "scan") {
@@ -1029,6 +1040,7 @@ export function useRadio() {
       ws.close();
       wsRef.current = null;
     }
+    setSessionEndsAt(null);
     nodeRef.current?.port.postMessage({ type: "reset" });
     listeningRef.current = null;
     onAirRef.current = null;
@@ -1207,9 +1219,17 @@ export function useRadio() {
     };
   }, []);
 
+  /** Keep listening: ask the service for another full session on the same receiver, near the end. */
+  const keepListening = useCallback(() => {
+    const ws = wsRef.current;
+    if (ws?.readyState === WebSocket.OPEN && listeningRef.current) ws.send(JSON.stringify({ type: "extend" }));
+  }, []);
+
   return {
     status,
     refusal,
+    sessionEndsAt,
+    keepListening,
     settled,
     meter,
     tuning,

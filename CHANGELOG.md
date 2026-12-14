@@ -2,6 +2,14 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.85.0.0] - 2026-12-14
+
+### Added
+- **A warning before the hour runs out, and Keep listening.** The radio service ends every listen after 60 minutes (`MAX_SESSION_MINUTES`) so a tab left open doesn't hold a volunteer's channel, and until now the listener found out only when the audio stopped, often in the middle of a net. In the last 5 minutes the status row now says "Stops in 4 min. Listens end after an hour so a tab left open doesn't hold a volunteer's receiver." with a **Keep listening** button. A tap gives the same receiver another hour on the same connection, with no gap in the audio. The service takes the request only in the session's last 6 minutes, so nobody can stack hours ahead and an unattended tab still lets go at the hour. Each playing status now carries `endsInMs`; Keep listening sends `{"type": "extend"}` and gets back `{"type": "limit", "endsInMs": …}`. /owners says so.
+
+### Deploy
+- Radio first, then web. A page talking to an older radio service gets no `endsInMs`, so it shows no warning and the hour ends as before.
+
 ## [0.84.1.0] - 2026-12-14
 
 ### Changed

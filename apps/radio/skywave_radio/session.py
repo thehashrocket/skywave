@@ -157,6 +157,11 @@ SCAN_REFUSALS = frozenset({"busy", "no_apps", "password", "down", "same_source"}
 # "busy" doubled to about 180 a day once proxied Kiwis left the list (#277).
 # Short, since a full Kiwi frees channels all the time.
 LISTEN_REFUSAL_S = 180.0
+# Keep listening (engagement review #7): the page offers it in the session's
+# last 5 minutes; an "extend" this close to the end (a minute's slack for a slow
+# page) gives the session a fresh MAX_SESSION_MINUTES from now. Earlier, it does
+# nothing, so a tab left open can't stack up hours ahead.
+EXTEND_WINDOW_S = 360.0
 LISTEN_REFUSALS = frozenset({"busy", "no_apps", "password"})
 # Error codes a page built before them doesn't know, and what such a page gets
 # instead. A page lists the ones it knows in a tune's `codes`. skywave_cap and
@@ -579,6 +584,8 @@ class ListenSession:
         # goes out. A tune for it meanwhile is the browser not knowing yet.
         self._ending_target: Target | None = None
         self._listening = False
+        # The running pump's session-limit timer, while it plays: "extend" moves it.
+        self._limit: asyncio.Timeout | None = None
         # The band scan's waterfall, paired with self._client. It shares that
         # channel and closing it ends the audio, so once opened it idles until
         # the receiver connection ends (_end_scan), and uses no slot.
@@ -671,6 +678,8 @@ class ListenSession:
                 await self._set_view(msg)
             elif kind == "decode":
                 await self._set_decode(msg)
+            elif kind == "extend":
+                await self._extend()
             else:
                 # Echo only a short string type: never repr() a list or object whole.
                 shown = f" {kind[:40]!r}" if isinstance(kind, str) else ""
@@ -717,6 +726,32 @@ class ListenSession:
                 # The session still plays; the retune just didn't apply. Say where
                 # it stands, or the browser's pending tune waits on an answer forever.
                 await self._status("listening" if self._listening else "connecting")
+
+    def _limit_left_s(self) -> float | None:
+        """Seconds until the session limit ends this listen, or None when nothing is timed."""
+        limit = self._limit
+        # MAX_SESSION_MINUTES=inf: no limit to tell (and no finite milliseconds).
+        if limit is None or limit.expired() or (when := limit.when()) is None or not math.isfinite(when):
+            return None
+        return max(0.0, when - asyncio.get_running_loop().time())
+
+    async def _send_limit(self) -> None:
+        left = self._limit_left_s()
+        if left is not None:
+            await self._send_status({"type": "limit", "endsInMs": round(left * 1000)})
+
+    async def _extend(self) -> None:
+        # Keep listening: another full session on the same Kiwi connection, no
+        # redial. Only near the end; a stale or early one just gets the time left.
+        left = self._limit_left_s()
+        if left is None:
+            return
+        if left <= EXTEND_WINDOW_S and self._limit is not None:
+            self._limit.reschedule(asyncio.get_running_loop().time() + self.settings.max_session_minutes * 60)
+            if self._target is not None:
+                host, port, _, _ = self._target
+                log.info("session on %s:%s extended by %g minutes", host, port, self.settings.max_session_minutes)
+        await self._send_limit()
 
     def _pump_owns_receiver(self) -> bool:
         # A pump that ended on its own clears _target before it closes the Kiwi
@@ -1124,6 +1159,11 @@ class ListenSession:
             self._spectrum = Spectrum(info.sample_rate)
             self._listening = True
             self._start_decoder()
+            # Its own timer, not a check per block: a receiver that goes quiet
+            # would otherwise hold the channel until blocks() times out. Made
+            # before "listening" goes out, so that status says when it ends.
+            limit = asyncio.timeout(self.settings.max_session_minutes * 60)
+            self._limit = limit
             await self._status("listening")
             self._log_receiver("listening", host, port)
             if self._decode is not None or self._decode_error is not None:
@@ -1139,9 +1179,6 @@ class ListenSession:
                     "Reconnect if you're still listening.",
                 )
 
-            # Its own timer, not a check per block: a receiver that goes quiet
-            # would otherwise hold the channel until blocks() times out.
-            limit = asyncio.timeout(self.settings.max_session_minutes * 60)
             try:
                 async with limit:
                     async for block in client.blocks():
@@ -1220,6 +1257,7 @@ class ListenSession:
             ending = self._status_payload("error", message="Something broke in the radio service. Check its logs.")
         finally:
             self._listening = False
+            self._limit = None
             # Its held-back text goes out with the ending's flush below.
             self._take_held_back()
             self._decoder = None
@@ -1313,6 +1351,10 @@ class ListenSession:
             payload["host"], payload["port"], _, _ = self._target
         if self._client is not None and self._client.info.sample_rate:
             payload["sampleRate"] = self._client.info.sample_rate
+        # Every playing status says when the limit ends it, so the page's warning
+        # survives a retune or a refused switch (engagement review #7).
+        if state == "listening" and (left := self._limit_left_s()) is not None:
+            payload["endsInMs"] = round(left * 1000)
         payload.update({k: v for k, v in extra.items() if v is not None})
         return payload
 

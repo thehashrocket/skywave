@@ -26,6 +26,8 @@ const radio = {
   heardAudio: false,
   audioSuspended: false,
   resumeAudio: vi.fn(),
+  sessionEndsAt: null as number | null,
+  keepListening: vi.fn(),
   canScan: false,
   scanOff: false,
   scan: null as ScanState | null,
@@ -350,6 +352,8 @@ beforeEach(() => {
   radio.heardAudio = false;
   radio.audioSuspended = false;
   radio.resumeAudio.mockClear();
+  radio.sessionEndsAt = null;
+  radio.keepListening.mockClear();
   radio.canScan = false;
   radio.scanOff = false;
   radio.scan = null;
@@ -1904,6 +1908,35 @@ describe("ListenPage", () => {
     view.rerender(<ListenPage />);
     expect(screen.queryByRole("button", tap)).toBeNull();
     expect(live.textContent).not.toContain("Sound paused.");
+  });
+
+  // Value: protects=in the session's last 5 minutes a playing page says when listening stops and why, and offers Keep listening wired to the service's extend; earlier, after the limit moves, or when nothing plays, it offers nothing (engagement review #7, owner chose one tap); fails_when=no warning before the cutoff, the button shows all hour or while stopped, or it isn't wired to keepListening; why_new=listeners lost audio at 60 minutes with no warning; seam=useRadio mocked, Date.now from the real clock; no_claim=the service accepting the extend (test_server.py)
+  it("warns in the session's last 5 minutes and offers Keep listening", () => {
+    const keep = { name: "Keep listening" };
+    radio.status = { state: "listening", host: "kiwi.example", port: 8073 };
+    radio.sessionEndsAt = Date.now() + 50 * 60_000;
+    const view = render(<ListenPage />);
+    expect(screen.queryByRole("button", keep)).toBeNull();
+
+    radio.sessionEndsAt = Date.now() + 4 * 60_000 + 30_000;
+    view.rerender(<ListenPage />);
+    const live = document.querySelector('div.status[role="status"]')!;
+    expect(live.textContent).toContain("Stops in 5 min.");
+    const button = screen.getByRole("button", keep);
+    expect(button.closest('[role="status"]')).toBeNull();
+    fireEvent.click(button);
+    expect(radio.keepListening).toHaveBeenCalledTimes(1);
+
+    // The service moved the end out: the warning goes.
+    radio.sessionEndsAt = Date.now() + 60 * 60_000;
+    view.rerender(<ListenPage />);
+    expect(screen.queryByRole("button", keep)).toBeNull();
+    expect(live.textContent).not.toContain("Stops in");
+
+    radio.sessionEndsAt = Date.now() + 60_000;
+    radio.status = { state: "stopped" };
+    view.rerender(<ListenPage />);
+    expect(screen.queryByRole("button", keep)).toBeNull();
   });
 
   describe("Back to the previous receiver", () => {

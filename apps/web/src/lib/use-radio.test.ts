@@ -218,6 +218,30 @@ describe("useRadio", () => {
     expect(result.current.status.backoff).toBeUndefined();
   });
 
+  // Value: protects=the page knows when the session limit will stop the listen, from endsInMs on a playing status and the "limit" reply to Keep listening, forgets it once nothing plays, and Keep listening sends one extend only while a receiver plays (engagement review #7); fails_when=endsInMs is ignored, a limit reply after the listen ended sets a deadline again, the deadline outlives a stop, or extend goes out with nothing playing; why_new=listeners lost audio at 60 minutes with no warning; seam=FakeSocket, real Date.now; no_claim=the service's side (test_server.py)
+  it("tracks the session limit and sends Keep listening as extend", async () => {
+    const { result } = renderHook(() => useRadio());
+    await act(() => result.current.tune(tuning));
+    const [live] = FakeSocket.instances;
+    expect(result.current.sessionEndsAt).toBeNull();
+
+    const before = Date.now();
+    act(() => live!.status("listening", { host: "kiwi.example", port: 8073, endsInMs: 3_600_000 }));
+    expect(result.current.sessionEndsAt).toBeGreaterThanOrEqual(before + 3_600_000);
+
+    act(() => result.current.keepListening());
+    expect(live!.sent.filter((m) => m.type === "extend")).toHaveLength(1);
+    act(() => live!.onmessage?.({ data: JSON.stringify({ type: "limit", endsInMs: 120_000 }) }));
+    expect(result.current.sessionEndsAt! - Date.now()).toBeLessThanOrEqual(120_000);
+
+    act(() => live!.status("stopped", { message: "Hit the 60-minute session limit." }));
+    expect(result.current.sessionEndsAt).toBeNull();
+    act(() => live!.onmessage?.({ data: JSON.stringify({ type: "limit", endsInMs: 120_000 }) }));
+    expect(result.current.sessionEndsAt).toBeNull();
+    act(() => result.current.keepListening());
+    expect(live!.sent.filter((m) => m.type === "extend")).toHaveLength(1);
+  });
+
   it("passes the error code through and keeps the other status fields", async () => {
     const { result } = renderHook(() => useRadio());
     await act(() => result.current.tune(tuning));
