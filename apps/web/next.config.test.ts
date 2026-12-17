@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { assertCronSecretSet, assertRadioTokenGuarded, webBuildId } from "./next.config";
+import { assertCronSecretSet, assertRadioTokenGuarded, noindexHeaders, VERCEL_APP_HOST, webBuildId } from "./next.config";
 
 describe("assertRadioTokenGuarded", () => {
   it("fails a Vercel build with the token and no password", () => {
@@ -76,5 +76,22 @@ describe("webBuildId (#225)", () => {
     writeFileSync(join(root, "package.json"), "{}");
     writeFileSync(join(root, "tsconfig.json"), "{}");
     expect(webBuildId({ VERCEL: "1" }, root)).toBe("");
+  });
+});
+
+describe("noindexHeaders", () => {
+  // Next anchors a `has` host value as ^value$ (prepare-destination.js matchHas).
+  const matches = (host: string) => new RegExp(`^${VERCEL_APP_HOST}$`).test(host);
+
+  // Value: protects=every *.vercel.app copy of the site (previews and the production alias skywave-woad.vercel.app) answers X-Robots-Tag: noindex while www.skywavehf.com and skywavehf.com stay indexable; fails_when=the host pattern stops matching the alias or a preview, starts matching the real domain, or the header changes; why_new=Jason saw a noindex report; the live check found production clean but the vercel.app alias indexable as a duplicate; seam=the exported pattern tested with Next's own anchoring; no_claim=Vercel applying the rule at the edge (checked live after deploy)
+  it("marks vercel.app hosts noindex and leaves skywavehf.com alone", () => {
+    expect(matches("skywave-woad.vercel.app")).toBe(true);
+    expect(matches("skywave-git-main-team.vercel.app")).toBe(true);
+    expect(matches("www.skywavehf.com")).toBe(false);
+    expect(matches("skywavehf.com")).toBe(false);
+    expect(matches("vercel.app.skywavehf.com")).toBe(false);
+    const [rule] = noindexHeaders();
+    expect(rule?.headers).toEqual([{ key: "X-Robots-Tag", value: "noindex" }]);
+    expect(rule?.source).toBe("/:path*");
   });
 });

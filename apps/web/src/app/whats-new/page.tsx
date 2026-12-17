@@ -9,6 +9,7 @@ const ISSUES = "https://github.com/thehashrocket/skywave/issues";
 export const metadata: Metadata = {
   title: "What’s new · skywave",
   description: "Recent changes you can see and hear on skywave, newest first.",
+  alternates: { canonical: "/whats-new" },
 };
 
 /** Recent listener-facing changes (#225), in the /owners page's frame; the list is lib/whats-new.ts. */

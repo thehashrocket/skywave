@@ -73,6 +73,25 @@ export function webBuildId(env: Record<string, string | undefined>, root: string
   return hash.digest("hex").slice(0, 16);
 }
 
+/** Any *.vercel.app address: preview deployments and the production alias (skywave-woad.vercel.app). */
+export const VERCEL_APP_HOST = "(?:.+\\.)?vercel\\.app";
+
+/**
+ * Keeps every *.vercel.app copy of the site out of search results. Vercel
+ * marks preview deployment URLs noindex itself, but not the project's
+ * production alias, which serves the same pages as www.skywavehf.com and
+ * could be indexed as a duplicate. skywavehf.com is untouched.
+ */
+export function noindexHeaders(): NonNullable<Awaited<ReturnType<NonNullable<NextConfig["headers"]>>>> {
+  return [
+    {
+      source: "/:path*",
+      has: [{ type: "host", value: VERCEL_APP_HOST }],
+      headers: [{ key: "X-Robots-Tag", value: "noindex" }],
+    },
+  ];
+}
+
 assertRadioTokenGuarded(process.env);
 assertCronSecretSet(process.env);
 
@@ -84,6 +103,7 @@ const config: NextConfig = {
   // Next only serves dev resources to localhost by default; without this,
   // opening the app at 127.0.0.1 loads a page whose buttons do nothing.
   allowedDevOrigins: ["127.0.0.1"],
+  headers: async () => noindexHeaders(),
   // The map's worker route reads these from the installed package.
   outputFileTracingIncludes: {
     "/vendor/maplibre/**": [
