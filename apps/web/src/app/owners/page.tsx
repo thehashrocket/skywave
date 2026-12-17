@@ -13,6 +13,7 @@ export const metadata: Metadata = {
   title: "For KiwiSDR owners · skywave",
   description:
     "How skywave uses public KiwiSDR receivers, the limits it keeps to, and how to keep it off yours.",
+  alternates: { canonical: "/owners" },
 };
 
 export default function OwnersPage() {
