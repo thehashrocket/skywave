@@ -26,7 +26,8 @@ import type { RadioRefusal, RadioStatus } from "./use-radio";
  *   Once per listener action: `picking` (a Pick best run or its watch) leaves it
  *   to the run, which sends one at its end with how many receivers it met.
  * - listen_press: the Listen button pressed to start (not Stop), from the header
- *   or the tuning bar, with what it will dial (auto, pinned or typed). Against
+ *   or the tuning bar, or a "Scheduled now" pick under Listen (source "picks",
+ *   always auto), with what it will dial (auto, pinned or typed). Against
  *   visitors, it says how many never press Listen; against listen_start, how many
  *   press and hear nothing (engagement review, 2026-12-14).
  * - listen_start's `wait`: on the first audio after a press, how long it took,
@@ -44,7 +45,7 @@ export function waitBucket(ms: number): string {
 let pressedAt: number | null = null;
 
 /** A Listen press that starts listening (listen_press), and the start of its wait for audio. */
-export function noteListenPress(source: "header" | "bar", receiver: "auto" | "pinned" | "typed"): void {
+export function noteListenPress(source: "header" | "bar" | "picks", receiver: "auto" | "pinned" | "typed"): void {
   pressedAt = performance.now();
   track("listen_press", { source, receiver });
 }

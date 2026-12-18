@@ -2,6 +2,16 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.86.0.0] - 2026-12-18
+
+### Added
+- **"Scheduled now" stations under Listen.** Vercel Analytics shows about 60% of visitors never press Listen, and the first screen only offered 10,000 kHz with no idea what else is on. Until the visit's first audio, up to 3 buttons under the intro now name voice broadcasts the schedule lists right now in the shortwave broadcast bands (120 m to 11 m), one per station: aimed at the region the browser's time zone is in (any area when nothing is), in the browser's language first, then 49 m to 19 m before the other bands. DRM, time signals, Morse, data and Priyom stand-in rows are left out. A press tunes the station and runs Pick best for it, and counts as `listen_press` with `source: "picks"`. The label says "Scheduled now": EiBi is a schedule, not a log.
+
+### Changed
+- **The intro says what WWV is.** "Press Listen: the dial is on 10,000 kHz, where the WWV time signal usually is." meant nothing to a visitor who isn't a ham. It now reads "Press Listen for 10,000 kHz, where WWV in Colorado usually ticks off the seconds and reads out the time each minute.", and off the default tuning "Press Listen to hear what's on this frequency."
+- **On a phone, Listen comes before the receiver strip.** At 520 px and under, the header goes wordmark and clock, then Listen, then "Auto (best for this frequency) · change", so the button isn't below what reads like a setting to settle first.
+- **No letter-keys switch on a phone.** On a narrow touch screen with no hover, "Letter keys change mode (A U L C)" is hidden and the A/U/L/C keys are off, so a single-letter shortcut never runs without its off switch (WCAG 2.1.4). Desktops, tablets and touch laptops keep both.
+
 ## [0.85.0.0] - 2026-12-14
 
 ### Added

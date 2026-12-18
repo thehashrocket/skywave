@@ -2370,6 +2370,19 @@ describe("ListenPage", () => {
       expect(checkedMode()).not.toBe("usb");
     });
 
+    // Value: protects=on a phone with no keyboard (the CSS that hides the switch), A/U/L/C change nothing, so no single-letter shortcut runs without its off switch in view (WCAG 2.1.4); fails_when=page.tsx stops checking PHONE_QUERY, so a letter typed by speech input switches the mode with the switch hidden; why_new=the switch is hidden on phones (analytics review 2026-12-18); seam=matchMedia stubbed; no_claim=the CSS hiding it (browser check)
+    it("turns letter keys off on a phone, where the switch is hidden", () => {
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: none") }));
+      render(<ListenPage />);
+      const checkedMode = () =>
+        (["AM", "USB", "LSB", "CW"] as const).find(
+          (name) => (screen.getByRole("radio", { name }) as HTMLInputElement).checked,
+        );
+      fireEvent.keyDown(document.body, { key: "u" });
+      expect(checkedMode()).toBe("AM");
+      vi.unstubAllGlobals();
+    });
+
     // Value: protects=turning the letter keys back on is remembered too, so a listener who tried the off switch isn't stuck with it on the next visit (D3); fails_when=saveLetterKeys(true) stops clearing "skywave.letterKeys"="off"; why_new=the on half of the saved choice had no test; seam=none; no_claim=storage that throws
     it("remembers letter keys turned back on", () => {
       localStorage.setItem("skywave.letterKeys", "off");
@@ -2760,16 +2773,16 @@ describe("ListenPage", () => {
       expect(intro()!.hasAttribute("aria-live")).toBe(false);
       expect(intro()!.hasAttribute("role")).toBe(false);
       expect(shown()).toBe(
-        "Shortwave and ham radio through volunteer receivers around the world. " +
-          "Press Listen: the dial is on 10,000 kHz, where the WWV time signal usually is.",
+        "Shortwave and ham radio, live through receivers that volunteers run around the world. " +
+          "Press Listen for 10,000 kHz, where WWV in Colorado usually ticks off the seconds and reads out the time each minute.",
       );
       // Off the default frequency, or in another mode, it names no station.
       fireEvent.keyDown(document.body, { key: "ArrowRight" });
       expect(shown()).toBe(
-        "Shortwave and ham radio through volunteer receivers around the world. Press Listen to hear this frequency.",
+        "Shortwave and ham radio, live through receivers that volunteers run around the world. Press Listen to hear what's on this frequency.",
       );
       fireEvent.keyDown(document.body, { key: "ArrowLeft" });
-      expect(shown()).toContain("WWV time signal usually is");
+      expect(shown()).toContain("WWV in Colorado usually ticks");
       fireEvent.keyDown(document.body, { key: "u" });
       expect((screen.getByRole("radio", { name: "USB" }) as HTMLInputElement).checked).toBe(true);
       expect(shown()).not.toContain("WWV");
@@ -3775,6 +3788,23 @@ describe("ListenPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Heard" }));
       const [, , , pick] = submitReport.mock.lastCall!;
       expect(pick).toMatchObject({ pickSource: "search", rankPos: 0, freqKhz: 9_580 });
+    });
+
+    // Value: protects=until the first audio a few "Scheduled now" stations sit under Listen, a press tunes the station and runs Pick best for it, and they go with the first audio; fails_when=the picks don't render with a schedule, a press tunes nothing or dials no receiver, or they stay once audio plays; why_new=analytics review 2026-12-18 (most visitors never press Listen); seam=useRadio, useSchedule and the list hook mocked; no_claim=which stations are picked (first-picks tests), or the layout (browser check)
+    it("offers scheduled-now stations under Listen until the first audio", () => {
+      receiverList.data = { receivers: [listed, backup] };
+      const kbs = { khz: 9_580, start: 0, end: 1440, days: "", station: "KBS World Radio", lang: "E", target: "NAm" };
+      schedule.data = { season: "b26", bundled: false, broadcasts: [kbs] };
+      const view = render(<ListenPage />);
+      const group = screen.getByRole("group", { name: "Scheduled now" });
+      const pick = within(group).getByRole("button", { name: /KBS World Radio/ });
+      expect(pick.textContent).toBe("KBS World Radio9,580 kHz");
+      act(() => fireEvent.click(pick));
+      expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 9_580, mode: "am" }));
+      radio.status = { state: "listening", host: listed.host, port: listed.port, freqKhz: 9_580, mode: "am" };
+      radio.heardAudio = true;
+      view.rerender(<ListenPage />);
+      expect(screen.queryByRole("group", { name: "Scheduled now" })).toBeNull();
     });
 
     // Value: protects=Pick best for a broadcast whose transmitter site the schedule places ranks receivers by the path from it (as signal Listen does), so a better-placed receiver with a lower listed SNR is tried first and the better-receiver offer doesn't then argue with the pick; without a placed site the usual SNR order stays; fails_when=startPickBest ignores the site and ranks by SNR, or path-ranks a broadcast with no site; why_new=owner chose path ranking for broadcasts in pick version 14; seam=useRadio, useSchedule and the list hook mocked; no_claim=whether the path tests predict reception (#61 replay)

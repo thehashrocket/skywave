@@ -272,6 +272,61 @@ html,
   white-space: nowrap;
 }
 
+/* "Scheduled now" under the intro until the first audio (analytics review 2026-12-18): a few
+   stations to press for a visitor who doesn't know a frequency. Outlined like the secondary
+   buttons, so Listen's brass fill stays the one loud control. */
+.first-picks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0;
+}
+
+.first-picks-label {
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.first-pick {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-knob);
+  background: transparent;
+  color: var(--brass-bright);
+  font-family: var(--font-ui);
+  font-size: var(--fs-base);
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.first-pick:hover:not(:disabled) {
+  border-color: var(--brass-bright);
+}
+
+.first-pick:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.first-pick-station {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.first-pick-khz {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 /* The receiver drawer under the strip. Closed, it collapses (and is inert)
    instead of unmounting, so a loaded map keeps its size and isn't reloaded. */
 .drawer {
@@ -3384,6 +3439,12 @@ html:has(.tuning-bar:not([hidden])) {
     flex-wrap: wrap;
     align-items: center;
   }
+  /* Listen right under the wordmark, and the receiver strip under Listen: on a phone the button
+     is the first thing to press, and "Auto · change" reads as a setting to settle first above it
+     (analytics review 2026-12-18). */
+  .tuned-to {
+    order: 1;
+  }
   /* Room for the wordmark and clock on one row at 320px with Barlow Condensed loaded (#106). */
   .brand-row {
     gap: 12px;
@@ -3633,6 +3694,15 @@ html:has(.tuning-bar:not([hidden])) {
   .map-frame .maplibregl-ctrl-group button {
     min-height: 44px;
     min-width: 44px;
+  }
+}
+
+/* A phone with no keyboard (touch only, no hover, narrow) has no use for the A/U/L/C switch, and
+   page.tsx turns the keys off there too, so no single-letter shortcut runs without its switch
+   (WCAG 2.1.4). The query is the page's PHONE_QUERY: keep them the same. */
+@media (max-width: 520px) and (pointer: coarse) and (hover: none) {
+  .letter-keys {
+    display: none;
   }
 }
 

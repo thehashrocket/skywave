@@ -92,6 +92,7 @@ import { useListenCount } from "@/lib/use-listen-count";
 import { useListenHistory, type ListenAt } from "@/lib/use-listen-history";
 import { historyStation, type HeldStation, type ListenDetails } from "@/lib/listen-history";
 import { forgetListenPress, noteListenPress, useListenTracking } from "@/lib/use-listen-tracking";
+import { eibiLanguageFor, firstPicks, regionForTimeZone } from "@/lib/first-picks";
 import { signalAsk, signalGroupAsk, type BeaconPick, type GroupAnswer, type Outcome } from "@/lib/reception";
 import { useRadio, type DecodedOrigin } from "@/lib/use-radio";
 import type { LatLon } from "@/lib/great-circle";
@@ -208,6 +209,14 @@ function saveTuning(t: { freqKhz: number; mode: Mode }) {
     /* ignore */
   }
 }
+
+/**
+ * A phone with no keyboard: touch only, no hover, narrow. globals.css hides the
+ * A/U/L/C switch there, so the keys are off there too: a single-letter shortcut
+ * never runs without its off switch in view (WCAG 2.1.4). Keep it the same as the CSS.
+ */
+const PHONE_QUERY = "(max-width: 520px) and (pointer: coarse) and (hover: none)";
+const onPhone = () => typeof window !== "undefined" && window.matchMedia?.(PHONE_QUERY).matches === true;
 
 function loadLetterKeys(): boolean {
   try {
@@ -1563,7 +1572,7 @@ export default function ListenPage() {
       return;
     }
     // Letters work on the mode radios too: only their arrows are their own.
-    const m = letterKeys ? modeForKey(e) : undefined;
+    const m = letterKeys && !onPhone() ? modeForKey(e) : undefined;
     if (!m || keepsLetterKeys(e.target)) return;
     e.preventDefault();
     // A held key, or the mode already on, changes nothing, so it isn't a listener
@@ -1834,6 +1843,22 @@ export default function ListenPage() {
   const askableEibi = useMemo(() => eibiSchedule?.filter((b) => !stationNamed(b.station)?.priyom), [eibiSchedule]);
   // The server-corrected minute (D14), the one clock everything "on now" reads.
   const clock = sun?.at ?? null;
+  // "Scheduled now" under Listen until the visit's first audio (analytics review 2026-12-18): a
+  // few voice broadcasts the schedule lists now, aimed where the browser's clock says the listener
+  // is, in their language first. Only once the page has its clock, so the server render has none.
+  const picks = useMemo(() => {
+    if (!searchSchedule || clock === null) return [];
+    let tz: string | undefined;
+    try {
+      tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    } catch {
+      tz = undefined;
+    }
+    return firstPicks(searchSchedule.broadcasts, clock, searchSchedule.season, {
+      region: regionForTimeZone(tz),
+      lang: eibiLanguageFor(typeof navigator === "undefined" ? undefined : navigator.language),
+    });
+  }, [searchSchedule, clock]);
   // Where the audio comes from, for which of a shared frequency's stations leads (#115):
   // while a receiver plays, its listed position only (none if the list doesn't say, or
   // it's typed in); with nothing playing, the region Find a station is filtered to. A
@@ -2316,11 +2341,12 @@ export default function ListenPage() {
       {!waterfallOpen && (
         <p className="console-intro" data-echo={statusEcho !== null || undefined}>
           <span aria-hidden={!onDefaultTuning || undefined}>
-            Shortwave and ham radio through volunteer receivers around the world. Press Listen: the dial is on 10,000
-            kHz, where the WWV time signal usually is.
+            Shortwave and ham radio, live through receivers that volunteers run around the world. Press Listen for
+            10,000 kHz, where WWV in Colorado usually ticks off the seconds and reads out the time each minute.
           </span>
           <span aria-hidden={onDefaultTuning || undefined}>
-            Shortwave and ham radio through volunteer receivers around the world. Press Listen to hear this frequency.
+            Shortwave and ham radio, live through receivers that volunteers run around the world. Press Listen to hear
+            what&apos;s on this frequency.
           </span>
           {statusEcho !== null && (
             <span
@@ -2335,6 +2361,28 @@ export default function ListenPage() {
             </span>
           )}
         </p>
+      )}
+      {!waterfallOpen && picks.length > 0 && (
+        <div className="first-picks" role="group" aria-labelledby="first-picks-label">
+          <span id="first-picks-label" className="first-picks-label">
+            Scheduled now
+          </span>
+          {picks.map((p) => (
+            <button
+              key={`${p.khz}|${p.station}`}
+              type="button"
+              className="first-pick"
+              disabled={busy}
+              onClick={() => {
+                noteListenPress("picks", "auto");
+                pickBestAt(p.khz, p.mode, "browse", p.station);
+              }}
+            >
+              <span className="first-pick-station">{p.station}</span>
+              <span className="first-pick-khz">{khzText(p.khz)}</span>
+            </button>
+          ))}
+        </div>
       )}
 
       <section
