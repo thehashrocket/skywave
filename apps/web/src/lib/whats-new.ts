@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.86.0.0",
+    date: "2026-12-18",
+    title: "Stations to try, right under Listen",
+    body: "Before you start listening, a few stations scheduled right now show under Listen, picked for where you are and your language. One tap tunes the station and finds a receiver for it. On a phone, Listen now sits right under the name.",
+  },
+  {
     version: "0.85.0.0",
     date: "2026-12-14",
     title: "Keep listening past the hour",
