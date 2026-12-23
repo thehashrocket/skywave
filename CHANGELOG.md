@@ -2,6 +2,25 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.86.1.0] - 2026-12-22
+
+Ten fixes from a whole-repo review. The first three merged in #296 without a version; they are listed here with the seven in this release.
+
+### Fixed
+- **A fresh server instance has a receiver list while the list mirror is down.** Each Vercel instance kept the list only in memory, so one that started during a mirror outage answered `receivers.list` with an error (11 timeouts and 5 refused connections in 7 days of production logs) and Listen on Auto had nothing to pick from. Each good fetch is now saved to Vercel Runtime Cache, and an instance with no list reads that copy first: under 15 minutes old it is served with no mirror fetch, older (up to 24 hours) while a refresh runs behind. (#296)
+- **Pick best moves on from a receiver that sends garbage.** A `freq_offset` that isn't a number, or a short or non-I/Q audio frame, crashed the session with "Something broke in the radio service", which stops Pick best. Both now end as the receiver's `bad_rate` error, so the next receiver is tried. (#296)
+- **A numbers-station answer isn't dropped on a server with no Priyom copy.** "Did you hear it?" for a Priyom-scheduled station was silently refused on a fresh instance while Priyom was unreachable, though the copy shared in the database listed the slot. The shared copy is now used when it is under 24 hours old. (#296)
+- **No click after an audio dropout.** When the audio buffer ran dry late in a render block, the fade-out stopped at the block's end and the next block cut to silence. The fade now runs on to silence.
+- **Recently listened keeps this visit's listens when the browser's storage is full.** Where storage could be read but not written, each new listen replaced the last and a listen's length stuck at 30 seconds.
+- **"Show all" keeps keyboard focus in the list.** In Recently listened and the receiver table, focus fell to the top of the page; it now moves to the first row revealed.
+- **The mouse wheel tunes again after a refused frequency.** After a typed entry was refused and something else retuned, the wheel over the frequency scrolled the page instead of tuning.
+- **No "+1 more" for a station sharing with itself.** A station listed on two frequencies within 0.5 kHz of the dial (XSV Tianjin Radio on 16,808 and 16,808.5 kHz) was counted twice in the readout and on the waterfall.
+- **"Stops in N min." shows beside other status messages.** Any other message hid the warning and left Keep listening with no reason beside it.
+- **A share link with `rx=https://host` connects.** It was dialed without TLS on port 443. Links from Copy link were not affected.
+
+### Deploy
+- Either order. The radio service change (#296) is independent of the web app.
+
 ## [0.86.0.0] - 2026-12-18
 
 ### Added
