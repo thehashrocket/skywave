@@ -160,6 +160,17 @@ async def test_too_busy_while_streaming_ends_with_its_reason():
         await client.close()
 
 
+# Value: protects=a freq_offset the client can't use (not a number, nan, inf) is refused with a code and never reaches a SET mod line; fails_when=float() raises ValueError out of the handshake, or nan/inf is stored as the offset; why_new=freq_offset was parsed unguarded while the waterfall client guarded the same MSG; seam=none; no_claim=real Kiwi firmware (FakeKiwi sends the MSG)
+@pytest.mark.parametrize("value", ["abc", "nan", "inf", "-inf"])
+async def test_unusable_freq_offset_refused(value):
+    async with FakeKiwi(reject=f"MSG freq_offset={value}".encode()) as kiwi:
+        client = KiwiClient("127.0.0.1", kiwi.port, timeout_s=3)
+        with pytest.raises(KiwiError) as e:
+            await client.connect()
+        assert e.value.code == "bad_rate"
+        assert e.value.detail == "bad_freq_offset"
+
+
 @pytest.mark.parametrize("rate", ["1e12", "nan", "0"])
 async def test_unsupported_sample_rate_refused(rate):
     async with FakeKiwi(sample_rate=rate) as kiwi:

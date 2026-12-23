@@ -676,18 +676,6 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Priority:** P3
 **Depends on:** None
 
-### Share the last good receiver list across Vercel instances
-
-**What:** Keep the last good receiver list in Vercel Runtime Cache as well as in memory, so a Function instance that starts while the list mirror is down serves that list instead of "list failed", and instances don't each fetch the mirror on their own.
-
-**Why:** On Vercel each instance starts with an empty `receiverSource()` cache. An open page keeps its list through a failed refresh, so only a fresh page load on a cold instance during a mirror outage sees the error. Owner D5 (feat/vercel-deploy eng review, 2026-10-27): defer; revisit if logs show repeated mirror fetches or cold-instance list failures.
-
-**Context:** `apps/web/src/server/routers/receivers.ts` (`receiverSource`), `@vercel/functions` `getCache`.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ### Quick-tune buttons for the ham bands
 
 **What:** Static band-plan shortcuts in the web app, for example "20m voice 14.200 USB", "40m voice 7.150 LSB" and "FT8 14.074 USB". Each tunes a frequency and mode with no scanning.
@@ -878,6 +866,19 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Depends on:** none
 
 ## Completed
+
+### Share the last good receiver list across Vercel instances
+
+**What:** Keep the last good receiver list in Vercel Runtime Cache as well as in memory, so a Function instance that starts while the list mirror is down serves that list instead of "list failed", and instances don't each fetch the mirror on their own.
+
+**Why:** On Vercel each instance starts with an empty `receiverSource()` cache. An open page keeps its list through a failed refresh, so only a fresh page load on a cold instance during a mirror outage sees the error. Owner D5 (feat/vercel-deploy eng review, 2026-10-27): defer; revisit if logs show repeated mirror fetches or cold-instance list failures.
+
+**Context:** `apps/web/src/server/routers/receivers.ts` (`receiverSource`), `@vercel/functions` `getCache`.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+**Completed:** 2026-12-22. Production logged cold-instance list failures (11 timeouts and 5 refused connections to the mirror over 7 days), the trigger D5 named. `receiverSource` saves each good fetch to Runtime Cache and an instance with no list reads it first: a copy under 15 minutes old is served with no mirror fetch, an older one (up to 24 hours, `SHARED_MAX_AGE_MS`, the implementer's choice, not an owner ruling) while a refresh runs behind. No migration.
 
 ### Pick best: remember which station a run was ranked for (#61)
 
