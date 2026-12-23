@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import re
 import struct
 import time
@@ -172,6 +173,15 @@ def parse_msg(body: bytes) -> dict[str, str | None]:
         else:
             params[part] = None
     return params
+
+
+def finite_number(value: str) -> float | None:
+    """A finite number from a MSG value, or None: a hostile Kiwi can send anything."""
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def parse_snd(body: bytes) -> IQBlock:
@@ -630,7 +640,14 @@ class KiwiClient(KiwiConnection):
             elif name == "sample_rate" and value:
                 self.info.sample_rate = self._checked_rate(value)
             elif name == "freq_offset" and value:
-                self.info.freq_offset_khz = float(value)
+                offset = finite_number(value)
+                if offset is None:
+                    # A wrong offset tunes the wrong frequency, so it isn't
+                    # skipped; coded, so the page tries another receiver.
+                    raise KiwiError(
+                        "bad_rate", f"{self.host} sent settings we can't use.", detail="bad_freq_offset"
+                    )
+                self.info.freq_offset_khz = offset
             elif name == "version_maj":
                 self.info.version = value
             elif len(self.info.extra) < MAX_EXTRA_KEYS:
@@ -703,7 +720,14 @@ class KiwiClient(KiwiConnection):
                 raise self._stopped() from e
             tag = frame[:3]
             if tag == b"SND":
-                block = parse_snd(frame[3:])
+                try:
+                    block = parse_snd(frame[3:])
+                except ValueError as e:
+                    # The receiver's fault, not ours: coded, so the page tries
+                    # another receiver instead of blaming the service.
+                    raise KiwiError(
+                        "bad_rate", f"{self.host} sent audio we can't play.", detail="bad_snd_frame"
+                    ) from e
                 got += block.samples.size
                 if got < needed and overdue:
                     raise self._stopped()

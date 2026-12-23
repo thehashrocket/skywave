@@ -148,6 +148,31 @@ def test_receiver_sending_no_usable_audio_times_out(fake):
     assert "stopped sending audio" in statuses[-1]["message"]
 
 
+# Value: protects=a malformed answer from a receiver (a MSG value that isn't a number, a short or non-I/Q SND frame) ends as that receiver's coded error, so Pick best tries the next one and the receiver log doesn't count it as the service's fault; fails_when=the ValueError reaches the session's catch-all and the status is the uncoded "Something broke in the radio service"; why_new=only refusals and timeouts were covered, garbage values crashed the session; seam=none; no_claim=what real Kiwi firmware sends (FakeKiwi stands in), nor the page's side of Pick best
+@pytest.mark.timeout(10)
+@pytest.mark.parametrize(
+    "fake",
+    [
+        pytest.param(dict(reject=b"MSG freq_offset=abc"), id="freq_offset not a number"),
+        pytest.param(dict(reject=b"MSG freq_offset=nan"), id="freq_offset nan"),
+        pytest.param(dict(drop_after=3, last_words=b"SND\x00\x00\x00"), id="short SND frame"),
+        pytest.param(dict(drop_after=3, last_words=b"SND" + bytes(80)), id="SND frame not I/Q"),
+    ],
+)
+def test_garbage_from_a_receiver_is_a_coded_receiver_error(fake, caplog):
+    def body(kiwi):
+        app = create_app(settings(), client_factory=partial(KiwiClient, timeout_s=3))
+        with TestClient(app).websocket_connect("/ws", headers=ORIGIN) as ws:
+            ws.send_text(tune_msg(kiwi.port))
+            return until_state(ws, "error", "stopped")
+
+    statuses = run_with_fake(body, **fake)
+    assert statuses[-1]["state"] == "error"
+    assert statuses[-1]["code"] == "bad_rate"
+    assert "radio service" not in statuses[-1]["message"]
+    assert "listen session crashed" not in caplog.text
+
+
 # Value: protects=a healthy receiver with occasional empty blocks keeps playing past timeout_s; fails_when=the deadline never resets or counts empty blocks against a real stream; why_new=no test ran longer than timeout_s with empties mixed in; seam=none; no_claim=how often real Kiwis send empty blocks
 @pytest.mark.timeout(10)
 def test_deadline_resets_while_real_audio_arrives():

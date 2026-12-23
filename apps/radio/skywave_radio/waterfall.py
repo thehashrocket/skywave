@@ -21,7 +21,6 @@ Protocol notes, cross-checked against jks-prv/kiwiclient and live Kiwis
 from __future__ import annotations
 
 import asyncio
-import math
 import struct
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -29,7 +28,7 @@ from dataclasses import dataclass
 import numpy as np
 from websockets.protocol import State
 
-from .kiwi import MAX_EXTRA_KEYS, KiwiConnection, KiwiError, parse_msg
+from .kiwi import MAX_EXTRA_KEYS, KiwiConnection, KiwiError, finite_number, parse_msg
 
 WF_BINS = 1024
 MAX_ZOOM = 14
@@ -146,11 +145,11 @@ class WaterfallClient(KiwiConnection):
         for name, value in params.items():
             self._check_refusal(name, value)
             if name == "freq_offset" and value:
-                offset = _number(value)
+                offset = finite_number(value)
                 if offset is not None:
                     self.info.freq_offset_khz = offset
             elif name == "bandwidth" and value:
-                bandwidth = _number(value)
+                bandwidth = finite_number(value)
                 # A Kiwi samples at most about 32 MHz; anything else is junk.
                 if bandwidth is not None and MIN_BANDWIDTH_KHZ <= bandwidth / 1000 <= MAX_BANDWIDTH_KHZ:
                     self.bandwidth_khz = bandwidth / 1000
@@ -262,11 +261,3 @@ class WaterfallClient(KiwiConnection):
             self._handle_msg(parse_msg(data[4:]))
         return data
 
-
-def _number(value: str) -> float | None:
-    """A finite number from a MSG value, or None: a hostile Kiwi can send anything."""
-    try:
-        number = float(value)
-    except ValueError:
-        return None
-    return number if math.isfinite(number) else None

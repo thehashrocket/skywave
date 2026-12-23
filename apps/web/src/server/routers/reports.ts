@@ -632,6 +632,26 @@ async function pickPriyom(
   return fresh(newest) ? newest!.transmissions : null;
 }
 
+/**
+ * The Priyom copy a numbers-station answer is checked against: this server's own
+ * (getPriyomSchedule, as before), and when it has none (a fresh server while Priyom
+ * is down or slow) the one every instance shares in the database (readPriyomFeed,
+ * #147), so the answer isn't dropped though a copy lists the slot. The shared copy
+ * counts only when fetched within PRIYOM_VOUCH_MS of `now`, the same age limit a
+ * pick station's check uses. Null when neither can be had.
+ */
+async function answerPriyom(db: Db, now: number): Promise<readonly PriyomTx[] | null> {
+  const own = await getPriyomSchedule();
+  if (own) return own.transmissions;
+  try {
+    const shared = await readPriyomFeed(db);
+    return shared && now - shared.fetchedAt <= PRIYOM_VOUCH_MS ? shared.transmissions : null;
+  } catch (error) {
+    console.warn("reports: couldn't read the shared Priyom copy for an answer:", error);
+    return null;
+  }
+}
+
 /** How long a report waits for a cold server's schedule load before refusing its pick station (owner, run 18). */
 export const PICK_SCHEDULE_WAIT_MS = 1_000;
 
@@ -740,13 +760,14 @@ function stationColumns(
  * when the station wasn't on the air there.
  */
 async function signalColumns(
+  db: Db,
   slug: string,
   freqKhz: number,
   slotStartMs: number | undefined,
   now: number,
 ): Promise<{ txDetail: string; slot?: number } | null> {
   const designated = findStation(slug)?.priyom;
-  const priyom = designated !== undefined ? ((await getPriyomSchedule())?.transmissions ?? null) : null;
+  const priyom = designated !== undefined ? await answerPriyom(db, now) : null;
   const channel = signalChannel(slug, freqKhz, slotStartMs, priyom, now);
   if (channel === null) return null;
   if (designated === undefined) return { txDetail: String(channel) };
@@ -788,7 +809,7 @@ export const reportsRouter = router({
         return { accepted: false };
       slot = slotStartMs;
     } else if (input.txKind === "signal") {
-      const columns = await signalColumns(input.txName, freqKhz, slotStartMs, now);
+      const columns = await signalColumns(ctx.db, input.txName, freqKhz, slotStartMs, now);
       if (!columns) return { accepted: false };
       ({ txDetail: signalDetail, slot } = columns);
     } else {
@@ -880,16 +901,14 @@ export const reportsRouter = router({
     if (slugs.length < 2 || new Set(slugs).size !== slugs.length) return { accepted: false };
     const outcomes = groupOutcomes(slugs, answer);
     if (!outcomes || outcomes.length === 0) return { accepted: false };
-    const columns = await Promise.all(stations.map((s) => signalColumns(s.slug, freqKhz, s.slotStartMs, now)));
+    const columns = await Promise.all(stations.map((s) => signalColumns(ctx.db, s.slug, freqKhz, s.slotStartMs, now)));
     if (columns.some((c) => c === null)) return { accepted: false };
     // Exactly the stations the question names there, not a set the page chose. Priyom's
     // schedule only when a named station runs on it, as for one station's answer: a
     // WWV/WWVH answer mustn't wait on a fetch it doesn't need (up to 10 s on a fresh
     // server). So a Priyom station the page left out isn't seen here; none shares a
     // channel with a catalog station today.
-    const priyom = slugs.some((s) => findStation(s)?.priyom)
-      ? ((await getPriyomSchedule())?.transmissions ?? null)
-      : null;
+    const priyom = slugs.some((s) => findStation(s)?.priyom) ? await answerPriyom(ctx.db, now) : null;
     if (!askedTogether(slugs, freqKhz, priyom, now)) return { accepted: false };
     const served = await servedList();
     if (!served || !findReceiver(served, receiverHost, receiverPort)) return { accepted: false };

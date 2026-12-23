@@ -1191,6 +1191,24 @@ describe("a signal-station report (#101)", () => {
     expect(data).toMatchObject({ txName: "e11", slotStartMs: BigInt(SLOT) });
   });
 
+  // Value: protects=a numbers-station answer on a server with no Priyom copy of its own (a fresh instance while Priyom is down) is checked against the copy every instance shares in the database and kept, with its slot; a shared copy older than PRIYOM_VOUCH_MS, or a failed database read, declines it as before; fails_when=signalColumns reads only this server's in-memory copy and silently drops the answer though the shared row lists the slot, an old shared copy vouches, or a failed read throws; why_new=whole-repo review 2026-12-22: only a pick station's check read the shared copy; seam=getPriyomSchedule and readPriyomFeed mocked, console.warn spied; no_claim=that the shared row is written (signals.test covers recordPriyomFetch), or the shared-frequency question's path
+  it("keeps a numbers-station report from the shared Priyom copy when this server has none", async () => {
+    cache.priyom = null;
+    cache.priyomFeed = [e11Tx];
+    const { result, data } = await submit(e11);
+    expect(result).toEqual({ accepted: true });
+    expect(data).toMatchObject({ txName: "e11", slotStartMs: BigInt(SLOT) });
+
+    cache.priyomFeedAt = NOON - PRIYOM_VOUCH_MS - 60_000;
+    expect((await submit(e11)).result).toEqual({ accepted: false });
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(readPriyomFeed).mockRejectedValueOnce(new Error("db down"));
+    expect((await submit(e11)).result).toEqual({ accepted: false });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("shared Priyom copy for an answer"), expect.any(Error));
+    warn.mockRestore();
+  });
+
   // Value: protects=a numbers-station report is refused off its schedule: no slot, a slot Priyom doesn't list, another frequency, another station's transmission, one long over, one not started, or no schedule on the server; fails_when=the server takes a numbers-station answer it can't place in a real transmission; why_new=issue #101 acceptance (off-schedule time refused); seam=getPriyomSchedule mocked; no_claim=none
   it("declines a numbers-station report off Priyom's schedule", async () => {
     const no = async (input: ReportInput) => expect((await submit(input)).result).toEqual({ accepted: false });
