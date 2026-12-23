@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.86.1.0",
+    date: "2026-12-22",
+    title: "Fewer failed Listens, and a round of small fixes",
+    body: "Listen on Auto no longer fails when the public receiver list is briefly unreachable, and picking the best receiver moves on from one that sends bad audio instead of stopping. Audio dropouts no longer end in a click. Also fixed: “Stops in N min” hidden behind other messages, wheel tuning that stopped after a rejected frequency, “+1 more” shown for a single station, and Show all losing your place for keyboard users.",
+  },
+  {
     version: "0.86.0.0",
     date: "2026-12-18",
     title: "Stations to try, right under Listen",
