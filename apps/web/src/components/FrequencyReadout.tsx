@@ -173,6 +173,8 @@ export function FrequencyReadout({
     shown.current = freqKhz;
     setDraft(formatKhz(freqKhz));
     setInvalid(false);
+    // The typed text is gone with the draft: left set, the wheel would never tune again.
+    edited.current = false;
   }, [freqKhz, editing, invalid]);
 
   // Who's scheduled on the tuned frequency: not while an entry is refused, or

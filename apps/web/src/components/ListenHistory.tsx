@@ -1,7 +1,7 @@
 "use client";
 
 import { TabPanel, useTabTail } from "@/components/ListenTabs";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { findReceiver, type Receiver } from "@/lib/kiwi-list";
 import { durationText, historyStationText, type HistoryEntry } from "@/lib/listen-history";
 import { MODE_LABELS, type Mode } from "@/lib/radio-types";
@@ -40,6 +40,11 @@ export function ListenHistory({ entries, kept, receivers, freqKhz, mode, onSelec
   // The stamps' "now": ticks once a minute, so a stamp moves from weekday to date by itself.
   const now = useServerTick(60_000);
   const shown = all ? entries : entries.slice(0, HISTORY_SHOWN);
+  // Show all goes away once pressed: focus moves to the first row it revealed, not to the page.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (all) list.current?.children[HISTORY_SHOWN]?.querySelector<HTMLElement>("button")?.focus();
+  }, [all]);
 
   useTabTail("history", entries.length > 0 ? plural(entries.length, "listen", "listens") : "none yet");
 
@@ -65,7 +70,7 @@ export function ListenHistory({ entries, kept, receivers, freqKhz, mode, onSelec
           </p>
         ) : (
           <>
-            <ul className="presets-list history-list" aria-label="Listening history">
+            <ul className="presets-list history-list" aria-label="Listening history" ref={list}>
               {shown.map((e) => {
                 const current = Math.abs(e.freqKhz - freqKhz) < 0.005 && e.mode === mode;
                 const station = historyStationText(e);

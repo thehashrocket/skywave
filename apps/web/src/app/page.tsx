@@ -2675,10 +2675,12 @@ export default function ListenPage() {
           )}
           {/* The first wait says why Pick best is greyed, on screens with no hover too (owner, 2026-12-05 run 13). */}
           {linkWaiting && !linkRewait && !message && <span className="status-message">{linkWaitText}</span>}
-          {limitMinutes !== null && !message && (
+          {/* Beside another message too, shortened: Keep listening shows either way and needs its reason. */}
+          {limitMinutes !== null && (
             <span className="status-message">
-              Stops in {limitMinutes} min. Listens end after an hour so a tab left open doesn&rsquo;t hold a
-              volunteer&rsquo;s receiver.
+              Stops in {limitMinutes} min.
+              {!message &&
+                " Listens end after an hour so a tab left open doesn\u2019t hold a volunteer\u2019s receiver."}
             </span>
           )}
         </div>

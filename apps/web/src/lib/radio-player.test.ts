@@ -83,7 +83,30 @@ describe("radio-player worklet", () => {
     const tail = Array.from(out.slice(firstFade));
     expect(tail.every((s, i) => s > 0 && (i === 0 || s < tail[i - 1]!))).toBe(true);
 
-    expect(render(p).every((s) => s === 0)).toBe(true); // not re-primed yet
+    render(p); // the fade runs on into the next blocks (see the test below)
+    render(p);
+    expect(render(p).every((s) => s === 0)).toBe(true); // silent, and not re-primed yet
+    send(p, new Array(300).fill(0.5));
+    expect(render(p)[0]).toBeCloseTo(0.5, 5);
+  });
+
+  // Value: protects=an underrun that lands late in a 128-frame block keeps fading through the next blocks down to exact silence, so no step is heard; fails_when=the block after the underrun is written as zeros while the fade is still loud (a click of up to 0.95 of the last sample), or the fade never reaches 0; why_new=whole-repo review 2026-12-22: the fade stopped at the block's end; seam=none; no_claim=how the step sounds on real hardware, or the jump when audio resumes
+  it("carries an underrun's fade across render blocks instead of cutting to silence", () => {
+    const p = player();
+    // Enough to run dry about 120 frames into the third 128-frame block, so the fade has only a few frames of it.
+    send(p, new Array(378).fill(0.5));
+    render(p);
+    render(p);
+    const dry = render(p);
+    const last = dry[127]!;
+    expect(last).toBeGreaterThan(0.2); // the fade had only a few frames of this block
+    const next = render(p);
+    expect(next[0]!).toBeCloseTo(last * 0.95, 6);
+    const all = [...dry, ...next, ...render(p), ...render(p)];
+    const from = all.findIndex((s) => s < 0.5 - 1e-6);
+    for (let i = from + 1; i < all.length; i++) expect(Math.abs(all[i]! - all[i - 1]!)).toBeLessThan(0.03);
+    expect(all.at(-1)).toBe(0);
+    // Still waiting to re-prime, as before.
     send(p, new Array(300).fill(0.5));
     expect(render(p)[0]).toBeCloseTo(0.5, 5);
   });

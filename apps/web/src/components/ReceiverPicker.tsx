@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   byRank,
   covers,
@@ -270,6 +270,10 @@ export const ReceiverTable = memo(function ReceiverTable({
   }, [receivers, searchText, listQuery, onlyFree, onlyCovering, listFreqKhz, sort, sortSun]);
 
   const shown = showAll ? rows : rows.slice(0, PAGE);
+  // Show all goes away once pressed: focus moves to the first row it revealed, not to the page.
+  useEffect(() => {
+    if (showAll) tableRef.current?.tBodies[0]?.rows[PAGE]?.querySelector<HTMLElement>("button")?.focus();
+  }, [showAll]);
   const currentKey = current && receiverKey(current);
   // The service lowercases the host it plays; the list may not. The held mark never goes on this page's own row.
   const currentHeldKey = current && noiseKey(current);

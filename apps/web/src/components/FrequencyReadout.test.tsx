@@ -191,6 +191,21 @@ describe("FrequencyReadout stepping", () => {
     expect(wheel({ deltaY: -100 }).defaultPrevented).toBe(false); // left and came back: wait again
   });
 
+  // Value: protects=after a refused entry is replaced by a tune from elsewhere, the wheel tunes again; fails_when=the "typed something" flag outlives the text it was about, so every later wheel scrolls the page instead; why_new=whole-repo review 2026-12-22; seam=fake timers; no_claim=real wheel hardware
+  it("tunes by wheel again after a refused entry gives way to another tune", () => {
+    const onChange = vi.fn();
+    const view = render(<FrequencyReadout freqKhz={10_000} onChange={onChange} step={5} />);
+    act(() => input().focus());
+    fireEvent.change(input(), { target: { value: "abc" } });
+    act(() => input().blur());
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+    view.rerender(<FrequencyReadout freqKhz={9_600} onChange={onChange} step={5} />);
+    onChange.mockClear();
+    rest();
+    expect(wheel({ deltaY: -100 }).defaultPrevented).toBe(true);
+    expect(onChange).toHaveBeenLastCalledWith(9_605);
+  });
+
   // Value: protects=a notch tunes one step (up is up) without scrolling the page, Shift takes ten (also sideways), several notches before a re-render count on from each other, and a focused box (clicked or tabbed into) tunes at once and shows the new number; fails_when=the listener is passive, the direction is inverted, Shift is ignored, a notch re-reads the stale prop, focus doesn't arm it, or the focused box keeps the old number; why_new=wheel tuning (and the review's stale-number bug); seam=fake timers; no_claim=real wheel hardware
   it("steps by notch, ten with Shift, and tunes at once when focused", () => {
     const onChange = vi.fn();

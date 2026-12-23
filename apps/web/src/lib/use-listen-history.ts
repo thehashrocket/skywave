@@ -52,6 +52,8 @@ export function useListenHistory(
 ): ListenHistory {
   const [entries, setEntries] = useState<readonly HistoryEntry[]>([]);
   const [kept, setKept] = useState(true);
+  // Storage reads but a write failed (full): it no longer holds this tab's list.
+  const unkept = useRef(false);
   // This tab's list: what storage held at the last read or write, and the whole list where storage can't be read.
   const listRef = useRef<readonly HistoryEntry[]>([]);
   const detailsRef = useRef(details);
@@ -65,7 +67,8 @@ export function useListenHistory(
     const onStorage = (e: StorageEvent) => {
       if (e.key !== null && e.key !== HISTORY_KEY) return;
       const now = readHistory();
-      if (!now) return;
+      // Once a write has failed, storage is behind this tab's list: keep ours.
+      if (!now || unkept.current) return;
       listRef.current = now;
       setEntries(now);
     };
@@ -75,12 +78,19 @@ export function useListenHistory(
 
   /** Applies a change to the list as stored now (another tab may have added to it), and keeps it. */
   const change = useCallback((f: (list: readonly HistoryEntry[]) => readonly HistoryEntry[]) => {
-    const before = readHistory() ?? listRef.current;
+    // After a failed write, storage holds an older list than this tab's: a change
+    // made to that one would drop this visit's entries and freeze a listen's length.
+    const before = (unkept.current ? null : readHistory()) ?? listRef.current;
     const next = f(before);
     if (next === before) return;
     listRef.current = next;
     setEntries(next);
-    if (!writeHistory(next)) setKept(false);
+    if (writeHistory(next)) {
+      unkept.current = false;
+    } else {
+      unkept.current = true;
+      setKept(false);
+    }
   }, []);
 
   const clear = useCallback(() => change(() => []), [change]);

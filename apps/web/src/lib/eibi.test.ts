@@ -16,6 +16,7 @@ import {
   seasonFor,
   seasonLong,
   seasonStartMs,
+  listedOn,
   shortLabel,
   speaks,
   stationLine,
@@ -320,6 +321,13 @@ describe("EiBi schedule", () => {
   // Value: protects=a season row standing in for Priyom's says so in words on both surfaces (owner, #148): "E11 (unconfirmed)" on the waterfall, "(season schedule, not confirmed)" on the readout line; fails_when=the mark is dropped or turned into a bare symbol nothing explains; why_new=owner's waterfall wording; seam=none; no_claim=how the canvas fits the longer label
   it("marks an unconfirmed row in words", () => {
     const e11 = b({ station: "E11", lang: "E", unconfirmed: true });
+    // Value: protects=a station listed on two frequencies within MATCH_KHZ of the dial (XSV Tianjin Radio on 16,808 and 16,808.5 kHz) is named once, with no "+1 more" for itself, while a different station or language sharing the dial still counts; fails_when=stationLine or shortLabel counts listedOn's rows as they come; why_new=whole-repo review 2026-12-22 (56 such pairs in the bundled schedule); seam=none; no_claim=listedOn itself, which still returns both rows for the server's checks
+    const tianjin = [b({ khz: 16_808, station: "XSV Tianjin Radio", lang: "-TY" }), b({ khz: 16_808.5, station: "XSV Tianjin Radio", lang: "-TY" })];
+    expect(listedOn(tianjin, 16_808.25, Date.UTC(2026, 0, 1, 12))).toHaveLength(2);
+    expect(stationLine(tianjin)?.text).not.toContain("more");
+    expect(stationLine(tianjin)?.all.split("\n")).toHaveLength(1);
+    expect(shortLabel(tianjin)).toBe("XSV Tianjin Radio");
+    expect(stationLine([...tianjin, b({ khz: 16_808, station: "Other" })])?.text).toContain("+1 more");
     expect(shortLabel([e11])).toBe("E11 (unconfirmed)");
     expect(shortLabel([e11, b({ station: "BBC" })])).toBe("E11 (unconfirmed) +1");
     expect(stationLine([e11])!.text).toBe("E11 · English (season schedule, not confirmed)");
