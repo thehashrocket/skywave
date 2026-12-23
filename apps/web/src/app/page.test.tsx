@@ -1927,6 +1927,17 @@ describe("ListenPage", () => {
     fireEvent.click(button);
     expect(radio.keepListening).toHaveBeenCalledTimes(1);
 
+    // Value: protects=the warning still says when listening stops while another status message shows, so Keep listening is never offered with no reason beside it; fails_when=any status message hides "Stops in N min." and leaves the bare button; why_new=whole-repo review 2026-12-22; seam=useRadio mocked, a status message stands in for a Pick best note or a refusal; no_claim=how the two lines wrap on a phone
+    radio.status = { state: "listening", host: "kiwi.example", port: 8073, message: "Back on kiwi.example." };
+    view.rerender(<ListenPage />);
+    expect(live.textContent).toContain("Back on kiwi.example.");
+    expect(live.textContent).toContain("Stops in 5 min.");
+    expect(live.textContent).not.toContain("Listens end after an hour");
+    expect(screen.getByRole("button", keep)).toBeTruthy();
+    radio.status = { state: "listening", host: "kiwi.example", port: 8073 };
+    view.rerender(<ListenPage />);
+    expect(live.textContent).toContain("Listens end after an hour");
+
     // The service moved the end out: the warning goes.
     radio.sessionEndsAt = Date.now() + 60 * 60_000;
     view.rerender(<ListenPage />);

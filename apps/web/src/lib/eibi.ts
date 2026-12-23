@@ -484,11 +484,25 @@ export function describe(b: Broadcast, names?: PlaceNames): string {
 
 
 /**
+ * Each station and language once, the first kept: a station listed on two
+ * frequencies within MATCH_KHZ of the dial (16,808 and 16,808.5 kHz) comes
+ * from `listedOn` twice, and would be counted as sharing with itself.
+ */
+function distinctListings<B extends Broadcast>(broadcasts: readonly B[]): B[] {
+  const seen = new Set<string>();
+  return broadcasts.filter((b) => {
+    const key = `${b.station}\n${b.lang}`;
+    return seen.has(key) ? false : (seen.add(key), true);
+  });
+}
+
+/**
  * A label short enough to sit over a waterfall: the first station's name and
  * how many others share the frequency ("Voice of Turkey +1"), without the
  * languages, which the readout gives for the tuned one. Null if nothing is.
  */
-export function shortLabel(broadcasts: readonly Broadcast[]): string | null {
+export function shortLabel(listed: readonly Broadcast[]): string | null {
+  const broadcasts = distinctListings(listed);
   const first = broadcasts[0];
   if (!first) return null;
   // A row standing in for Priyom's: "E11 (unconfirmed)", the readout's mark shortened
@@ -507,7 +521,8 @@ export type StationLine = { text: string; all: string; station: string };
  * A line for what's scheduled on a frequency: the first broadcast, and how
  * many more share it. Null if nothing is.
  */
-export function stationLine(broadcasts: readonly Broadcast[], names?: PlaceNames): StationLine | null {
+export function stationLine(listed: readonly Broadcast[], names?: PlaceNames): StationLine | null {
+  const broadcasts = distinctListings(listed);
   const first = broadcasts[0];
   if (!first) return null;
   const more = broadcasts.length - 1;

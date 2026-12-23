@@ -52,8 +52,9 @@ export function parseShareLink(search: string): SharedTuning | null {
   if (isMode(m)) out.mode = m;
   const rx = q.get("rx");
   if (rx) {
-    const secure = q.get("tls") === "1";
     const parsed = parseReceiver(rx);
+    // A hand-written rx=https://host says it as plainly as tls=1: without this it was dialed ws:// on 443.
+    const secure = q.get("tls") === "1" || parsed.secure === true;
     const port = Number(parsed.port ?? "8073");
     if (
       parsed.host &&

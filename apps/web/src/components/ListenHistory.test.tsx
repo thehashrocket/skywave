@@ -74,6 +74,8 @@ describe("ListenHistory", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(HISTORY_SHOWN);
     fireEvent.click(screen.getByRole("button", { name: "Show all 30" }));
     expect(screen.getAllByRole("listitem")).toHaveLength(30);
+    // Value: protects=Show all hands keyboard focus to the first row it revealed; fails_when=the pressed button unmounts and focus falls to the page top; why_new=whole-repo review 2026-12-22; seam=jsdom focus; no_claim=screen readers' announcement
+    expect(document.activeElement).toBe(within(screen.getAllByRole("listitem")[HISTORY_SHOWN]!).getAllByRole("button")[0]);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear history" }));
     expect(p.onClear).not.toHaveBeenCalled();

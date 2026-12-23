@@ -53,6 +53,15 @@ class RadioPlayer extends AudioWorkletProcessor {
     }
   }
 
+  /** Fills `out` from `from` with the last sample dying away, to exact silence once inaudible. */
+  fade(out, from) {
+    for (let j = from; j < out.length; j++) {
+      this.lastSample *= 0.95;
+      if (Math.abs(this.lastSample) < 1e-5) this.lastSample = 0;
+      out[j] = this.lastSample;
+    }
+  }
+
   process(_inputs, outputs) {
     const out = outputs[0][0];
     if (!out) return true;
@@ -62,7 +71,9 @@ class RadioPlayer extends AudioWorkletProcessor {
       if (this.fill >= target) {
         this.primed = true;
       } else {
-        out.fill(0);
+        // An underrun's fade can end mid-block: carry it on here, or the
+        // next block's jump to silence is the click the fade was for.
+        this.fade(out, 0);
         return true;
       }
     }
@@ -80,10 +91,7 @@ class RadioPlayer extends AudioWorkletProcessor {
     for (let i = 0; i < out.length; i++) {
       if (this.fill < 2) {
         // Underrun: fade the last sample out instead of clicking, then wait.
-        for (let j = i; j < out.length; j++) {
-          this.lastSample *= 0.95;
-          out[j] = this.lastSample;
-        }
+        this.fade(out, i);
         this.primed = false;
         break;
       }

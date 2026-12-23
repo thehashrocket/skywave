@@ -27,6 +27,10 @@ describe("parseShareLink", () => {
   });
 
   it("drops what it can't use", () => {
+    // Value: protects=a hand-written rx=https://host (or wss://) is dialed securely on 443, like the same address with tls=1; fails_when=the scheme sets the port to 443 but secure stays false, so the service dials ws:// on 443 and the receiver never connects; why_new=whole-repo review 2026-12-22; seam=none; no_claim=links Copy link writes (they use tls=1), or what the radio service does with it
+    expect(parseShareLink("?rx=https%3A%2F%2FKiwi.Example")?.receiver).toEqual({ host: "kiwi.example", port: 443, secure: true });
+    expect(parseShareLink("?rx=wss%3A%2F%2Fkiwi.example%3A8443")?.receiver).toEqual({ host: "kiwi.example", port: 8443, secure: true });
+    expect(parseShareLink("?rx=http%3A%2F%2Fkiwi.example%3A8073")?.receiver).toEqual({ host: "kiwi.example", port: 8073, secure: false });
     expect(parseShareLink("?f=99999&m=fm&rx=bad%20host")).toBeNull();
     expect(parseShareLink("?f=abc")).toBeNull();
     expect(parseShareLink("?rx=kiwi.example:70000")).toBeNull();

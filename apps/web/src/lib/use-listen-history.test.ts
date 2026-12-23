@@ -134,6 +134,22 @@ describe("useListenHistory", () => {
     expect(result.current.entries).toEqual([]);
   });
 
+  // Value: protects=where storage reads but won't write (full), this visit's listens stay in the list and a listen's length keeps counting; fails_when=each change starts again from the older stored list, so a new listen replaces the last one and seconds stay at 30; why_new=whole-repo review 2026-12-22: only fully blocked storage was covered; seam=Storage.prototype.setItem stubbed to throw; no_claim=which browsers fill up, or other tabs' changes after the failed write (ignored until a write succeeds)
+  it("keeps this visit's listens when storage reads but won't write", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    const { result, rerender } = mount({ status: playing(), heard: true });
+    act(() => vi.advanceTimersByTime(HISTORY_MIN_MS));
+    expect(result.current.kept).toBe(false);
+    expect(result.current.entries).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(150_000));
+    expect(result.current.entries[0]!.seconds).toBe(150); // the minute updates at 90 s and 150 s
+    rerender({ status: playing({ freqKhz: 6_000 }), heard: true });
+    act(() => vi.advanceTimersByTime(HISTORY_MIN_MS));
+    expect(result.current.entries.map((e) => e.freqKhz)).toEqual([6_000, 9_535]);
+  });
+
   // Value: protects=the page works where storage is blocked and says history isn't kept; fails_when=blocked storage throws from the hook or the list stays empty this visit; why_new=new key; seam=Storage.prototype stubbed to throw; no_claim=which browsers block
   it("keeps this visit's listens in memory where storage is blocked", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {

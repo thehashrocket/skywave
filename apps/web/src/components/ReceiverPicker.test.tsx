@@ -259,6 +259,8 @@ describe("ReceiverTable", () => {
     expect(screen.getAllByRole("row")).toHaveLength(51); // plus the header
     fireEvent.click(screen.getByRole("button", { name: "Show all 60" }));
     expect(screen.getAllByRole("row")).toHaveLength(61);
+    // Value: protects=Show all hands keyboard focus to the first row it revealed; fails_when=the pressed button unmounts and focus falls to the page top; why_new=whole-repo review 2026-12-22; seam=jsdom focus; no_claim=screen readers' announcement
+    expect(document.activeElement).toBe(within(screen.getAllByRole("row")[51]!).getByRole("button"));
   });
 });
 
