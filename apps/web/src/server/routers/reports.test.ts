@@ -143,7 +143,7 @@ type Where = Record<string, unknown> & { createdAt: { gte: Date } };
 /**
  * An in-memory ReceptionReport table that answers count() and groupBy() the
  * way Prisma would for these filters (equality, null for an empty column,
- * `{ in: [...] }`, `{ not: null }`).
+ * `{ in: [...] }`, `{ not: null }`, a `{ gte, lte }` range).
  */
 function setup() {
   const rows: Row[] = [];
@@ -155,6 +155,8 @@ function setup() {
           const got = r[k as keyof Row] ?? null;
           if (v !== null && typeof v === "object" && "in" in v) return (v.in as unknown[]).includes(got);
           if (v !== null && typeof v === "object" && "not" in v) return got !== v.not;
+          if (v !== null && typeof v === "object" && "gte" in v && "lte" in v)
+            return typeof got === "number" && got >= (v.gte as number) && got <= (v.lte as number);
           return got === v;
         }),
     );
@@ -238,6 +240,11 @@ describe("reports.submit", () => {
     await expect(caller.reports.submit({ ...valid, receiverHost: "kiwi.example.org" })).resolves.toEqual({
       accepted: false,
     });
+    // Value: protects=a 10 Hz nudge of the dial is still the same channel for the 30-minute limit, up to the 0.5 kHz a station is matched within; fails_when=the limit compares the exact frequency, so the same listener answers twice about one station; why_new=whole-repo review 2026-12-22; seam=in-memory db + fake clock; no_claim=two different EiBi stations listed within 0.5 kHz of each other, which now share the limit
+    for (const nudge of [0.01, -0.01, 0.5])
+      await expect(caller.reports.submit({ ...valid, freqKhz: valid.freqKhz + nudge })).resolves.toEqual({
+        accepted: false,
+      });
     await expect(caller.reports.submit({ ...valid, freqKhz: 9_590 })).resolves.toEqual({ accepted: true });
     await expect(caller.reports.submit({ ...valid, receiverPort: 8074 })).resolves.toEqual({ accepted: true });
     expect(receptionReport.create).toHaveBeenCalledTimes(3);

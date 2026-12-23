@@ -5,7 +5,8 @@
 #   command="/home/deploy/skywave/deploy/forced-command.sh",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty ssh-ed25519 AAAA... github-actions
 #
 # The client's command line arrives in SSH_ORIGINAL_COMMAND and is used only as
-# a branch name, so a leaked key can redeploy a branch and nothing else.
+# a branch name or a full commit id (which deploy.sh takes only if it is on
+# main), so a leaked key can redeploy a branch or a main commit and nothing else.
 set -euo pipefail
 
 branch="${SSH_ORIGINAL_COMMAND:-main}"

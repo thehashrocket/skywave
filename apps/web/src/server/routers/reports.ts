@@ -548,8 +548,8 @@ async function answersWhere(db: Db, where: ReportWhere): Promise<number> {
  * the bound on what a flood with fresh listener ids adds to one receiver's
  * data holds however answers are grouped (#150 review; a group then costs
  * its station count); and none in SAME_CHANNEL_MS matching `sameChannel`
- * (this listener, receiver and frequency, plus the kind and names the caller
- * adds). `rows` is how many rows this answer would add.
+ * (this listener and receiver, a frequency within MATCH_KHZ, plus the kind and
+ * names the caller adds). `rows` is how many rows this answer would add.
  */
 async function withinLimits(
   db: Db,
@@ -564,7 +564,16 @@ async function withinLimits(
     answersWhere(db, { listenerId, createdAt: { gte: hourAgo } }),
     db.receptionReport.count({ where: { receiverHost, receiverPort, createdAt: { gte: hourAgo } } }),
     db.receptionReport.count({
-      where: { listenerId, receiverHost, receiverPort, freqKhz, ...sameChannel, createdAt: { gte: new Date(now - SAME_CHANNEL_MS) } },
+      // Within MATCH_KHZ, as the station itself is matched: an exact frequency let a
+      // 10 Hz nudge of the dial file a second answer about the same station.
+      where: {
+        listenerId,
+        receiverHost,
+        receiverPort,
+        freqKhz: { gte: freqKhz - MATCH_KHZ, lte: freqKhz + MATCH_KHZ },
+        ...sameChannel,
+        createdAt: { gte: new Date(now - SAME_CHANNEL_MS) },
+      },
     }),
   ]);
   return lastHour < REPORTS_PER_HOUR && receiverHour + rows <= RECEIVER_REPORTS_PER_HOUR && sameCount === 0;

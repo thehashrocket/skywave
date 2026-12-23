@@ -11,7 +11,8 @@ import { saveRbnDays } from "@/server/routers/beacons";
  * were missing and none could be saved, so Vercel's cron log shows it.
  */
 export const dynamic = "force-dynamic";
-// Up to RBN_BACKFILL_PER_RUN files of about 6 MB, each allowed 60 s.
+// Up to RBN_BACKFILL_PER_RUN files of about 6 MB, each allowed 120 s; saveRbnDays
+// starts none past RBN_RUN_BUDGET_MS, so the last one finishes inside this.
 export const maxDuration = 300;
 
 export async function GET(request: Request): Promise<Response> {

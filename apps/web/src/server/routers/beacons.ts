@@ -462,12 +462,20 @@ export async function saveSkimmerDay({
 export const RBN_BACKFILL_PER_RUN = 4;
 
 /**
+ * How long into a cron run a new download may still start. The route has 300 s
+ * (maxDuration) and one download may take RBN_TIMEOUT_MS (120 s) and then be
+ * counted and saved, so a download started later than this could be cut off
+ * mid-save; what's left waits for the next run.
+ */
+export const RBN_RUN_BUDGET_MS = 150_000;
+
+/**
  * Saves RBN's counts for yesterday (once its file is up) and any of the
  * RBN_USUAL_DAYS days before that aren't saved yet (#273), for the Vercel
  * cron: a day no visitor asked for would otherwise never be saved. One range
  * read finds the missing days; they're downloaded newest first, at most
- * RBN_BACKFILL_PER_RUN per run, and a day that fails is reported and left
- * for the next run without stopping the rest.
+ * RBN_BACKFILL_PER_RUN per run and none started past RBN_RUN_BUDGET_MS, and a
+ * day that fails is reported and left for the next run without stopping the rest.
  */
 export async function saveRbnDays({
   fetchImpl = (...args) => fetch(...args),
@@ -485,7 +493,11 @@ export async function saveRbnDays({
   const missing = days.filter((d) => !have.has(d));
   const saved: string[] = [];
   const failed: { day: string; reason: string }[] = [];
+  const startedAt = now();
+  let tried = 0;
   for (const day of missing.slice(0, RBN_BACKFILL_PER_RUN)) {
+    if (now() - startedAt > RBN_RUN_BUDGET_MS) break;
+    tried++;
     try {
       await store.save(await downloadRbnDay(day, fetchImpl));
       saved.push(day);
@@ -493,7 +505,7 @@ export async function saveRbnDays({
       failed.push({ day, reason: error instanceof Error ? error.message : String(error) });
     }
   }
-  return { saved, failed, kept: have.size, left: missing.slice(RBN_BACKFILL_PER_RUN) };
+  return { saved, failed, kept: have.size, left: missing.slice(tried) };
 }
 
 /** The one RBN source for this server: `beacons.rbn` serves it, and `reports.submit` records it. */

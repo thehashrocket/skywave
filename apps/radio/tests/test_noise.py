@@ -194,6 +194,41 @@ def test_the_store_forgets_samples_older_than_the_window():
     assert rows == day - WINDOW_DAYS + 1
 
 
+# Value: protects=a store whose database can't be opened says so in the log once, and every read after it (and any already waiting) fails at once instead of sitting in a queue nobody reads; samples are dropped quietly; fails_when=the thread dies outside its try with nothing logged and each GET /noise waits out its 5 s timeout, or a waiting read is never answered; why_new=whole-repo review 2026-12-22: sqlite3.connect was outside the try; seam=NOISE_DB under a directory that doesn't exist; no_claim=a crash mid-write on a real volume
+def test_a_store_that_cannot_open_its_file_fails_reads_at_once(tmp_path, caplog):
+    with caplog.at_level("ERROR"):
+        store = NoiseStore(str(tmp_path / "missing-dir" / "noise.sqlite3"))
+        store._thread.join(5)
+    assert not store._thread.is_alive()
+    assert "noise store thread crashed" in caplog.text
+    started = time.monotonic()
+    with pytest.raises(RuntimeError, match="stopped"):
+        store.stats(["a.example:8073"], "40m").result(timeout=5)
+    assert time.monotonic() - started < 1.0
+    store.add("a.example:8073", "40m", 0.0, -100.0)
+    assert store._queue.empty()
+
+
+# Value: protects=reads queued behind the one that kills the store's thread are answered with an error too; fails_when=only the thread's log line marks the crash and the reads in its queue wait out their callers' timeouts; why_new=same review finding, the mid-life half; seam=_write replaced with one that raises; no_claim=which SQLite faults do this in production
+def test_reads_waiting_when_the_store_dies_are_failed(caplog):
+    store = NoiseStore(":memory:")
+
+    def broken_write(conn, adds):
+        raise RuntimeError("disk gone")
+
+    store._write = broken_write  # the next write raises out of the worker's loop
+    with caplog.at_level("ERROR"):
+        store.add("a.example:8073", "40m", 0.0, -100.0)
+        # Queued behind the write, in its batch or after it: answered either way.
+        waiting = [store.stats(["a.example:8073"], "40m") for _ in range(5)]
+        store._thread.join(5)
+    assert not store._thread.is_alive()
+    assert "noise store thread crashed" in caplog.text
+    for read in waiting:
+        with pytest.raises(RuntimeError, match="stopped"):
+            read.result(timeout=1)
+
+
 def test_the_store_survives_a_restart_on_disk(tmp_path):
     path = str(tmp_path / "noise.sqlite3")
     store = NoiseStore(path)
@@ -312,6 +347,36 @@ def test_parse_receivers():
         assert parse_receivers(bad) is None, bad
     assert parse_receivers(",".join(f"r{i}:8073" for i in range(NOISE_MAX_RECEIVERS))) is not None
     assert parse_receivers(",".join(f"r{i}:8073" for i in range(NOISE_MAX_RECEIVERS + 1))) is None
+    # Repeats past the cap are still one receiver each, as before.
+    assert parse_receivers(",".join(["a:1"] * (NOISE_MAX_RECEIVERS + 50))) == ["a:1"]
+
+
+# Value: protects=the longest receivers= value the endpoint reads is parsed in time that grows with its length, not its square, since it runs on the event loop that carries audio; fails_when=each item is looked up in a list (4,350 pairs took about 69 ms) or parsing goes on past the cap; why_new=whole-repo review 2026-12-22; seam=a counting str subclass stands in for timing; no_claim=wall-clock time on the Droplet
+def test_parse_receivers_stops_at_the_cap():
+    from skywave_radio.server import NOISE_PAIR_MAX
+
+    budget = NOISE_MAX_RECEIVERS * (NOISE_PAIR_MAX + 1)
+    pairs = [f"{i:x}:1" for i in range(budget)]
+    raw = ""
+    for p in pairs:
+        if len(raw) + len(p) + 1 > budget:
+            break
+        raw += ("," if raw else "") + p
+    assert raw.count(",") > 10 * NOISE_MAX_RECEIVERS  # far more distinct pairs than the cap
+    seen = 0
+
+    class Counting(str):
+        def split(self, *args, **kwargs):
+            def items():
+                nonlocal seen
+                for item in str.split(self, *args, **kwargs):
+                    seen += 1
+                    yield item
+
+            return items()
+
+    assert parse_receivers(Counting(raw)) is None
+    assert seen == NOISE_MAX_RECEIVERS + 1
 
 
 def test_noise_endpoint_answers_with_cors_for_the_websockets_origins():

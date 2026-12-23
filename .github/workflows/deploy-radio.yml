@@ -3,8 +3,11 @@ name: Deploy radio
 # Redeploys the radio service on the Droplet after CI passes on main, or by
 # hand (Actions → Deploy radio → Run workflow, with any branch).
 #
+# After CI it deploys the exact commit CI passed (workflow_run.head_sha), not
+# whatever main holds by the time this runs; by hand it deploys a branch's head.
+#
 # The Droplet only lets this workflow's key run deploy/forced-command.sh, which
-# pulls the given branch and runs deploy/deploy.sh; see deploy/README.md for the
+# hands the commit or branch to deploy/deploy.sh; see deploy/README.md for the
 # one-time setup (secrets DROPLET_SSH_KEY and DROPLET_KNOWN_HOSTS, variable
 # DROPLET_HOST).
 #
@@ -51,8 +54,9 @@ jobs:
       - name: Deploy
         env:
           HOST: ${{ vars.DROPLET_HOST }}
-          BRANCH: ${{ github.event_name == 'workflow_dispatch' && inputs.branch || 'main' }}
+          # The commit CI passed, or by hand a branch name.
+          BRANCH: ${{ github.event_name == 'workflow_dispatch' && inputs.branch || github.event.workflow_run.head_sha }}
         run: |
           # StrictHostKeyChecking=yes: only the pinned host key in DROPLET_KNOWN_HOSTS.
-          # The remote side ignores everything but the branch name.
+          # The remote side ignores everything but that one word.
           ssh -o StrictHostKeyChecking=yes -o BatchMode=yes "deploy@${HOST}" "$BRANCH"

@@ -268,12 +268,16 @@ class NoiseStore:
         self._queue: queue.Queue[Any] = queue.Queue(maxsize=QUEUE_MAX)
         self._dropped = 0
         self._pruned_day: int | None = None
+        # Set when the store's thread has ended on an error: nothing reads the queue any more.
+        self._dead = False
         self._thread = threading.Thread(target=self._work, name="noise-store", daemon=True)
         self._thread.start()
 
     # --- Called from the event loop ---
 
     def add(self, receiver: str, band: str, at_s: float, level: float) -> None:
+        if self._dead:
+            return  # said once, when the thread ended
         day, hour = utc_slot(at_s)
         try:
             self._queue.put_nowait(("add", receiver, band, hour, day, round(level)))
@@ -285,10 +289,17 @@ class NoiseStore:
     def submit(self, fn: Callable[[sqlite3.Connection], Any]) -> concurrent.futures.Future[Any]:
         """Run fn(connection) on the store's thread. Never blocks: a full queue fails the future."""
         future: concurrent.futures.Future[Any] = concurrent.futures.Future()
+        if self._dead:
+            future.set_exception(RuntimeError("noise store has stopped"))
+            return future
         try:
             self._queue.put_nowait(("call", fn, future))
         except queue.Full:
             future.set_exception(RuntimeError("noise store is behind"))
+            return future
+        if self._dead:
+            # The thread ended between the check and the put: nobody will take this one.
+            self._fail_queued()
         return future
 
     def stats(self, receivers: list[str], band: str, at_s: float | None = None) -> concurrent.futures.Future[Any]:
@@ -307,9 +318,25 @@ class NoiseStore:
 
     # --- The store's thread ---
 
+    def _fail_queued(self, items: list[Any] | None = None) -> None:
+        """Answer every waiting call with an error, so no reader waits out its timeout on a dead store."""
+        waiting = list(items or [])
+        while True:
+            try:
+                waiting.append(self._queue.get_nowait())
+            except queue.Empty:
+                break
+        for item in waiting:
+            if item is not _STOP and item[0] == "call" and not item[2].done():
+                item[2].set_exception(RuntimeError("noise store has stopped"))
+
     def _work(self) -> None:
-        conn = sqlite3.connect(self.path)
+        conn: sqlite3.Connection | None = None
+        items: list[Any] = []
         try:
+            # Inside the try: a file that can't be opened used to end the thread
+            # with nothing logged, and every reader then waited out its timeout.
+            conn = sqlite3.connect(self.path)
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute(_SCHEMA)
             conn.commit()
@@ -336,8 +363,11 @@ class NoiseStore:
                             future.set_exception(e)
         except Exception:
             log.exception("noise store thread crashed; samples are no longer kept")
+            self._dead = True
+            self._fail_queued(items)
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
 
     def _write(self, conn: sqlite3.Connection, adds: list[tuple[Any, ...]]) -> None:
         try:
