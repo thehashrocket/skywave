@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 // The real module opens a Prisma client at import; this router never uses it.
 vi.mock("@/server/db", () => ({ db: {} }));
 
-const { beaconStatusSource, rbnSource, RBN_BACKFILL_PER_RUN, saveRbnDays, saveSkimmerDay, SKIMMERS_MAX_REFUSALS, SKIMMERS_MAX_SHORT_REFUSALS } = await import("./beacons");
+const { beaconStatusSource, rbnSource, RBN_BACKFILL_PER_RUN, RBN_RUN_BUDGET_MS, saveRbnDays, saveSkimmerDay, SKIMMERS_MAX_REFUSALS, SKIMMERS_MAX_SHORT_REFUSALS } = await import("./beacons");
 type SkimmerDay = import("./beacons").SkimmerDay;
 type SkimmerRefusal = import("./beacons").SkimmerRefusal;
 const { RBN_MIN_SKIMMERS, RBN_SKIMMERS_URL } = await import("@/lib/rbn");
@@ -303,6 +303,31 @@ describe("saveRbnDays", () => {
     return { rows, store, fetchImpl, run };
   }
   const url = (day: string) => `https://data.reversebeacon.net/rbn_history/${day.replaceAll("-", "")}.zip`;
+
+  // Value: protects=a cron run starts no download once RBN_RUN_BUDGET_MS has gone, so the last one started can use its whole 120 s and still be saved inside the route's 300 s; the days not tried are reported as left for the next run; fails_when=four slow downloads run back to back (up to 480 s) and the function is killed mid-save with nothing reported; why_new=whole-repo review 2026-12-22; seam=fetch and clock injected, the clock moved by each download; no_claim=Vercel's real limit or RBN's real speed
+  it("stops starting downloads when the run's time is nearly gone", async () => {
+    const rows = new Map<string, RbnDay>();
+    const store = {
+      load: vi.fn(async (day: string) => rows.get(day) ?? null),
+      loadRange: vi.fn(async (days: string[]) => days.flatMap((d) => rows.get(d) ?? [])),
+      save: vi.fn(async (d: RbnDay) => {
+        rows.set(d.day, d);
+      }),
+    };
+    let clock = Date.parse("2026-11-19T01:45:00Z");
+    // Each file takes 100 s to arrive.
+    const fetchImpl = vi.fn(async (_url: string | URL | Request) => {
+      clock += 100_000;
+      return new Response(ZIP);
+    });
+    expect(RBN_RUN_BUDGET_MS).toBeLessThanOrEqual(300_000 - 120_000 - 30_000);
+    const result = await saveRbnDays({ fetchImpl: fetchImpl as unknown as typeof fetch, now: () => clock, store });
+    // Started at 0 s and 100 s; at 200 s the budget is gone.
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(result.saved).toEqual(["2026-11-18", "2026-11-17"]);
+    expect(result.failed).toEqual([]);
+    expect(result.left).toEqual(["2026-11-16", "2026-11-15", "2026-11-14", "2026-11-13", "2026-11-12", "2026-11-11"]);
+  });
 
   // Value: protects=the cron saves yesterday and any missing day of the 7 before from one range read, newest first and capped per run, never re-downloading a saved day, and one failed day doesn't stop the others; fails_when=a gap stays unfilled, saved days are downloaded again, or one 502 aborts the run; why_new=Nov 28-29 2026 never saved (#273, #218 check); seam=RbnStore fake, fetch injected, RBN's real file (cut down); no_claim=RBN keeping old files
   it("saves yesterday and fills missing days, newest first, a few per run", async () => {

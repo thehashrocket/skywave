@@ -907,6 +907,18 @@ def test_validation_errors():
         assert "needs host, port and freqKhz" in json.loads(ws.receive_text())["message"]
 
 
+# Value: protects=MAX_SESSIONS of 0, a negative number or text refuses to start with a message naming it, like the other limits; fails_when=a typo or a 0 starts a service that tells every listener it is full; why_new=whole-repo review 2026-12-22: it was the one limit read with a bare int(); seam=environment variables; no_claim=the deployed .env
+@pytest.mark.parametrize("value", ["0", "-1", "two", ""])
+def test_max_sessions_must_be_at_least_one(monkeypatch, value):
+    from skywave_radio.config import Settings
+
+    monkeypatch.setenv("MAX_SESSIONS", value)
+    with pytest.raises(ValueError, match="MAX_SESSIONS must be a whole number of at least 1"):
+        Settings.from_env()
+    monkeypatch.setenv("MAX_SESSIONS", "3")
+    assert Settings.from_env().max_sessions == 3
+
+
 def test_listener_limit_counts_receiver_connections():
     def body(kiwi):
         client = TestClient(create_app(settings(max_sessions=1)))

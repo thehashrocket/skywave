@@ -158,7 +158,35 @@ describe("scheduleSource", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     advance(10 * 60_000);
     fetchImpl.mockImplementation(async () => new Response(file("Fetched")));
+    // The next try runs behind the response (see the test below); the one after has the live copy.
+    expect(await names()).toEqual(["Bundled"]);
+    await settled();
     expect(await names()).toEqual(["Fetched"]);
+  });
+
+  // Value: protects=while EiBi stays down, only an instance's first load waits on it: every later try (one each ten minutes) runs through defer and the bundled copy is answered at once, never recorded as live, until a try succeeds; fails_when=a visitor waits out EiBi's 10 s timeout every ten minutes for a copy the server already holds, a retry is awaited, or peek vouches from the bundled copy meanwhile; why_new=whole-repo review 2026-12-22; seam=fetch that never answers, clock and defer injected; no_claim=EiBi's real response times
+  it("retries behind the response once the first load has failed", async () => {
+    const { get, names, fetchImpl, defer, advance } = setup();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchImpl.mockRejectedValueOnce(new TypeError("fetch failed"));
+    expect(await names()).toEqual(["Bundled"]);
+    expect(defer).not.toHaveBeenCalled();
+
+    advance(10 * 60_000);
+    let answer!: (r: Response) => void;
+    fetchImpl.mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)));
+    // EiBi hasn't answered and never needs to for this response.
+    expect(await names()).toEqual(["Bundled"]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(defer).toHaveBeenCalledTimes(1);
+    expect(get.peek()).toBeNull();
+    expect(await names()).toEqual(["Bundled"]); // the same try is still out: no third request
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    answer(new Response(file("Fetched")));
+    await settled();
+    expect(await names()).toEqual(["Fetched"]);
+    expect(get.peek()).toMatchObject({ bundled: false });
   });
 
   // Value: protects=after a day the cached copy is served at once while a refresh runs through defer, and a failed refresh keeps it; fails_when=a page waits on eibispace.de, or a failed refresh drops the names; why_new=station names; seam=fetch, defer; no_claim=none

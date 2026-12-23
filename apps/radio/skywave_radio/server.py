@@ -231,6 +231,9 @@ def parse_receivers(raw: str | None) -> list[str] | None:
     if not raw or len(raw) > NOISE_MAX_RECEIVERS * (NOISE_PAIR_MAX + 1):
         return None
     out: list[str] = []
+    # A set for the duplicate check and a stop at the cap: this runs on the event
+    # loop that carries audio, and a list scan per item was quadratic.
+    seen: set[str] = set()
     for item in raw.split(","):
         item = item.strip().lower()
         host, sep, port = item.rpartition(":")
@@ -245,9 +248,12 @@ def parse_receivers(raw: str | None) -> list[str] | None:
         ):
             return None
         key = f"{host}:{int(port)}"
-        if key not in out:
+        if key not in seen:
+            if len(out) >= NOISE_MAX_RECEIVERS:
+                return None
+            seen.add(key)
             out.append(key)
-    return out if len(out) <= NOISE_MAX_RECEIVERS else None
+    return out
 
 
 def check_settings(settings: Settings) -> None:

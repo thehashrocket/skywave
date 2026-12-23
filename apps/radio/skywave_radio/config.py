@@ -160,7 +160,7 @@ class Settings:
         return cls(
             allowed_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
             token=os.environ.get("RADIO_TOKEN") or None,
-            max_sessions=int(os.environ.get("MAX_SESSIONS", "2")),
+            max_sessions=_count("MAX_SESSIONS", "2"),
             max_sessions_per_receiver=_count("MAX_SESSIONS_PER_RECEIVER", "1"),
             max_sessions_per_ip=_count("MAX_SESSIONS_PER_IP", "2"),
             max_session_minutes=_minutes("MAX_SESSION_MINUTES", "60"),

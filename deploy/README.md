@@ -116,7 +116,11 @@ fall. Judge the `busy` trend only from reports after the deploy, not across it.
 `Deploy radio` runs after `CI` passes on a push to `main`, and by hand from
 Actions → Deploy radio → Run workflow (any branch). It SSHes in as `deploy`
 with a key that can only run `deploy/forced-command.sh`, which runs
-`deploy.sh <branch>`. A push that doesn't touch `apps/radio` rebuilds the same
+`deploy.sh` with the commit CI passed (after CI) or the branch (by hand).
+After CI the box is left on that commit with no branch checked out
+("detached HEAD" in `git status`); that is expected, and `deploy.sh main` by
+hand puts it back on `main`. A commit that isn't on `main` is refused, and an
+older commit never replaces a newer one already deployed. A push that doesn't touch `apps/radio` rebuilds the same
 image from cache, so the running container and its listeners are left alone;
 one that does restarts the service, which drops current listeners.
 
@@ -138,7 +142,8 @@ Then in GitHub → Settings → Secrets and variables → Actions:
 - secret `DROPLET_KNOWN_HOSTS`: the `ssh-keyscan` line
 - variable `DROPLET_HOST`: `143.198.70.26`
 
-By hand, on the box: `~/skywave/deploy/deploy.sh [branch]`.
+By hand, on the box: `~/skywave/deploy/deploy.sh [branch]`, or
+`~/skywave/deploy/deploy.sh <full commit id on main>`.
 
 ## Load numbers
 

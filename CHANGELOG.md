@@ -2,6 +2,24 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.86.2.0] - 2026-12-22
+
+Seven more fixes from the whole-repo review, none of them something a listener sees.
+
+### Fixed
+- **Nobody waits on EiBi for a schedule the server already has.** While eibispace.de was down, an instance with no live copy made one visitor every ten minutes wait out the 10-second timeout before serving the bundled schedule. Only an instance's first load waits now; later tries run behind the response.
+- **A dead noise store answers at once, and says why.** If the store's SQLite file couldn't be opened, its thread ended with nothing logged and every `GET /noise` waited 5 seconds for its 503. The failure is logged, waiting reads are failed, and later reads fail immediately.
+- **Radio deploys ship the commit CI passed.** `Deploy radio` sent the branch name, so the Droplet pulled whatever `main` held by then, which CI might not have run on yet. It now sends CI's commit id; `deploy.sh` takes one only if it is on `main`, and never steps back to an older commit when two runs finish out of order.
+- **The daily RBN job stays inside its time limit.** Four slow downloads in a row could take 480 seconds against the route's 300. A run now starts no download after 150 seconds and leaves the rest for the next run.
+- **A 10 Hz nudge is still the same station for the one-answer rule.** The 30-minute limit on "Did you hear it?" compared the exact frequency, so moving the dial by 0.01 kHz allowed a second answer. It now covers the 0.5 kHz a station is matched within.
+- **A long `receivers=` list can't stall audio.** `/noise` and `/held` checked each pair against a list, quadratic in the number of pairs (about 69 ms for the longest value allowed) on the loop that carries audio. They use a set and stop at the 100-receiver cap.
+- **`MAX_SESSIONS` must be at least 1.** A 0 or a negative number started a service that told every listener it was full; it now refuses to start, like the other limits.
+
+### Deploy
+- Either order. Merging restarts the radio service (three fixes change it), which drops current listeners once.
+- No step by hand on the Droplet. The first deploy after the merge is run by the scripts already on the box, which take the commit id as if it were a branch name (checked against a local copy of those scripts, not on the Droplet). If that deploy fails, the running service is untouched: run Actions → Deploy radio by hand with `main`, or `~/skywave/deploy/deploy.sh main` on the box, once.
+- After an automatic deploy `git status` on the box reads "HEAD detached"; that is expected.
+
 ## [0.86.1.0] - 2026-12-22
 
 Ten fixes from a whole-repo review. The first three merged in #296 without a version; they are listed here with the seven in this release.

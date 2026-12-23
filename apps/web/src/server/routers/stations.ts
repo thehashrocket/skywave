@@ -239,6 +239,19 @@ export function scheduleSource({
         );
       return strip(cached);
     }
+    // After a first failed load, later tries run behind the response: the bundled copy
+    // is already in hand, so nobody waits out EiBi's timeout for it every RETRY_AFTER_MS.
+    if (!backingOff && lastFailureAt !== null) {
+      const task = startRefresh()
+        .then(noteFresh)
+        .catch((error: unknown) => console.warn("stations.schedule: refresh failed:", error));
+      try {
+        defer(task);
+      } catch {
+        // Not in a request (a build): the task is already running.
+      }
+      return strip(bundledCopy());
+    }
     if (!backingOff) {
       try {
         const fresh = await startRefresh();
