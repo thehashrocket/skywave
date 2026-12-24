@@ -2413,6 +2413,11 @@ html:has(.tuning-bar:not([hidden])) {
   margin-right: 6px;
 }
 
+/* The row lines up on the name's baseline, not the icon's bottom edge. */
+.station-results .signal-station-name {
+  align-self: baseline;
+}
+
 .kind-key {
   display: flex;
   flex-wrap: wrap;
