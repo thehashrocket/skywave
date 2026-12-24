@@ -2,6 +2,14 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.88.0.0] - 2026-12-23
+
+### Added
+- **The band and the kind of station in the player.** Beside Copy link, the readout shows the dial's band as Find a station labels it ("SW 60 m", "MW") wherever the dial is. When a station is scheduled there and its kind can be told, its icon follows with its word: Broadcaster, Ham or Utility. On a shared frequency the kind is the first station's, the one the line above names.
+
+### Fixed
+- **A long station name no longer runs under the letter-keys checkbox.** The line under the frequency sat in a grid whose automatic column grew to the whole name, so the ellipsis never started ("WWCR 3 Nashville, TN (United States) · English" overran by about 60px on a desktop). The column now stops at the readout's width, "+N more" and "Next season" keep their place after the cut name, and hovering over the name gives the whole listing.
+
 ## [0.87.1.0] - 2026-12-23
 
 ### Changed

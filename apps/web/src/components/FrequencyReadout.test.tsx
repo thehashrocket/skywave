@@ -324,7 +324,7 @@ describe("FrequencyReadout stepping", () => {
     expect(link.getAttribute("href")).toBe("/stations/kbs-world-radio");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(link.getAttribute("title")).toBe("KBS World Radio: station page (opens in a new tab)");
+    expect(link.getAttribute("title")).toBe("KBS World Radio · English: station page (opens in a new tab)");
     rerender(<FrequencyReadout freqKhz={10_000} onChange={() => {}} station={line("WWV", "WWV · Time signal")} />);
     expect(screen.getByRole("link", { name: "WWV · Time signal" }).getAttribute("href")).toBe("/signals/wwv");
   });

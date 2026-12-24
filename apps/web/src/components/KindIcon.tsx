@@ -8,6 +8,13 @@ export const KIND_WORDS: Readonly<Record<SignalKind, string>> = {
   utility: "utility station",
 };
 
+/** Each kind as the page writes it beside its icon. */
+export const KIND_LABELS: Readonly<Record<SignalKind, string>> = {
+  broadcast: "Broadcaster",
+  ham: "Ham",
+  utility: "Utility",
+};
+
 // 16 px line drawings told apart by shape, not color: a mast sending waves, a
 // Morse key, a run of pulses.
 const SHAPES: Readonly<Record<SignalKind, ReactNode>> = {
@@ -28,9 +35,9 @@ const SHAPES: Readonly<Record<SignalKind, ReactNode>> = {
 };
 
 /**
- * What sort of station a row is, as a small icon under its name. Decoration
+ * What sort of station a row (or the readout's station) is, as a small icon under its name. Decoration
  * to a screen reader, whose words for it are in the row's spoken label; the
- * key above the list names it for everyone else.
+ * key above the list names it for everyone else. By Copy link its word follows it.
  */
 export function KindIcon({ kind }: { kind: SignalKind }) {
   return (
@@ -56,13 +63,13 @@ export function KindKey() {
   return (
     <ul className="kind-key" aria-label="What the station icons mean">
       <li>
-        <KindIcon kind="broadcast" /> Broadcaster
+        <KindIcon kind="broadcast" /> {KIND_LABELS.broadcast}
       </li>
       <li>
-        <KindIcon kind="ham" /> Ham
+        <KindIcon kind="ham" /> {KIND_LABELS.ham}
       </li>
       <li>
-        <KindIcon kind="utility" /> Utility (ships, aircraft, weather, time signals, numbers stations)
+        <KindIcon kind="utility" /> {KIND_LABELS.utility} (ships, aircraft, weather, time signals, numbers stations)
       </li>
       <li>No icon: the schedule doesn’t say</li>
     </ul>

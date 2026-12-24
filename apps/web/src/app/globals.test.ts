@@ -244,6 +244,16 @@ describe("globals.css", () => {
     }
   });
 
+  // Value: protects=a long station name under the readout is cut at the column's edge instead of running under the letter-keys switch, and Copy link's line (band, kind) stays one line that can't widen the column; fails_when=.readout-below goes back to an auto column (it grows to the whole name, so the ellipsis never starts), the name can't shrink, or the foot wraps or sets the column's width; why_new=owner's screenshot of "WWCR 3 Nashville, TN (United States) · English" over the switch (2026-12-23); seam=none; no_claim=real widths (source text only)
+  it("cuts a long station name inside the readout's column", () => {
+    expect(ruleBody(".readout-below")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
+    expect(ruleBody(".readout-station-name")).toMatch(/min-width:\s*0/);
+    expect(ruleBody(".readout-station-name")).toMatch(/text-overflow:\s*ellipsis/);
+    expect(ruleBody(".readout-foot")).toMatch(/contain:\s*inline-size/);
+    expect(ruleBody(".readout-foot")).not.toMatch(/flex-wrap/);
+    expect(ruleBody(".readout-kind-word")).toMatch(/white-space:\s*nowrap/);
+  });
+
   // Value: protects=Strong signals now's list is a box of one height whatever it holds (#237, owner 2026-12-03: 4 rows, reading across, scrolling inside; plus 1.5rem that cuts through a 5th row's first line, owner 2026-12-04): every row one fixed height, its dB line kept to one line, the box 4 of them with their rule lines and 1.5rem more, overflow scrolling inside, and the presets' across-filling grid kept; fails_when=a row's height follows its content again, the box loses its height or scroll, or the list goes back to columns that can't scroll; why_new=the fixed-height box replaced held rows; seam=none; no_claim=real heights (measured in Chrome)
   it("makes Strong signals now's list a fixed box of 4 rows and a cut 5th", () => {
     const signalList = readFileSync(new URL("../components/SignalList.tsx", import.meta.url), "utf8");

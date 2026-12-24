@@ -269,7 +269,8 @@ export function FrequencyReadout({
                 href={stationPageHref(station.station)}
                 target="_blank"
                 rel="noopener noreferrer"
-                title={`${station.station}: station page (opens in a new tab)`}
+                // The whole listing, for when the line cuts it short.
+                title={`${listings[0]}: station page (opens in a new tab)`}
               >
                 {listings[0]}
               </a>

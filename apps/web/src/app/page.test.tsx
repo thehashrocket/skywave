@@ -3329,6 +3329,25 @@ describe("ListenPage", () => {
       expect(tx.askRegion).toBe(region);
     });
 
+    // Value: protects=beside Copy link the player shows the dial's band wherever it is, and the icon and word for the station the readout names only when one is on and its kind can be told; the station's link says its whole listing, for when the line is cut short; fails_when=the band or kind is read off another frequency or another of a shared frequency's stations, a jammer gets a guess, or an empty frequency keeps the last kind; why_new=owner asked for them in the player (2026-12-23); seam=useRadio and useSchedule mocked; no_claim=how kinds are told (signal-kind tests), or that the line fits (CSS)
+    it.each([
+      ["a broadcaster", 9_580, "SW 31 m", "Broadcaster"],
+      ["a coast station", 8_424, "SW", "Utility"],
+      ["a jammer", 7_300, "SW 41 m", null],
+      ["nobody", 1_010, "MW", null],
+    ])("shows the band by Copy link, and the kind of station: %s", (_, khz, band, kind) => {
+      const all = { start: 0, end: 1440, days: "", target: "" };
+      schedule.data!.broadcasts.push(
+        { ...all, khz: 8_424, station: "SVO Olympia Radio", lang: "-TY" },
+        { ...all, khz: 7_300, station: "Jammer", lang: "" },
+      );
+      listeningOn(khz);
+      const foot = screen.getByRole("button", { name: "Copy link" }).parentElement!;
+      expect(foot.querySelector(".station-band")!.textContent).toBe(band);
+      expect(foot.querySelector(".readout-kind")?.textContent ?? null).toBe(kind);
+      expect(foot.querySelectorAll(".kind-icon")).toHaveLength(kind ? 1 : 0);
+    });
+
     // Value: protects=#130 the page hands the readout the playing station's next-season link only when the server's hints name that station's slug, pointing at its page's plans section with the count of slots that differ; fails_when=page.tsx stops passing the hints, looks up the wrong slug, links a station with no plan, or keeps a link from hints held past the season change (#130 review); why_new=FrequencyReadout.test feeds the prop directly and this page's tests always had no hints; seam=useNextSeasonHints mocked; no_claim=when the hook asks the server (previewWindow, use-schedule.ts)
     it("links the playing station's filed plans from the readout when the hints name it", () => {
       nextSeasonHints.current = {
@@ -7823,8 +7842,8 @@ describe("ListenPage", () => {
   it("puts Copy link in the readout's column, after the readout", () => {
     render(<ListenPage />);
     const copy = screen.getByRole("button", { name: "Copy link" });
-    const col = copy.parentElement!;
-    expect(col.classList.contains("readout-col")).toBe(true);
+    const col = copy.closest(".readout-col")!;
+    expect(copy.parentElement!.parentElement).toBe(col);
     expect(col.parentElement!.classList.contains("controls")).toBe(true);
     // Under the readout (and its station line), so Tab reaches it after the frequency.
     const readout = col.querySelector("form.readout")!;
