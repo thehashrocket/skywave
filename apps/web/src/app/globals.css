@@ -1122,18 +1122,47 @@ html,
   border-radius: var(--radius-panel);
 }
 
-/* The readout's column: the readout, then Copy link on its own line under the station line (#179). */
+/* The readout's column: the readout, then Copy link's line under the station line (#179). */
 .readout-col {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-/* The readout keeps the column's full width (a long station name uses it); the link keeps its own. */
+/* Copy link, the dial's band and the named station's kind, on one line that never wraps or widens
+   the column: on a desktop that is only the digits' width, so the gaps and the word are small. */
+.readout-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  contain: inline-size;
+}
+
 .readout-copy {
-  align-self: flex-start;
+  flex: none;
   padding: 0;
   font-size: var(--fs-sm);
+}
+
+.readout-foot .station-band {
+  flex: none;
+}
+
+/* The word is cut first if larger text leaves no room; the icon stays. */
+.readout-kind {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.readout-kind-word {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .readout {
@@ -1147,6 +1176,9 @@ html,
 .readout-below {
   flex-basis: 100%;
   display: grid;
+  /* Never wider than the readout: an auto column grows to the whole name, which then ran under
+     the letter-keys switch instead of being cut. */
+  grid-template-columns: minmax(0, 1fr);
   /* Held even when empty, so a station or a message appearing doesn't move the page. */
   min-height: 1lh;
   font-size: var(--fs-sm);

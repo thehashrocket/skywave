@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.88.0.0",
+    date: "2026-12-23",
+    title: "The band and sort of station, in the player",
+    body: "Beside Copy link, the player now shows the band you're tuned to, like MW or SW 60 m. When a station is scheduled there, an icon and a word say whether it's a broadcaster, a ham station or a utility station, unless the schedule doesn't say. Also fixed: long station names running under the letter keys checkbox.",
+  },
+  {
     version: "0.87.0.0",
     date: "2026-12-23",
     title: "See a station's band and what sort it is",

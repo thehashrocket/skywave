@@ -14,6 +14,7 @@ import { SMeter } from "@/components/SMeter";
 import { SpanPicker } from "@/components/SpanPicker";
 import { DecodePanel } from "@/components/DecodePanel";
 import { IdentField } from "@/components/IdentField";
+import { KIND_LABELS, KindIcon } from "@/components/KindIcon";
 import { AudioSpectrum } from "@/components/AudioSpectrum";
 import { BeaconStrip, focusBeaconStrip } from "@/components/BeaconStrip";
 import { BeaconsSection } from "@/components/BeaconsSection";
@@ -44,6 +45,7 @@ import { rankForBeacon } from "@/lib/beacon-rank";
 import { beaconOnBand, IBP_BANDS_KHZ, ibpBandIndex, SLOT_MS } from "@/lib/ibp";
 import { serverClockSettled, serverClockSettles, serverNow, settleServerClock } from "@/lib/server-clock";
 import { setAudioHold } from "@/lib/release-watch";
+import { signalKind } from "@/lib/signal-kind";
 import { sunPosition } from "@/lib/solar";
 import { useBeaconStatus, useRbnQuiet } from "@/lib/use-beacon-status";
 import { useServerTick } from "@/lib/use-server-tick";
@@ -61,6 +63,7 @@ import { covers, findReceiver, placeName, rankReceivers, receiverKey, type Recei
 import {
   MODE_LABELS,
   MODES,
+  bandLabel,
   clampKhz,
   guessMode,
   inAmericas,
@@ -1869,10 +1872,13 @@ export default function ListenPage() {
   const audioRegion = playingNow ? receiverRegion : finderRegion;
   // The readout names each station's country and, when it's another, its transmitter's (#263).
   const countryNames = scheduleQuery.data?.countryNames;
-  const stationNow = useMemo(
-    () => (schedule && clock !== null ? stationLine(scheduledOn(schedule, freqKhz, clock, audioRegion), { countryNames }) : null),
-    [schedule, clock, freqKhz, audioRegion, countryNames],
+  const listedNow = useMemo(
+    () => (schedule && clock !== null ? scheduledOn(schedule, freqKhz, clock, audioRegion) : []),
+    [schedule, clock, freqKhz, audioRegion],
   );
+  const stationNow = useMemo(() => stationLine(listedNow, { countryNames }), [listedNow, countryNames]);
+  // What sort of station the first one is, the one the readout names, when the schedule says.
+  const kindNow = schedule && listedNow[0] ? signalKind(listedNow[0], schedule) : undefined;
   // In the weeks before a season change, the readout links the named station's filed plans (#130).
   const nextSeasonHints = useNextSeasonHints(clock).data;
   const nextSeason = useMemo(() => {
@@ -2538,9 +2544,19 @@ export default function ListenPage() {
             station={stationNow}
             nextSeason={nextSeason}
           />
-          <button type="button" className="link-button readout-copy" onClick={copyLink}>
-            {copied ? "Link copied" : "Copy link"}
-          </button>
+          <div className="readout-foot">
+            <button type="button" className="link-button readout-copy" onClick={copyLink}>
+              {copied ? "Link copied" : "Copy link"}
+            </button>
+            {/* The dial's band, and what sort of station the line above names, as Find a station marks its rows. */}
+            <span className="station-band">{bandLabel(freqKhz)}</span>
+            {kindNow && (
+              <span className="readout-kind">
+                <KindIcon kind={kindNow} />
+                <span className="readout-kind-word">{KIND_LABELS[kindNow]}</span>
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="mode-group" ref={modeGroupRef}>
