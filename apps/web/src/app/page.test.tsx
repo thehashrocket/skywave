@@ -5985,7 +5985,7 @@ describe("ListenPage", () => {
       playing(view);
       fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "bbc" } });
       expect(screen.getByRole("button", { name: /^12,095 kHz/ }).getAttribute("aria-label")).toBe(
-        "12,095 kHz, BBC, English, on now, to South Asia, strong here",
+        "12,095 kHz, BBC, English, on now, to South Asia, strong here, broadcaster, 25 meter band",
       );
       fireEvent.click(screen.getByRole("button", { name: /^12,095 kHz/ }));
       expect((screen.getByLabelText("Frequency in kilohertz") as HTMLInputElement).value).toBe("12,095.00");
