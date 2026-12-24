@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessMode, inAmericas, stepKhz, tuningStepKhz } from "./radio-types";
+import { bandLabel, guessMode, inAmericas, stepKhz, tuningStepKhz } from "./radio-types";
 
 describe("guessMode", () => {
   it.each([
@@ -57,5 +57,25 @@ describe("stepKhz", () => {
     [10, 9, -1, 10],
   ] as const)("%s by %s in direction %s is %s", (from, step, dir, to) => {
     expect(stepKhz(from, step, dir)).toBe(to);
+  });
+});
+
+describe("bandLabel", () => {
+  // Value: protects=a frequency's band reads as listeners say it, at every edge: long wave under 520 kHz, medium wave to 1,710, then shortwave, with the meter band only inside one; fails_when=an edge moves, a frequency between the meter bands borrows the nearest one's name, or 75 m and 41 m lose to the ham bands they overlap; why_new=Jason asked for MW and SW labels (2026-12-23); seam=none; no_claim=what each country calls the bands
+  it.each([
+    [77.5, "LW"],
+    [519, "LW"],
+    [520, "MW"],
+    [1_710, "MW"],
+    [1_711, "SW"],
+    [3_900, "SW 75 m"],
+    [7_250, "SW 41 m"],
+    [7_490, "SW"],
+    [9_400, "SW 31 m"],
+    [9_900, "SW 31 m"],
+    [9_901, "SW"],
+    [25_670, "SW 11 m"],
+  ])("%d kHz → %s", (khz, label) => {
+    expect(bandLabel(khz)).toBe(label);
   });
 });
