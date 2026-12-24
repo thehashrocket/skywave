@@ -157,7 +157,7 @@ describe("StationSearch", () => {
     expect(rowNames()).toEqual([
       "9,410 kHz, BBC, English, on now, to Europe, broadcaster, 31 meter band",
       "12,095 kHz, BBC, English, on now, to South Asia, Eastern North America, strong here, broadcaster, 25 meter band",
-      "6,195 kHz, BBC, English, starts 18:00 UTC, in 6 h, to Europe, broadcaster, shortwave",
+      "6,195 kHz, BBC, English, starts 18:00 UTC, in 6 h, to Europe, broadcaster, 49 meter band",
     ]);
     expect(screen.getByRole("button", { name: /^9,410 kHz/ }).getAttribute("aria-current")).toBe("true");
     expect(screen.getByRole("button", { name: /^12,095 kHz/ }).getAttribute("aria-current")).toBeNull();
@@ -260,7 +260,7 @@ describe("StationSearch", () => {
       broadcasts: [b("RTI", 9735, 660, 780, { target: "TWN" }), b("CNR1", 9800, 660, 780, { lang: "M", target: "WNW" })],
     };
     show({ schedule: cached });
-    expect(rowNames()).toContain("9,735 kHz, RTI, English, on now, to Taiwan");
+    expect(rowNames()).toContain("9,735 kHz, RTI, English, on now, to Taiwan, broadcaster, 31 meter band");
     const options = [...areaSelect().options].map((o) => o.textContent);
     expect(options).toContain("Taiwan");
     expect(options).toContain("West-northwest (beam heading)");
