@@ -24,7 +24,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     version: "0.87.0.0",
     date: "2026-12-23",
     title: "See a station's band and what sort it is",
-    body: "In Find a station, a small label under each frequency gives its band, like MW or SW 31 m. An icon before the name marks broadcasters, ham stations and utility stations (ships, aircraft, weather, time signals and numbers stations), with a key above the list. Where the schedule doesn't say, there's no icon.",
+    body: "In Find a station, a small label under each frequency gives its band, like MW or SW 31 m. An icon under the name marks broadcasters, ham stations and utility stations (ships, aircraft, weather, time signals and numbers stations), with a key above the list. Where the schedule doesn't say, there's no icon.",
   },
   {
     version: "0.86.1.0",

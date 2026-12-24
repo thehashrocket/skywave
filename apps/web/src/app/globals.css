@@ -2401,7 +2401,7 @@ html:has(.tuning-bar:not([hidden])) {
   white-space: nowrap;
 }
 
-/* Broadcaster, ham or utility, before the name: told apart by shape, all one color. */
+/* Broadcaster, ham or utility, leading the line under the name: told apart by shape, all one color. */
 .kind-icon {
   flex: none;
   display: inline-flex;
@@ -2409,13 +2409,11 @@ html:has(.tuning-bar:not([hidden])) {
   color: var(--muted);
 }
 
-.signal-station .kind-icon {
-  margin-right: 6px;
-}
-
-/* The row lines up on the name's baseline, not the icon's bottom edge. */
-.station-results .signal-station-name {
-  align-self: baseline;
+/* One item, so a long route is cut beside the icon rather than wrapping below it. */
+.station-route {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
 }
 
 .kind-key {

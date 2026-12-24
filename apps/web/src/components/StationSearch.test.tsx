@@ -286,7 +286,7 @@ describe("StationSearch", () => {
     const rows = [...view.container.querySelectorAll(".preset-tune")].map((row) => [
       row.querySelector(".preset-freq")!.textContent,
       row.querySelector(".station-band")!.textContent,
-      row.querySelector(".kind-icon")?.getAttribute("data-kind"),
+      row.querySelector(".station-second .kind-icon")?.getAttribute("data-kind"),
       row.getAttribute("aria-label")!.split("on now")[1],
     ]);
     expect(rows).toEqual([
@@ -297,6 +297,8 @@ describe("StationSearch", () => {
       ["1,413", "MW", "broadcast", ", broadcaster, medium wave"],
       ["8,957", "SW", "utility", ", utility station, shortwave"],
     ]);
+    // Under the name, on rows with no route too, so the name has its line to itself.
+    expect(view.container.querySelector(".signal-station .kind-icon")).toBeNull();
     const key = screen.getByRole("list", { name: "What the station icons mean" });
     expect([...key.querySelectorAll("li")].map((li) => li.textContent!.trim())).toEqual([
       "Broadcaster",
