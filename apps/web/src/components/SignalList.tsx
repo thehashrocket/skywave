@@ -3,6 +3,7 @@
 import { TabPanel, useTabTail } from "@/components/ListenTabs";
 import { useState } from "react";
 import type { StationLine } from "@/lib/eibi";
+import { bandLabel } from "@/lib/radio-types";
 import type { ScanState } from "@/lib/use-radio";
 
 type Props = {
@@ -161,8 +162,11 @@ export function SignalList({
                   aria-current={current || undefined}
                   onClick={() => onTune(s.freqKhz)}
                 >
-                  <span className="preset-freq">{khz(s.freqKhz)}</span>
-                  <span className="preset-mode">{s.band}</span>
+                  {/* As in Find a station. No icon for the kind: a scan only covers broadcast bands. */}
+                  <span className="station-freq">
+                    <span className="preset-freq">{khz(s.freqKhz)}</span>
+                    <span className="station-band">{bandLabel(s.freqKhz)}</span>
+                  </span>
                   <span className="signal-what">
                     {others && (
                       // The name is cut short; how many share the frequency always shows.

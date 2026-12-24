@@ -6,6 +6,7 @@ Notable changes to skywave, newest first. Versions come from `VERSION` (four par
 
 ### Changed
 - **Station names get their line back in Find a station.** The broadcaster, ham or utility icon sat before the name, which left search results on a desktop about nine letters of it ("Radio Reb…"). It now leads the line under the name, beside "to …", and stands alone there when a row has no route.
+- **The same band labels in On this receiver.** Strong signals now showed the band as a bare "31m" in its own column. It now has Find a station's label under the frequency ("SW 31 m", "MW"), which also leaves the station name more room. No icons there: the scan covers broadcast bands only.
 
 ## [0.87.0.0] - 2026-12-23
 

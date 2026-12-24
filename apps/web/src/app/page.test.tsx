@@ -5377,7 +5377,7 @@ describe("ListenPage", () => {
       playing(view);
       expect(screen.getByText("Scanned 9 of 15 bands.", { exact: false })).toBeTruthy();
       expect(screen.getByText("2 digital or noise signals aren't listed.", { exact: false })).toBeTruthy();
-      act(() => fireEvent.click(screen.getByRole("button", { name: /9,420\s*31m/ })));
+      act(() => fireEvent.click(screen.getByRole("button", { name: /9,420\s*SW 31 m/ })));
       act(() => vi.advanceTimersByTime(200));
       expect(radio.retune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: 9_420, mode: "am" }));
       act(() => fireEvent.click(screen.getByRole("button", { name: "Scan again" })));
@@ -5877,7 +5877,7 @@ describe("ListenPage", () => {
       };
       playing(view);
       expect(document.querySelector(".readout-station")!.textContent).toBe("Radio Here · English");
-      expect(screen.getByRole("button", { name: /9,580\s*31m/ }).textContent).toContain("KBS World Radio · English");
+      expect(screen.getByRole("button", { name: /9,580\s*SW 31 m/ }).textContent).toContain("KBS World Radio · English");
       expect(wide.current!.stations!.map((x) => [x.khz, x.label])).toEqual([
         // Twice the ~59 kHz view around 9,650: 9,580 is past it.
         [9_620, "Nearby"],
@@ -5923,11 +5923,11 @@ describe("ListenPage", () => {
         };
         playing(view);
         const modeChecked = (m: string) => (screen.getByRole("radio", { name: m }) as HTMLInputElement).checked;
-        const row = screen.getByRole("button", { name: /11,100\s*25m/ });
+        const row = screen.getByRole("button", { name: /11,100\s*SW/ });
         expect(row.textContent).toContain(named);
         fireEvent.click(row);
         expect(modeChecked(mode)).toBe(true);
-        fireEvent.click(screen.getByRole("button", { name: /20,167\s*15m/ }));
+        fireEvent.click(screen.getByRole("button", { name: /20,167\s*SW/ }));
         expect(modeChecked("USB")).toBe(true);
       } finally {
         priyomSchedule.current = null;
