@@ -2,6 +2,12 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.87.0.0] - 2026-12-23
+
+### Added
+- **Each row in Find a station shows its band.** A small label under the frequency reads LW, MW, or SW with the meter band when the frequency is in one ("SW 31 m"). Shortwave stations between the listed meter bands read plain "SW".
+- **An icon for broadcaster, ham or utility.** A mast, a Morse key or a run of pulses before the station's name, with a key in words above the list, and both the kind and the band in the row's spoken label. EiBi has no such field and the frequency can't tell (ham and broadcast bands overlap, and coast stations sit at the top of medium wave), so `lib/signal-kind.ts` goes by the language code, words and call signs in the name, a list of coast and aircraft stations named like broadcasters, and whether the station has a programme in a broadcast band. In the bundled B26 schedule that sorts 67% of the rows as broadcast, 30% as utility and 9 rows as ham. The rest, nearly all jammers, get no icon.
+
 ## [0.86.2.0] - 2026-12-22
 
 Seven more fixes from the whole-repo review, none of them something a listener sees.

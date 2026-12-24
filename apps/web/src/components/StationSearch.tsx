@@ -25,7 +25,8 @@ import {
   isBroadRegion,
   regionName,
 } from "@/lib/eibi-targets";
-import type { Mode } from "@/lib/radio-types";
+import { bandLabel, type Mode } from "@/lib/radio-types";
+import { type SignalKind, signalKind } from "@/lib/signal-kind";
 import { stationPageHref } from "@/lib/station-pages";
 import {
   type AreaFilter,
@@ -42,6 +43,7 @@ import {
   startsSentence,
 } from "@/lib/station-search";
 import type { ScanSignal } from "@/lib/use-radio";
+import { KIND_WORDS, KindIcon, KindKey } from "./KindIcon";
 import { LanguagePicker } from "./LanguagePicker";
 import { PHONE_ROWS } from "./SignalList";
 
@@ -207,7 +209,16 @@ function statusText(
   return `None of the ${names.length} matching stations are scheduled in the next 24 hours.`;
 }
 
-/** What a row's button says to a screen reader (design 14A, 15B): "12,095 kHz, BBC, English, on now, to South Asia, strong here". */
+/** A band label in words for a screen reader: "SW 31 m" is "31 meter band". */
+const BAND_WORDS: Readonly<Record<string, string>> = { LW: "long wave", MW: "medium wave", SW: "shortwave" };
+const spokenBand = (label: string) => BAND_WORDS[label] ?? `${label.replace(/^SW (\d+) m$/, "$1")} meter band`;
+
+/**
+ * What a row's button says to a screen reader (design 14A, 15B): "12,095 kHz,
+ * BBC, English, on now, to South Asia, strong here, broadcaster, 25 meter band".
+ * The kind and band come last: they repeat from row to row, so a listener
+ * moving down the list can skip them.
+ */
 function spokenLabel(
   f: FoundBroadcast,
   mode: Mode,
@@ -215,6 +226,8 @@ function spokenLabel(
   to: string,
   strongHere: boolean,
   places: { country?: string; from?: string },
+  kind: SignalKind | undefined,
+  band: string,
 ) {
   return [
     f.listedKhz !== undefined
@@ -226,6 +239,8 @@ function spokenLabel(
     places.from && `from ${places.from}`,
     to && `to ${to}`,
     strongHere && "strong here",
+    kind && KIND_WORDS[kind],
+    spokenBand(band),
   ]
     .filter(Boolean)
     .join(", ");
@@ -410,7 +425,9 @@ export function StationSearch({
     const strongHere = isStrong(f);
     const when = f.onNow ? null : startsParts(f.startsAt!, clock!);
     const current = Math.abs(f.khz - freqKhz) < 0.005;
-    const spoken = spokenLabel(f, mode, when, to, strongHere, places);
+    const kind = signalKind(f, broadcasts ?? []);
+    const band = bandLabel(f.listedKhz ?? f.khz);
+    const spoken = spokenLabel(f, mode, when, to, strongHere, places, kind, band);
     const rowId = [f.khz, f.station, f.lang, f.startsAt ?? "now"].join("|");
     return (
       <li key={rowId} data-current={current || undefined} data-beyond={i >= PHONE_ROWS || undefined}>
@@ -422,7 +439,10 @@ export function StationSearch({
           onClick={() => tune(f)}
         >
           {/* A Priyom RTTY slot leads with Priyom's listed frequency, then its dial (owner, #148). */}
-          <span className="preset-freq">{khz(f.listedKhz ?? f.khz)}</span>
+          <span className="station-freq">
+            <span className="preset-freq">{khz(f.listedKhz ?? f.khz)}</span>
+            <span className="station-band">{band}</span>
+          </span>
           <span className="station-when">
             <span>
               {/* Browse rows are all on now, as the status line says, so they don't repeat it (#116). */}
@@ -438,6 +458,7 @@ export function StationSearch({
           </span>
           <span className="signal-what">
             <span className="signal-station">
+              {kind && <KindIcon kind={kind} />}
               <span className="signal-station-name">{title(f, placeNames, onlyLanguage)}</span>
             </span>
             {(route || strongHere) && (
@@ -589,6 +610,7 @@ export function StationSearch({
           )}
         </div>
 
+        {visible.length > 0 && <KindKey />}
         <div ref={listRef}>
           {inBands.length > 0 && <ul className="presets-list station-results">{inBands.map((f, i) => row(f, i))}</ul>}
           {outside.length > 0 && (

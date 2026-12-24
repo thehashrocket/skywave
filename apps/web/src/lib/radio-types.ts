@@ -86,8 +86,21 @@ export function clampKhz(khz: number): number {
 }
 
 /** Medium wave's edges. Its AM channels are 9 or 10 kHz apart (long wave's 9); shortwave's 5. */
-const MW_MIN_KHZ = 520;
-const MW_MAX_KHZ = 1_710;
+export const MW_MIN_KHZ = 520;
+export const MW_MAX_KHZ = 1_710;
+
+/**
+ * A frequency's band as a listener says it: "LW", "MW", or "SW" with the meter
+ * band where there is one ("SW 31 m"). Everything under medium wave is long
+ * wave here, as on a portable's dial, though the lowest of it has other names.
+ * Many shortwave stations sit outside the listed meter bands; those are "SW".
+ */
+export function bandLabel(khz: number): string {
+  if (khz < MW_MIN_KHZ) return "LW";
+  if (khz <= MW_MAX_KHZ) return "MW";
+  const band = BROADCAST_BANDS.find((b) => khz >= b.startKhz && khz <= b.endKhz);
+  return band ? `SW ${band.name.replace("m", " m")}` : "SW";
+}
 
 /** Whether a longitude is in the Americas (ITU Region 2), where medium wave channels are 10 kHz apart. Unknown is no. */
 export function inAmericas(lon: number | undefined): boolean {

@@ -99,6 +99,7 @@ describe("StationSearch", () => {
     type("F06");
     const row = screen.getByRole("button", { name: /^17,532 kHz RTTY, dial 17,529\.875 USB, F06/ });
     expect(row.querySelector(".preset-freq")!.textContent).toBe("17,532");
+    expect(row.querySelector(".station-band")!.textContent).toBe("SW 16 m");
     expect(row.textContent).toContain("RTTY · dial 17,529.875 USB");
     fireEvent.click(row);
     expect(props.onTune).toHaveBeenCalledWith(17_529.875, "usb", "F06");
@@ -154,15 +155,15 @@ describe("StationSearch", () => {
     type("bbc");
     expect(statusLine()).toBe("3 broadcasts: 2 on now, 1 later in the next 24 hours.");
     expect(rowNames()).toEqual([
-      "9,410 kHz, BBC, English, on now, to Europe",
-      "12,095 kHz, BBC, English, on now, to South Asia, Eastern North America, strong here",
-      "6,195 kHz, BBC, English, starts 18:00 UTC, in 6 h, to Europe",
+      "9,410 kHz, BBC, English, on now, to Europe, broadcaster, 31 meter band",
+      "12,095 kHz, BBC, English, on now, to South Asia, Eastern North America, strong here, broadcaster, 25 meter band",
+      "6,195 kHz, BBC, English, starts 18:00 UTC, in 6 h, to Europe, broadcaster, shortwave",
     ]);
     expect(screen.getByRole("button", { name: /^9,410 kHz/ }).getAttribute("aria-current")).toBe("true");
     expect(screen.getByRole("button", { name: /^12,095 kHz/ }).getAttribute("aria-current")).toBeNull();
     expect(screen.getAllByText("Strong here")).toHaveLength(1);
     type("volmet");
-    expect(rowNames()).toEqual(["8,957 kHz USB, Shannon Volmet, English, on now"]);
+    expect(rowNames()).toEqual(["8,957 kHz USB, Shannon Volmet, English, on now, utility station, shortwave"]);
     fireEvent.click(screen.getByRole("button", { name: /^8,957 kHz/ }));
     expect(props.onTune).toHaveBeenCalledWith(8957, "usb", "Shannon Volmet");
     type("bbc");
@@ -205,7 +206,7 @@ describe("StationSearch", () => {
     const visibleWhen = () => [...view.container.querySelectorAll(".station-when")].map((w) => w.textContent);
     expect(view.container.querySelector(".station-search")!.hasAttribute("data-browse")).toBe(true);
     expect(visibleWhen()).toEqual(["", "", "USB"]);
-    expect(rowNames()[0]).toBe("9,410 kHz, BBC, English, on now, to Europe");
+    expect(rowNames()[0]).toBe("9,410 kHz, BBC, English, on now, to Europe, broadcaster, 31 meter band");
     fireEvent.click(languagesButton());
     fireEvent.click(screen.getByLabelText("English"));
     expect(statusLine()).toBe(
@@ -267,6 +268,46 @@ describe("StationSearch", () => {
     expect(statusLine()).toMatch(/^1 broadcast on now to West-northwest,/);
   });
 
+  // Value: protects=a row shows its band under the frequency ("SW 31 m", "SW" between the meter bands, "MW", "LW") and an icon for what sort of station it is, says both in its spoken label, shows no icon where the schedule doesn't say, and the key names every icon in words; fails_when=the band goes by the dial of an RTTY slot or a ham bulletin on 3,900 kHz reads as a broadcaster, a jammer gets an icon, a kind is only in the icon, or the key shows over an empty list; why_new=Jason asked for band labels and signal icons (2026-12-23); seam=none; no_claim=how each station is sorted (signal-kind tests), or the drawings
+  it("labels each row's band and what sort of station it is", () => {
+    const { type, view } = show({
+      schedule: {
+        ...SCHEDULE,
+        broadcasts: [
+          b("BBC", 9410, 660, 780, { target: "" }),
+          b("BBC", 1413, 660, 780, { target: "" }),
+          b("Shannon Volmet", 8957, 660, 780, { target: "" }),
+          b("DCF77 Mainflingen", 77.5, 660, 780, { lang: "-TS", target: "" }),
+          b("NZART Official Broadc.", 3900, 660, 780, { target: "" }),
+          b("CNR1 Jammer/Firedrake", 7280, 660, 780, { lang: "M", target: "" }),
+        ],
+      },
+    });
+    const rows = [...view.container.querySelectorAll(".preset-tune")].map((row) => [
+      row.querySelector(".preset-freq")!.textContent,
+      row.querySelector(".station-band")!.textContent,
+      row.querySelector(".kind-icon")?.getAttribute("data-kind"),
+      row.getAttribute("aria-label")!.split("on now")[1],
+    ]);
+    expect(rows).toEqual([
+      ["3,900", "SW 75 m", "ham", ", ham station, 75 meter band"],
+      ["7,280", "SW 41 m", undefined, ", 41 meter band"],
+      ["9,410", "SW 31 m", "broadcast", ", broadcaster, 31 meter band"],
+      ["77.5", "LW", "utility", ", utility station, long wave"],
+      ["1,413", "MW", "broadcast", ", broadcaster, medium wave"],
+      ["8,957", "SW", "utility", ", utility station, shortwave"],
+    ]);
+    const key = screen.getByRole("list", { name: "What the station icons mean" });
+    expect([...key.querySelectorAll("li")].map((li) => li.textContent!.trim())).toEqual([
+      "Broadcaster",
+      "Ham",
+      "Utility (ships, aircraft, weather, time signals, numbers stations)",
+      "No icon: the schedule doesn’t say",
+    ]);
+    type("zzz");
+    expect(screen.queryByRole("list", { name: "What the station icons mean" })).toBeNull();
+  });
+
   // Value: protects=#263 a Find a station row names the broadcaster's country beside the station and, on the second line, a relay site's country before the target ("from Cyprus to Europe"), a domestic one once, and none for a code with no name; fails_when=the site country is shown as the station's, a raw code shows, or the spoken label leaves the country out; why_new=new copy; seam=none; no_claim=that the station is on the air
   it("names each row's country and a relay site's", () => {
     const placed: SearchSchedule = {
@@ -280,9 +321,9 @@ describe("StationSearch", () => {
     };
     show({ schedule: placed });
     expect(rowNames()).toEqual([
-      "9,410 kHz, BBC (United Kingdom), English, on now, from Cyprus, to Europe",
-      "9,500 kHz, Radio Romania (Romania), English, on now, to Europe",
-      "9,600 kHz, Mystery, English, on now, to Europe",
+      "9,410 kHz, BBC (United Kingdom), English, on now, from Cyprus, to Europe, broadcaster, 31 meter band",
+      "9,500 kHz, Radio Romania (Romania), English, on now, to Europe, broadcaster, 31 meter band",
+      "9,600 kHz, Mystery, English, on now, to Europe, broadcaster, 31 meter band",
     ]);
     expect(screen.getByText("BBC (United Kingdom) · English")).toBeTruthy();
     expect(screen.getByText("from Cyprus to Europe")).toBeTruthy();
@@ -293,7 +334,7 @@ describe("StationSearch", () => {
     const old = { ...SCHEDULE, targetNames: undefined } as unknown as SearchSchedule;
     const { type } = show({ schedule: old });
     type("bbc");
-    expect(rowNames()[0]).toBe("9,410 kHz, BBC, English, on now");
+    expect(rowNames()[0]).toBe("9,410 kHz, BBC, English, on now, broadcaster, 31 meter band");
   });
 
   // Value: protects=after a click the note says why there may be no sound: nothing playing (with Pick best for the dial), out of the receiver's range (same button), or when a later broadcast starts, in a click-only live region, and an idle note goes once a receiver plays, and a later click on an on-now row the receiver reaches clears the note; fails_when=a click with nothing playing is silent, Pick best is missing or wired wrong, or a stale note lingers (a "starts at" note left under an on-now row); why_new=station search D10, design 6B/7A, re-check D6; on-now clearing added by the /ship coverage audit; seam=none; no_claim=screen reader timing
