@@ -2145,12 +2145,13 @@ html:has(.tuning-bar:not([hidden])) {
   color: var(--muted);
 }
 
-/* Strong signals now: the presets' rows, widened for 5-digit frequencies and band names, plus a dB note. */
+/* Strong signals now: the presets' rows, widened for 5-digit frequencies over their band labels, plus a dB note. */
 
 .signals .preset-tune {
-  grid-template-columns: 6ch 4.2ch 1fr;
+  grid-template-columns: 6ch 1fr;
   /* Every row one height, station line or not, so the box below is whole rows (#237). Room for
-     the station and strength lines on the frequency's baseline (66.9px measured at 16px). */
+     the station and strength lines on the frequency's baseline (66.9px measured at 16px); the
+     frequency over its band label is shorter than those two lines. */
   box-sizing: border-box;
   height: var(--signal-row);
 }
@@ -2382,7 +2383,8 @@ html:has(.tuning-bar:not([hidden])) {
   grid-template-columns: 6ch 3.2ch 1fr;
 }
 
-/* The frequency over its band ("SW 31 m"), the band a quiet outlined label like .signals-kind. */
+/* The frequency over its band ("SW 31 m"), the band a quiet outlined label like .signals-kind.
+   Strong signals now uses it too. */
 .station-freq {
   display: flex;
   flex-direction: column;

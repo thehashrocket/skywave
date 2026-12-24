@@ -135,6 +135,28 @@ describe("SignalList", () => {
     expect(rows.map((r) => r.querySelector("button")!.getAttribute("aria-current"))).toEqual(["true", null]);
   });
 
+  // Value: protects=each signal's band reads as Find a station's label does ("SW 31 m", "MW"), under its frequency, so the two tabs match; fails_when=the scan's own short name ("31m") shows, or the label leaves the frequency's column and narrows the names again; why_new=the owner asked for the labels here too (2026-12-23); seam=none; no_claim=the label's edges (radio-types tests), or that the fixed row height holds it (CSS)
+  it("labels each signal's band as Find a station does", () => {
+    show({
+      state: "done",
+      ...at,
+      signals: [
+        { freqKhz: 9_420, snrDb: 30, band: "31m" },
+        { freqKhz: 1_010, snrDb: 25, band: "MW" },
+      ],
+      hidden: 0,
+      bandsDone: 15,
+      bandsTotal: 15,
+      partial: false,
+    });
+    const labels = [...document.querySelectorAll(".station-freq")];
+    expect(labels.map((f) => [...f.children].map((c) => c.textContent))).toEqual([
+      ["9,420", "SW 31 m"],
+      ["1,010", "MW"],
+    ]);
+    expect(document.querySelector(".kind-icon")).toBeNull();
+  });
+
   // Value: protects=the waiting text names the real wait after Pick best (its 15 s check, then 10 s) (eng review R11); fails_when=checking isn't read or the texts swap; why_new=only the 10 s text existed; seam=none; no_claim=the scan timing itself (page.test.tsx)
   it("says the scan waits for Pick best's check while it runs", () => {
     show(null, { checking: true, scanDelayMs: 25_000 });
