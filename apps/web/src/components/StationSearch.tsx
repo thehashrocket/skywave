@@ -458,12 +458,18 @@ export function StationSearch({
           </span>
           <span className="signal-what">
             <span className="signal-station">
-              {kind && <KindIcon kind={kind} />}
               <span className="signal-station-name">{title(f, placeNames, onlyLanguage)}</span>
             </span>
-            {(route || strongHere) && (
+            {/* The icon leads the second line, alone when there's no route, so the name keeps
+                the whole first one (search's columns are narrow on a desktop). */}
+            {(kind || route || strongHere) && (
               <span className="station-second">
-                {route && <span className="station-to">{route}</span>}
+                {(kind || route) && (
+                  <span className="station-route">
+                    {kind && <KindIcon kind={kind} />}
+                    {route && <span className="station-to">{route}</span>}
+                  </span>
+                )}
                 {strongHere && (
                   <span className="station-strong" title="This receiver's scan heard a strong signal on this frequency.">
                     Strong here

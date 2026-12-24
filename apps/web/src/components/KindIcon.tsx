@@ -28,7 +28,7 @@ const SHAPES: Readonly<Record<SignalKind, ReactNode>> = {
 };
 
 /**
- * What sort of station a row is, as a small icon before its name. Decoration
+ * What sort of station a row is, as a small icon under its name. Decoration
  * to a screen reader, whose words for it are in the row's spoken label; the
  * key above the list names it for everyone else.
  */

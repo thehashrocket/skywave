@@ -2,6 +2,11 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.87.1.0] - 2026-12-23
+
+### Changed
+- **Station names get their line back in Find a station.** The broadcaster, ham or utility icon sat before the name, which left search results on a desktop about nine letters of it ("Radio Reb…"). It now leads the line under the name, beside "to …", and stands alone there when a row has no route.
+
 ## [0.87.0.0] - 2026-12-23
 
 ### Added
