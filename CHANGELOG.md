@@ -2,6 +2,14 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.88.0.1] - 2026-12-28
+
+### Security
+- **mysql2 is on 3.27.0.** Prisma 7.10.1 pins 3.24.4 for its own tools, which has a high-severity SQL injection advisory (GHSA-f763-mv98-7rv9). Skywave only uses PostgreSQL, so no query went through it. The override in `pnpm-workspace.yaml` can go once Prisma ships a fixed version.
+
+### Changed
+- Updated Next.js to 16.5.3, tRPC to 11.37.2, React Query to 5.108.11, `@vercel/functions` to 3.13.0 and superjson to 2.2.7; for development, TypeScript 7.1.2, Vitest 5.1.2, Prettier 3.10.3, tsx 4.23.16, dotenv 18.0.10 and the Node and React types. maplibre-gl stays at 6.12.0, the version the map's tests expect.
+
 ## [0.88.0.0] - 2026-12-23
 
 ### Added
