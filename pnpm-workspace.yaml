@@ -8,3 +8,7 @@ overrides:
   # GHSA-7589-6fvf-x4pw (ReDoS, fixed in 3.22.1): prisma's @prisma/config pins
   # effect 3.20.0 exactly. Drop this once a prisma release ships a fixed effect.
   effect: 3.22.5
+  # GHSA-f763-mv98-7rv9 (SQL injection, fixed after 3.24.6): prisma 7.10.1 pins
+  # mysql2 3.24.4 exactly for its own tools (the app itself only talks to Postgres).
+  # Drop this once a prisma release ships a fixed mysql2.
+  mysql2: 3.27.0
