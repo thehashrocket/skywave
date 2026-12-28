@@ -236,6 +236,22 @@ export const SIGNAL_STATIONS: readonly SignalStation[] = [
     sources: ["https://priyom.org/military-stations/russia/the-squeaky-wheel", "https://en.wikipedia.org/wiki/The_Squeaky_Wheel"],
   },
   {
+    // Priyom also has it on 5400 kHz, moving between the two at no set time; EiBi lists
+    // only 6970, so only that is offered. What it sends between songs, Priyom doesn't say.
+    slug: "fgkt",
+    name: "FGKT",
+    aka: ["ФГКТ"],
+    category: "military",
+    channels: [usb(6_970)],
+    schedule: { kind: "always" },
+    tx: { lat: 55.38, lon: 36.73, label: "thought to be Naro-Fominsk, Russia", confidence: "approx" },
+    blurb:
+      "Thought to be a Russian military network, though some suspect a pirate: a patriotic song at every even hour, Moscow time, and most days a man's voice reading a coded message, often around 17:45 UTC.",
+    eibi: ["FGKT Music and Numbers"],
+    checked: "2026-12-28",
+    sources: ["https://priyom.org/military-stations/russia/fgkt"],
+  },
+  {
     slug: "e07",
     name: "E07",
     priyom: "E07",

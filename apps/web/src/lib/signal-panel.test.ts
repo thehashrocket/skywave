@@ -25,7 +25,7 @@ describe("panelGroups", () => {
   // Value: protects=with no Priyom schedule (server has none), always-on stations fill "Always on" with a channel to tune, defunct ones sit in history with no Listen, and the numbers stations are still listed (later, no time, no Listen); fails_when=the panel looks empty, a defunct station gets a channel, or numbers stations vanish without the feed; why_new=#100 panel groups; seam=signal-stations catalog; no_claim=catalog facts
   it("groups the catalog with no Priyom schedule", () => {
     const g = panelGroups(at(NOW), null);
-    expect(slugs(g.always)).toEqual(["wwv", "wwvh", "rwm", "uvb-76", "the-pip", "squeaky-wheel"]);
+    expect(slugs(g.always)).toEqual(["wwv", "wwvh", "rwm", "uvb-76", "the-pip", "squeaky-wheel", "fgkt"]);
     expect(g.always.every((r) => r.listen !== null)).toBe(true);
     expect(slugs(g.history)).toEqual(["chu", "lincolnshire-poacher", "cherry-ripe"]);
     expect(g.history.every((r) => r.listen === null && r.shown === null)).toBe(true);

@@ -2,6 +2,14 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.89.0.0] - 2026-12-28
+
+### Added
+- **FGKT is a signal station.** EiBi added "FGKT Music and Numbers" (6970 kHz) to its schedule in early December. It now has a page at `/signals/fgkt`, which its old broadcaster page redirects to, and a row in Signal stations, and Listen ranks receivers by the path from Naro-Fominsk, where it is thought to be. Priyom has also logged it on 5400 kHz, moving at no set time. EiBi lists only 6970, so that is the one offered.
+
+### Fixed
+- **Listen opens FGKT in USB.** With no catalog entry, the mode came from the frequency, which is outside the ham and mobile bands, so it opened in AM. The entry also ends the `stations.schedule` warning about a numbers station the catalog doesn't name.
+
 ## [0.88.0.1] - 2026-12-28
 
 ### Security
