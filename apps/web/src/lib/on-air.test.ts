@@ -11,7 +11,7 @@ import {
   stationLine,
   type Broadcast,
 } from "./eibi";
-import { dayNightRows, onAirSchedule, stationNamed, type OnAirRow, type PriyomCopy } from "./on-air";
+import { dayNightRows, onAirSchedule, stationNamed, unmappedNumbers, type OnAirRow, type PriyomCopy } from "./on-air";
 import { priyomSpan, type PriyomTx } from "./priyom-schedule";
 import { findBroadcasts } from "./station-search";
 import { SIGNAL_STATIONS } from "./signal-stations";
@@ -239,9 +239,19 @@ describe("the catalog's EiBi names", () => {
   // Value: protects=every EiBi row named "... Numbers" in the bundled season belongs to a catalog station, so a new designator can't slip onto the dial with its season grid; every catalog EiBi name is one EiBi really uses; "WWVB Colorado" is not WWV (whole names only); fails_when=EiBi renames a station, a station is added to EiBi but not the catalog, or prefix matching creeps in; why_new=issue acceptance; seam=none; no_claim=the next season's file
   it("cover every numbers station in the snapshot, exactly", () => {
     expect(EIBI.filter((b) => /Numbers/.test(b.station) && !stationNamed(b.station)).map((b) => b.station)).toEqual([]);
-    const used = new Set(EIBI.map((b) => b.station));
+    // Added to EiBi's b26 file after the bundled copy was made (5 Dec 2026, from the live site's change log).
+    const used = new Set([...EIBI.map((b) => b.station), "FGKT Music and Numbers"]);
     for (const s of SIGNAL_STATIONS) for (const n of s.eibi ?? []) expect(used, `${s.slug}: ${n}`).toContain(n);
     expect(stationNamed("WWVB Colorado")).toBeUndefined();
+  });
+
+  // Value: protects=EiBi's FGKT row reaches the dial as the catalog station in USB, once, and no longer counts as a numbers station the catalog doesn't know, so Listen isn't in AM and the server stops logging it; fails_when=the EiBi name is mistyped or the entry loses its USB channel; why_new=FGKT joined EiBi's b26 file in December and Listen opened it in AM; seam=EiBi's row written by hand, since the bundled copy is older; no_claim=that FGKT is on the air, or its other frequency (5400)
+  it("tunes FGKT in USB as the catalog station", () => {
+    const row: Broadcast = { khz: 6_970, start: 0, end: 1440, days: "", station: "FGKT Music and Numbers", lang: "R", target: "EEu" };
+    expect(on(onAirSchedule([row], null), 6_970, `${THU}T13:05:00Z`)).toEqual([
+      expect.objectContaining({ station: "FGKT", slug: "fgkt", mode: "usb", source: "catalog", lang: "R" }),
+    ]);
+    expect(unmappedNumbers([row])).toEqual([]);
   });
 });
 

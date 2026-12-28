@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.89.0.0",
+    date: "2026-12-28",
+    title: "FGKT joins Signal stations",
+    body: "FGKT, thought to be a Russian military station that plays patriotic songs and reads coded messages on 6,970 kHz, now has its own page and a place in Signal stations. Listen also opens it in USB, the mode it transmits in, instead of AM.",
+  },
+  {
     version: "0.88.0.0",
     date: "2026-12-23",
     title: "The band and sort of station, in the player",

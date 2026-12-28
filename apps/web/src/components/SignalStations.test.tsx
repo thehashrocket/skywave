@@ -186,7 +186,7 @@ describe("SignalStations", () => {
     expect(status()).toBe("Connecting…");
   });
 
-  // Value: protects=another tab shown hides the tables but not the status line, so the picked station's "Connecting…" is still spoken, and this tab summarises what's on ("6 always on"); fails_when=the live region sits inside the tab panel and goes silent, or no summary shows; why_new=collapsible sections, now a tab (#242); seam=useServerTick mocked, ListenTabs render; no_claim=what a screen reader does with the text
+  // Value: protects=another tab shown hides the tables but not the status line, so the picked station's "Connecting…" is still spoken, and this tab summarises what's on ("7 always on"); fails_when=the live region sits inside the tab panel and goes silent, or no summary shows; why_new=collapsible sections, now a tab (#242); seam=useServerTick mocked, ListenTabs render; no_claim=what a screen reader does with the text
   it("keeps speaking the picked station while another tab is shown", () => {
     nowMs = Date.parse("2026-11-25T07:10:00Z");
     const props = { freqKhz: 4625, mode: "usb" as Mode, priyom: null, onListen: () => {} };
@@ -197,7 +197,7 @@ describe("SignalStations", () => {
     );
     const view = render(inTabs(null));
     expect(document.getElementById("listen-panel-signal-stations")!.hidden).toBe(true);
-    expect(screen.getByRole("tab", { name: "Signal stations" }).textContent).toBe("Signal stations · 6 always on");
+    expect(screen.getByRole("tab", { name: "Signal stations" }).textContent).toBe("Signal stations · 7 always on");
     nowMs = Date.parse("2026-11-25T07:11:00Z");
     view.rerender(inTabs("uvb-76", true));
     expect(status()).toBe("Connecting…");
