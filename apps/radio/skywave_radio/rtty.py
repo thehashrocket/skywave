@@ -27,6 +27,10 @@ TONE_HALF_WIDTH_HZ = 25.0
 # both, two unrelated carriers 170 Hz apart, PSK) doesn't: either energy is on
 # neither tone or on both at once.
 DECISIVE = 0.5
+# How far each tone must stand out for the search to take the pair (fsk.py).
+# On made signals, RTTY from 0 to 40 dB SNR stands out 8 dB or more, and the
+# sides of a 400 to 850 Hz shift signal's tones under 5.
+STANDS_OUT_DB = 5.0
 
 # ITA2 as US teleprinters (and fldigi) use it. None marks LTRS/FIGS shifts and
 # codes that print nothing.
@@ -135,6 +139,7 @@ class RttyDecoder(FskDecoder):
     BAUD = BAUD
     TONE_HALF_WIDTH_HZ = TONE_HALF_WIDTH_HZ
     DECISIVE = DECISIVE
+    STANDS_OUT_DB = STANDS_OUT_DB
 
     def _reset_slicer(self) -> None:
         # mark − space at the work rate, not yet sliced; _pos indexes into it.

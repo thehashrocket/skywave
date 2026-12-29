@@ -66,7 +66,7 @@ class FskDecoder:
     within `search` (low, high), the listener's passband. Normal polarity is
     mark on the higher frequency of the two; `reverse` swaps them.
 
-    A subclass sets BAUD, TONE_HALF_WIDTH_HZ and DECISIVE and supplies `_slice` (mark −
+    A subclass sets BAUD, TONE_HALF_WIDTH_HZ, DECISIVE and STANDS_OUT_DB and supplies `_slice` (mark −
     space and mark + space at the work rate in, characters out, each with the
     work-rate position it started at, counted on the `_d_abs0` clock) and
     `_reset_slicer` (start the slicer and text state afresh). It may override
@@ -79,6 +79,11 @@ class FskDecoder:
     # tone spreads about ±baud).
     TONE_HALF_WIDTH_HZ: float
     DECISIVE: float
+    # A pair the search finds must be two tones, not two places on the sides of a
+    # louder one: a wide-shift signal (850 Hz, as the US Navy sends) is so strong
+    # that its keying sidebands 170 Hz apart pass the squelch. So the power must
+    # fall by this much, in dB, on both sides of each tone within half the shift.
+    STANDS_OUT_DB: float
     # Whether the slicer holds characters back (see _flush), so that what it
     # decides as the squelch shuts is the end of a transmission and shown.
     HOLDS_BACK = False
@@ -284,6 +289,17 @@ class FskDecoder:
                 return -math.inf
             return 10 * math.log10(max(min(tone[i], tone[j]), 1e-30))
 
+        # Which bins hold a tone that stands out from both its sides (STANDS_OUT_DB).
+        reach = int(round(SHIFT_HZ / 2 / bin_hz))
+        lowest = np.lib.stride_tricks.sliding_window_view(np.pad(tone, reach), reach + 1).min(axis=1)
+        sides = np.maximum(lowest[:-reach], lowest[reach:])
+        stands_out = tone >= sides * 10 ** (self.STANDS_OUT_DB / 10)
+
+        def is_pair(mark: float) -> bool:
+            space = mark + (SHIFT_HZ if self.reverse else -SHIFT_HZ)
+            at = [int(round(f / bin_hz)) + SEARCH_NFFT // 2 for f in (mark, space)]
+            return all(0 <= i < SEARCH_NFFT and stands_out[i] for i in at)
+
         if not self.fixed:
             shift_bins = SHIFT_HZ / bin_hz
             # Mark and space both inside the search band.
@@ -293,7 +309,7 @@ class FskDecoder:
             cand = idx[(freqs[idx] + sign * -SHIFT_HZ >= lo_f) & (freqs[idx] + sign * -SHIFT_HZ <= hi_f)]
             if cand.size:
                 other = np.clip(np.round(cand - sign * shift_bins).astype(int), 0, SEARCH_NFFT - 1)
-                score = np.minimum(tone[cand], tone[other])
+                score = np.minimum(tone[cand], tone[other]) * (stands_out[cand] & stands_out[other])
                 best = int(cand[int(np.argmax(score))])
                 best_mark = float(freqs[best])
                 best_db = pair_db(best_mark)
@@ -313,7 +329,8 @@ class FskDecoder:
         if self.squelch_open:
             self.squelch_open = self.snr_db >= SQUELCH_CLOSE_DB
         else:
-            self.squelch_open = self.snr_db >= SQUELCH_OPEN_DB
+            # A mark the browser set is taken as given, a little off the tone or not.
+            self.squelch_open = self.snr_db >= SQUELCH_OPEN_DB and (self.fixed or is_pair(self.mark_hz))
 
     # --- demodulation ------------------------------------------------------
 
