@@ -103,6 +103,7 @@ import { useReceptionPrompt } from "@/lib/use-reception-prompt";
 import { useSubmitGroupReport, useSubmitReport } from "@/lib/use-submit-report";
 import { useNextSeasonHints, useSchedule } from "@/lib/use-schedule";
 import { groupName, heldStationRow, khzText, stationSlug } from "@/lib/station-pages";
+import { clickMode } from "@/lib/station-search";
 import { useSolarClock } from "@/lib/use-solar-clock";
 import { bandAt, DEFAULT_SPAN, nextView, spanKhz, type SpanStep, type WideView } from "@/lib/wide-view";
 
@@ -2092,7 +2093,7 @@ export default function ListenPage() {
   const tuneStation = useCallback(
     (row: StationRow, site?: StationSite | null): MapTuneResult => {
       const k = clampKhz(row.khz);
-      const m = row.mode ?? guessMode(k);
+      const m = row.mode ?? clickMode(k, row.lang, row.listed);
       const station = row.slug ? findStation(row.slug) : undefined;
       const tx =
         station?.tx ?? (site && { lat: site.lat, lon: site.lon, label: site.label, confidence: site.confidence });

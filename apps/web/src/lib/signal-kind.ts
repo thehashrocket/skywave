@@ -1,3 +1,4 @@
+import { COAST_STATIONS } from "./coast-stations";
 import { type Broadcast, languageCodes } from "./eibi";
 import { BROADCAST_BANDS, MW_MAX_KHZ, MW_MIN_KHZ } from "./radio-types";
 import { SIGNAL_STATIONS } from "./signal-stations";
@@ -39,21 +40,16 @@ const UTILITY_WORDS =
   /volmet|meteo|meterolog|\b(fax|rtty|fsk|navtex|hfdl|wx|navy|coastguard|coastgd|uscg|military|air force|weather bureau|channel marker|numbers|aeradio|teleswitch|sub comms)\b/;
 
 /**
- * Coast and aircraft stations whose names read like a broadcaster's ("Tokyo
- * Radio" talks to aircraft, "Hue Radio" to ships). By call sign, then place.
- * Add a name here when a season brings one in; until then it shows no kind.
+ * Aircraft and other utility stations whose names read like a broadcaster's
+ * ("Tokyo Radio" talks to aircraft; the ones for ships, like "Hue Radio", are in
+ * coast-stations.ts). Add a name here when a season brings one in; until then it
+ * shows no kind.
  */
 const UTILITY_NAMES = new RegExp(
   [
-    "^(cba|cbm|cbp|cbv|eao|gbz|jfe|kfs|klb|kln|kph|lzw|osu|svo|tah|vaj|vcf|vco|vcp|vcs|vff|vmc|vmw|voj|vok|wlo|xsg|xsq|xsv|zbm|zlm|zsc)\\b",
     // Aircraft (oceanic and area control).
     "^(auckland|bodo|brisbane|chennai|colombo|dakar|delhi|gander|iceland|kolkata|mogadishu|mumbai|nadi|naha|new york|piarco|san francisco|santa maria|tahiti|tokyo) r(adio|\\.)",
     "^(ejercito del aire|search and rescue|seychelles control)\\b",
-    // Ships.
-    "^(arrecife|bjornoya|cabo de gata|cabo la nao|coruna|las palmas|lyngby|olimpia|reykjavik|stockholm|valencia|valentia) radio\\b",
-    "^(cross|romaradio|telenor kystradio)\\b",
-    "^(ben thuy|ca mau|can tho|da nang|hai phong|ho chi minh city|hon gai|hue|kien giang|mong cai|nha trang|phan rang|phan tiet|phu yen|quy nhon|vung tau) r(adio|\\.)",
-    "^duyen hai information\\b",
     // A Taiwanese numbers station (V13), for all its name; not in the catalog yet (signal-stations.ts).
     "^star-star bc\\b",
     // An experimental licence for high-frequency trading.
@@ -74,7 +70,7 @@ function told(row: Row): SignalKind | "untold" | undefined {
   if (HAM_CALL.test(row.station.trim()) || HAM_NAMES.test(name)) return "ham";
   if (UNTOLD.test(name)) return "untold";
   if (languageCodes(row.lang).some((c) => UTILITY_CODES.has(c))) return "utility";
-  if (CATALOG.has(name) || UTILITY_WORDS.test(name) || UTILITY_NAMES.test(name)) return "utility";
+  if (CATALOG.has(name) || UTILITY_WORDS.test(name) || UTILITY_NAMES.test(name) || COAST_STATIONS.test(name)) return "utility";
   return BROADCAST_NAMES.test(name) ? "broadcast" : undefined;
 }
 

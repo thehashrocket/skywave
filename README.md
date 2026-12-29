@@ -121,6 +121,7 @@ apps/web/
   src/lib/use-radio.ts               WebSocket + Web Audio graph
   src/components/                    Dial, Waterfall, SMeter, Presets, FrequencyReadout, ReceiverPicker, SignalList, StationSearch, SignalStations
   src/lib/station-search.ts          Find a station: name matching, on now and next 24 h, area/language filters, the mode a row tunes in
+  src/lib/coast-stations.ts          coast stations and coastguards by name: marked utility, tuned in USB
   src/lib/utc-time.ts                the UTC clock's labels and the saved-frequency stamps (#106, #107)
   src/lib/preset-transfer.ts         saved frequencies' export file, import checks and `#presets=` share links (#97)
   src/lib/ghostnet.ts                GhostNet's weekly UTC schedule, region boxes, and the receiver ranking its Listen uses (#91)

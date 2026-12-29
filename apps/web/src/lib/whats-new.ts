@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.89.1.0",
+    date: "2026-12-28",
+    title: "Coastguards and ship stations open in USB",
+    body: "About 60 stations that talk to ships, coastguards included, now open in USB, the mode they transmit in, instead of AM or LSB. So do WJHR and other stations whose name says USB. Tune on the world map now picks the same mode as Find a station, so aircraft weather opens in USB there too.",
+  },
+  {
     version: "0.89.0.0",
     date: "2026-12-28",
     title: "FGKT joins Signal stations",
