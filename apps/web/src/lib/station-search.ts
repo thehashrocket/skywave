@@ -1,4 +1,5 @@
-import { type Broadcast, type LanguageFilter, onAirAt, seasonFor, speaks } from "./eibi";
+import { COAST_STATIONS, COAST_USB_KHZ } from "./coast-stations";
+import { type Broadcast, isNonVoice, type LanguageFilter, onAirAt, seasonFor, speaks } from "./eibi";
 import { type BroadRegion, regionsOf } from "./eibi-targets";
 import { BROADCAST_BANDS, guessMode, HAM_BANDS, type Mode } from "./radio-types";
 
@@ -296,11 +297,21 @@ const BAND_BROADCASTERS =
  * what the dial would pick; USB in the aeronautical and maritime mobile bands;
  * AM anywhere else, where out-of-band broadcasters are. Morse rows tune CW,
  * and the AM broadcasters EiBi lists inside the mobile and ham bands tune AM.
+ *
+ * EiBi has no mode field, so that is a guess, and what the name says beats it:
+ * "USB" in it ("WJHR Milton, FL (USB)"), or a coast station or Volmet speaking
+ * anywhere in the marine bands, most of them outside MOBILE_BANDS (Shetland
+ * Coastguard on 1770 kHz). Not their fax and data rows.
  */
 export function clickMode(khz: number, lang = "", station = ""): Mode {
   // EiBi's "-CW" language marks Morse (navy, channel markers): CW wherever it is.
   if (lang.split(",").some((c) => c.trim() === "-CW")) return "cw";
-  if (khz < 1800 || inBand(khz, BROADCAST_BANDS) || BAND_BROADCASTERS.test(fold(station))) return "am";
+  const name = fold(station);
+  if (BAND_BROADCASTERS.test(name)) return "am";
+  if (/\busb\b/.test(name)) return "usb";
+  const voice = lang.trim() !== "" && !isNonVoice(lang);
+  if (voice && inBand(khz, [COAST_USB_KHZ]) && (COAST_STATIONS.test(name) || name.includes("volmet"))) return "usb";
+  if (khz < 1800 || inBand(khz, BROADCAST_BANDS)) return "am";
   if (inBand(khz, HAM_BANDS)) return guessMode(khz);
   return inBand(khz, MOBILE_BANDS) ? "usb" : "am";
 }

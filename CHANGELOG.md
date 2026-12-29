@@ -2,6 +2,13 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.89.1.0] - 2026-12-28
+
+### Fixed
+- **Coast stations and coastguards open in USB.** EiBi has no field for the mode, so Find a station, station pages and Listen guess it from the frequency, and most coast stations sit outside the bands that guess gives USB: AM on 1770 kHz (Shetland Coastguard), LSB on 1925 (Humber). A coast station speaking between 1606.5 and 27,500 kHz now opens in USB, the only sideband ITU-R M.1173 allows them. That is about 60 stations in the bundled B26 schedule. Their fax and data rows keep the old rule. The names moved from `lib/signal-kind.ts` to `lib/coast-stations.ts`, which both files read.
+- **A station with USB in its name opens in USB.** WJHR on 15,555 kHz, Warsan Radio on 7750 and two French Navy stations on 3909 and 3942 opened in AM.
+- **Tune on the world map picks the same mode as Find a station.** It used the dial's plain guess, so aircraft weather and ship stations opened in AM from the map.
+
 ## [0.89.0.0] - 2026-12-28
 
 ### Added

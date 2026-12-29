@@ -166,6 +166,28 @@ describe("station search", () => {
     ).toEqual(["am", "am", "am", "am", "am", "am", "usb", "lsb"]);
   });
 
+  // Value: protects=a station whose name says USB, and a coast station, coastguard or Volmet speaking anywhere in the marine bands, tunes in USB whatever the frequency suggests, while the same stations' fax and data rows, a coast name below the marine bands and broadcasters beside them keep the band rule; fails_when=the name is ignored (Shetland Coastguard in AM, Humber in LSB, WJHR in AM), or a broadcaster with "Radio" in its name is taken for a coast station; why_new=Jason asked whether stations open in the mode they transmit in (2026-12-28), and EiBi has no mode field; seam=none; no_claim=stations that use USB with nothing in the name to say so
+  it("goes by the name where it says USB or a coast station", () => {
+    const cases: [number, string, string, string][] = [
+      [15555, "E", "WJHR Milton, FL (USB)", "usb"],
+      [7750, "SO", "Warsan Radio USB", "usb"],
+      [3909, "F", "FUE French Navy USB/FSK", "usb"],
+      [1770, "E", "Shetland Coastguard", "usb"],
+      [1925, "E", "Humber Coastguard Wx", "usb"],
+      [3673, "E", "Netherlands Coastgd Wx", "usb"],
+      [1757, "E", "Bjørnøya Radio", "usb"],
+      [2598, "E,F", "VCP Placentia NL", "usb"],
+      [7906, "VN", "Hue Radio", "usb"],
+      [8070, "S", "La Paz Volmet x15", "usb"],
+      [2628, "", "VMC Charleville Met Fax", "am"],
+      [2730, "-TY", "Olimpia Radio", "am"],
+      [1602, "S", "Valencia Radio", "am"],
+      [1710, "E", "Radio Caroline", "am"],
+      [9580, "E", "USBC Radio", "am"],
+    ];
+    expect(cases.map(([k, l, n]) => [n, clickMode(k, l, n)])).toEqual(cases.map(([, , n, m]) => [n, m]));
+  });
+
   // Value: protects=a later row's start reads as UTC time plus how long until it, "tomorrow" once past midnight UTC, in a row and in the note's sentence; fails_when=minutes round down to 0, hours read as minutes, or a start after midnight looks like today; why_new=design review 7A; seam=none; no_claim=the viewer's local time
   it("words when a later broadcast starts", () => {
     expect(startsParts(NOW + 40 * MIN, NOW)).toEqual({ time: "12:40 UTC", until: "in 40 min" });

@@ -1058,6 +1058,17 @@ describe("ListenPage", () => {
     expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("sig=uvb-76"));
   });
 
+  // Value: protects=a map Tune on a row with no mode of its own picks the mode Find a station would (clickMode: USB for a Volmet on 8957 and a coastguard on 1770), not the dial's plain guess; fails_when=tuneStation goes back to guessMode and ship and aircraft stations open in AM from the map; why_new=found on Jason's question about default modes (2026-12-28); seam=MapPanel mocked (its row), use-radio mocked; no_claim=the mode rule itself (station-search.test)
+  it.each([
+    [8_957, "Shannon Volmet"],
+    [1_770, "Shetland Coastguard"],
+  ])("tunes a map row on %i kHz in the mode Find a station would", (khz, station) => {
+    mapTuneRow.current = { ...mapRow, key: station, khz, station, listed: station };
+    render(<ListenPage />);
+    fireEvent.click(screen.getByRole("button", { name: "map tune" }));
+    expect(radio.tune).toHaveBeenLastCalledWith(expect.objectContaining({ freqKhz: khz, mode: "usb" }));
+  });
+
   // Value: protects=CX4 a map Tune while listening makes a catalog station the pick, and a later Tune on a non-catalog row ends it, so a reception report isn't put down to the old station; fails_when=a non-catalog Tune leaves the earlier signal pick in place, or a catalog Tune doesn't set it; why_new=feature-dev review (CX4 unguarded); seam=MapPanel mocked (its row), Copy link reads the pick; no_claim=the report prompt itself
   it("picks a catalog station on a map Tune while listening, and a non-catalog Tune ends the pick", () => {
     radio.status = { state: "listening", host: listed.host, port: listed.port };
