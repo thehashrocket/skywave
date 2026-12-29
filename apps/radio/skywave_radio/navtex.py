@@ -42,6 +42,11 @@ TONE_HALF_WIDTH_HZ = 50.0
 # Looser than RTTY's 0.5: at 100 baud a bit is shorter, so noise moves it more,
 # and the 4-of-7 check and the second copy already catch most bad bits.
 DECISIVE = 0.3
+# How far each tone must stand out for the search to take the pair (fsk.py).
+# Looser than RTTY's too: at 100 baud the tones run into each other, so on made
+# signals NAVTEX stands out only 3.6 dB or more, and 1.3 with one tone faded
+# 6 dB, which still reads. A few wide-shift signals get past this.
+STANDS_OUT_DB = 1.0
 
 # How far each zero crossing pulls the bit clock towards it (of the error).
 DPLL_GAIN = 0.1
@@ -228,6 +233,7 @@ class NavtexDecoder(FskDecoder):
     BAUD = BAUD
     TONE_HALF_WIDTH_HZ = TONE_HALF_WIDTH_HZ
     DECISIVE = DECISIVE
+    STANDS_OUT_DB = STANDS_OUT_DB
     HOLDS_BACK = True
 
     def __init__(self, fs: float, **kw) -> None:

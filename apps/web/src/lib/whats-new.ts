@@ -21,6 +21,12 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.89.2.0",
+    date: "2026-12-28",
+    title: "Decode stops claiming signals it can't read",
+    body: "RTTY and NAVTEX used to say \"Decoding\" on some signals they can't read, like the US Navy's on 4985 kHz, and show nothing. The panel now keeps saying it's looking for tones until it finds a real pair.",
+  },
+  {
     version: "0.89.1.0",
     date: "2026-12-28",
     title: "Coastguards and ship stations open in USB",

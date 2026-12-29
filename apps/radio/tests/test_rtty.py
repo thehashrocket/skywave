@@ -3,6 +3,7 @@ import difflib
 import numpy as np
 import pytest
 
+from skywave_radio.navtex import NavtexDecoder
 from skywave_radio.rtty import SHIFT_HZ, Ita2, RttyDecoder, ita2_encode, modulate
 
 # A Kiwi's real rate is never a round 12 kHz.
@@ -82,6 +83,44 @@ def test_single_carrier_is_not_a_pair():
     got, d = decode(iq.astype(np.complex64))
     assert got == ""
     assert not d.squelch_open
+
+
+def random_fsk(low_hz: float, high_hz: float, baud: float, seconds: float, seed: int = 0) -> np.ndarray:
+    """Phase-continuous FSK of random bits on any two tones: another service's data."""
+    n = int(FS * seconds)
+    bits = np.random.default_rng(seed).integers(0, 2, int(seconds * baud) + 2)
+    f = np.where(bits[(np.arange(n) * baud / FS).astype(int)], high_hz, low_hz)
+    return (0.1 * np.exp(2j * np.pi * np.cumsum(f) / FS)).astype(np.complex64)
+
+
+# Value: protects=a strong wide-shift signal (850 Hz at 75 or 50 baud, as the US Navy's NSS sends on 4985 kHz) is never taken for RTTY or NAVTEX, so the panel keeps saying it's looking instead of "Decoding" over an empty box; fails_when=the search takes two places 170 Hz apart on the sides of one loud tone for a pair (it locked on 1690 Hz, with the tones near 1580 and 2430); why_new=Jason's screenshot of 2026-12-28; seam=hand-built FSK of random bits; no_claim=shifts near 170 Hz (200 Hz), or NAVTEX on 500 Hz shift, a few of which still pass
+@pytest.mark.parametrize("decoder", [RttyDecoder, NavtexDecoder])
+@pytest.mark.parametrize("baud", [50, 75])
+@pytest.mark.parametrize("snr_db", [20, 30])
+def test_wide_shift_signal_is_not_a_pair(decoder, baud, snr_db):
+    iq = with_noise(random_fsk(1580, 2430, baud, 15), snr_db)
+    d = decoder(FS)
+    opened = False
+    for i in range(0, iq.size, 512):
+        assert d.process(iq[i : i + 512]) == ""
+        opened |= d.squelch_open
+    assert not opened
+
+
+# Value: protects=the stands-out check costs no real RTTY: a strong or a barely readable signal, or one with a carrier beside it, is still found on its own tones and reads; fails_when=STANDS_OUT_DB is set so high that keying sidebands, noise or a neighbour fill the dips beside the tones; why_new=the check for wide-shift signals could refuse real ones; seam=none; no_claim=a live station
+@pytest.mark.parametrize("snr_db", [0, 3, 10, 40])
+def test_real_rtty_still_stands_out(snr_db):
+    got, d = decode(with_noise(modulate(TEXT, FS, mark_hz=1585), snr_db))
+    assert d.mark_hz == pytest.approx(1585, abs=10)
+    assert cer(got, TEXT) < (0.3 if snr_db == 0 else 0.05)
+
+
+def test_rtty_beside_other_signals_still_reads():
+    iq = modulate(TEXT, FS, mark_hz=1585)
+    carrier = 0.1 * np.exp(2j * np.pi * 2100 * np.arange(iq.size) / FS)
+    got, d = decode(with_noise(iq + carrier, 20))
+    assert d.mark_hz == pytest.approx(1585, abs=10)
+    assert cer(got, TEXT) < 0.05
 
 
 # Value: protects=block size doesn't change the text, so Kiwi frame sizes (and tiny or empty blocks) are safe; fails_when=decimation phase or slicer buffers lose samples at block seams; why_new=no decoder before; seam=none; no_claim=none

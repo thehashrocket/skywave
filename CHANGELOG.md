@@ -2,6 +2,11 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.89.2.0] - 2026-12-28
+
+### Fixed
+- **The decode panel no longer says "Decoding" on wide-shift signals.** On the US Navy's 4985 kHz (two tones 850 Hz apart) RTTY and NAVTEX locked onto the sides of one loud tone and said "Decoding" over an empty box. The tone search now takes a pair only if the power falls on both sides of each tone: by 5 dB for RTTY, by 1 dB for NAVTEX, whose tones run closer together (`STANDS_OUT_DB`, `skywave_radio/fsk.py`). A pair already found is kept through fades as before.
+
 ## [0.89.1.0] - 2026-12-28
 
 ### Fixed
