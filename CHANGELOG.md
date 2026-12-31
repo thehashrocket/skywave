@@ -8,6 +8,14 @@ Notable changes to skywave, newest first. Versions come from `VERSION` (four par
 - **Find a station opens on stations meant for you (#293).** A first visit's list held everything on the air, lowest frequency first: stations aimed at other continents, aircraft data and Navy teleprinters. With no filters saved it now opens on voice broadcasts aimed at the broad region of the browser's time zone, or at any area when the zone doesn't say. It doesn't guess a language, which would hide stations a shortwave listener may want. The guess shows in the filters and the status line, is never saved, and ends when a filter is changed or cleared; saved filters always win. It also steps aside while a name is typed, so a search for WWV still finds it.
 - **49 m to 19 m lead the on-now list, for everyone (#293).** They're the bands most likely to carry at most hours, and "Scheduled now" already put them first. The other broadcast bands follow, then the rest under "Outside the broadcast bands".
 
+## [0.89.3.0] - 2026-12-31
+
+### Removed
+- **Google Analytics, and the cookie bar with it (#294).** On a first visit the bar covered about 15% of a phone's screen, over the mode buttons, until it was answered. Vercel Web Analytics already counts visits and listens without cookies, so Google Tag Manager, the bar, the footer's Cookie settings and `NEXT_PUBLIC_GTM_ID` are gone. Skywave's own code sets no cookies now. A browser that pressed Accept keeps Google's `_ga` cookies until they expire, and nothing on the site reads them.
+
+### Deploy
+- Web only. The bar goes when this deploys. `NEXT_PUBLIC_GTM_ID` can then be deleted from Production in Vercel; nothing reads it.
+
 ## [0.89.2.0] - 2026-12-28
 
 ### Fixed
