@@ -616,13 +616,13 @@ RBN live goes through #69's single connection in the radio service once its logi
 **Priority:** P3
 **Depends on:** Issue #89 landing
 
-### Saved frequencies: keep unkept saves, and keep share links out of GTM (#97 follow-up)
+### Saved frequencies: keep unkept saves (#97 follow-up)
 
-**What:** In `apps/web/src/components/Presets.tsx`, remember a save that `saveLocal` couldn't write and prefer this tab's list while one exists (in `currentList`, import, export, Copy link and the `storage` listener), and say "couldn't be kept" on a plain Save too. Narrow the "never goes to analytics" comments in `Presets.tsx` and `SiteAnalytics.tsx` to Vercel Web Analytics, and check the GTM container for history-change triggers that would record a `#presets=` fragment.
+**What:** In `apps/web/src/components/Presets.tsx`, remember a save that `saveLocal` couldn't write and prefer this tab's list while one exists (in `currentList`, import, export, Copy link and the `storage` listener), and say "couldn't be kept" on a plain Save too.
 
-**Why:** #97's final review (owner chose to note both, 2026-11-28). Where storage can be read but not written (full storage, older Safari private mode), a preset saved this visit is dropped by a later import, export or tab sync, silently. Vercel strips share links in `beforeSend`, but GTM/GA4 is protected only by timing on first load: a link pasted into an open tab fires popstate before the page clears it, so a GTM history-change trigger could record the preset list.
+**Why:** #97's final review (owner chose to note it, 2026-11-28). Where storage can be read but not written (full storage, older Safari private mode), a preset saved this visit is dropped by a later import, export or tab sync, silently.
 
-**Context:** `readLocal()` returns null only when `getItem` throws; a failing `setItem` with a working `getItem` isn't caught. The specialist's test stub: stub `setItem` to throw, save, import, expect the save still listed. For GTM, filter `gtm.newUrlFragment` starting `presets=` in the container (outside this repo), or clear a presets fragment before a history-change event can fire.
+**Context:** `readLocal()` returns null only when `getItem` throws; a failing `setItem` with a working `getItem` isn't caught. The specialist's test stub: stub `setItem` to throw, save, import, expect the save still listed.
 
 **Effort:** S
 **Priority:** P3

@@ -2,6 +2,14 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.89.3.0] - 2026-12-31
+
+### Removed
+- **Google Analytics, and the cookie bar with it (#294).** On a first visit the bar covered about 15% of a phone's screen, over the mode buttons, until it was answered. Vercel Web Analytics already counts visits and listens without cookies, so Google Tag Manager, the bar, the footer's Cookie settings and `NEXT_PUBLIC_GTM_ID` are gone. Skywave's own code sets no cookies now. A browser that pressed Accept keeps Google's `_ga` cookies until they expire, and nothing on the site reads them.
+
+### Deploy
+- Web only. The bar goes when this deploys. `NEXT_PUBLIC_GTM_ID` can then be deleted from Production in Vercel; nothing reads it.
+
 ## [0.89.2.0] - 2026-12-28
 
 ### Fixed
