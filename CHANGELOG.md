@@ -2,6 +2,11 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.90.1.0] - 2026-12-31
+
+### Fixed
+- **The dial shows that it scrolls on a phone (#292).** At 390px wide the glass stops at about 11 MHz, and nothing said the 16 m to 11 m broadcast bands and the 20 m to 10 m ham bands were off to the right. The edge with more dial now fades out, as the listen tabs' row does, and stops fading at the end it has reached. Where the whole dial fits, nothing changes. The two rows share one helper, `lib/scroll-edges.ts`.
+
 ## [0.90.0.0] - 2026-12-31
 
 ### Changed

@@ -244,6 +244,21 @@ describe("globals.css", () => {
     }
   });
 
+  // Value: protects=the dial's edge fade shows at each edge Dial.tsx can mark, and is no wider than the margin it keeps a needle clear of, so a needle left in view is never faded (#292); fails_when=a data-more value has no rule for the dial, or the fade is widened past EDGE_PX; why_new=#292 reuses the listen tabs' fade; seam=none; no_claim=how the fade looks (source text only)
+  it("fades the dial's edges no wider than the needle's margin", () => {
+    const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const dial = readFileSync(new URL("../components/Dial.tsx", import.meta.url), "utf8");
+    const edge = Number(/const EDGE_PX = (\d+);/.exec(dial)?.[1]);
+    for (const more of ["start", "end", "both"]) {
+      const body = [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, sel]) =>
+        sel!.split(",").some((s) => s.trim() === `.dial-scroll[data-more="${more}"]`),
+      )?.[2];
+      const widths = [...(body ?? "").matchAll(/(\d+)px/g)].map(([, px]) => Number(px));
+      expect(widths.length, `the ${more} fade`).toBeGreaterThan(0);
+      expect(Math.max(...widths), `the ${more} fade`).toBeLessThanOrEqual(edge);
+    }
+  });
+
   // Value: protects=a long station name under the readout is cut at the column's edge instead of running under the letter-keys switch, and Copy link's line (band, kind) stays one line that can't widen the column; fails_when=.readout-below goes back to an auto column (it grows to the whole name, so the ellipsis never starts), the name can't shrink, or the foot wraps or sets the column's width; why_new=owner's screenshot of "WWCR 3 Nashville, TN (United States) · English" over the switch (2026-12-23); seam=none; no_claim=real widths (source text only)
   it("cuts a long station name inside the readout's column", () => {
     expect(ruleBody(".readout-below")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);

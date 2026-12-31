@@ -21,6 +21,13 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "0.90.1.0",
+    date: "2026-12-31",
+    issue: 292,
+    title: "See that the dial scrolls on a phone",
+    body: "On a phone the dial shows about a third of its range at a time. The edge that has more now fades out, so you can tell there's more. Drag the needle to that edge and the rest comes into view.",
+  },
+  {
     version: "0.90.0.0",
     date: "2026-12-31",
     issue: 293,

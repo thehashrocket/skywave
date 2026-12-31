@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { BROADCAST_BANDS, clampKhz, DIAL_MAX_KHZ, DIAL_MIN_KHZ, HAM_BANDS, type Band } from "@/lib/radio-types";
 import { dialStepKhz, steppedKhz } from "@/lib/tuning-keys";
 import { prefersReducedMotion } from "@/lib/reduced-motion";
+import { markScrollEdges } from "@/lib/scroll-edges";
 
 const W = 1000;
 const PAD = 20;
@@ -42,6 +43,7 @@ const COMPACT: Layout = {
 // How far a finger moves sideways, more than up or down, before a touch counts as tuning.
 const TOUCH_SLOP_PX = 8;
 // How close to the strip's edge a dragged needle gets before the strip re-centers on it.
+// Also the width of the edge fade in globals.css, so a needle left in view is never in it.
 const EDGE_PX = 40;
 
 const x = (khz: number) => PAD + ((khz - DIAL_MIN_KHZ) / (DIAL_MAX_KHZ - DIAL_MIN_KHZ)) * (W - PAD * 2);
@@ -193,6 +195,22 @@ export function Dial({ freqKhz, onChange, compact = false }: Props) {
     if (!svg || press.current?.tuning) return;
     keepInView((needle / W) * svg.clientWidth, false);
   }, [needle, keepInView]);
+
+  // Where the strip scrolls (a phone), data-more names the edge(s) with more dial, for
+  // the fade that shows it (#292). Nothing scrolls, nothing marked, where the glass fits.
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    if (!box) return;
+    const mark = () => markScrollEdges(box);
+    mark();
+    box.addEventListener("scroll", mark, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(mark);
+    observer?.observe(box);
+    return () => {
+      box.removeEventListener("scroll", mark);
+      observer?.disconnect();
+    };
+  }, []);
 
   return (
     <div className="dial" data-compact={compact || undefined}>
