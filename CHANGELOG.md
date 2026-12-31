@@ -2,6 +2,12 @@
 
 Notable changes to skywave, newest first. Versions come from `VERSION` (four parts, `MAJOR.MINOR.PATCH.MICRO`); /ship bumps it and writes each release's entry here. Before 0.44.0.0 the numbers were assigned afterwards, one per merged PR (minor for a feature, patch for a fix, micro for docs, chores and dependency bumps).
 
+## [0.90.0.0] - 2026-12-31
+
+### Changed
+- **Find a station opens on stations meant for you (#293).** A first visit's list held everything on the air, lowest frequency first: stations aimed at other continents, aircraft data and Navy teleprinters. With no filters saved it now opens on voice broadcasts aimed at the broad region of the browser's time zone, or at any area when the zone doesn't say. It doesn't guess a language, which would hide stations a shortwave listener may want. The guess shows in the filters and the status line, is never saved, and ends when a filter is changed or cleared; saved filters always win. It also steps aside while a name is typed, so a search for WWV still finds it.
+- **49 m to 19 m lead the on-now list, for everyone (#293).** They're the bands most likely to carry at most hours, and "Scheduled now" already put them first. The other broadcast bands follow, then the rest under "Outside the broadcast bands".
+
 ## [0.89.2.0] - 2026-12-28
 
 ### Fixed

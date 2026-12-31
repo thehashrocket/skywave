@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Broadcast } from "@/lib/eibi";
 import { TAB_IDS } from "@/lib/listen-tabs";
 import { ListenTabs } from "./ListenTabs";
 import { PHONE_ROWS } from "./SignalList";
 import { ANNOUNCE_DELAY_MS, FILTERS_KEY, PAGE_ROWS, type SearchSchedule, StationSearch } from "./StationSearch";
+
+/** Saved filters that hide nothing. */
+const saveNoFilters = () => localStorage.setItem(FILTERS_KEY, JSON.stringify({ area: "", languages: [], nonVoice: true }));
+
+// A returning listener with no filter on, so no test depends on the machine's time
+// zone. A first visit, with nothing saved, has its own tests at the end (#293).
+beforeEach(saveNoFilters);
 
 afterEach(() => {
   cleanup();
@@ -66,7 +73,7 @@ function show(over: Partial<Props> = {}) {
 }
 
 /** What an empty field says over SCHEDULE at NOW. */
-const BROWSE = "3 broadcasts on now, broadcast bands first. Type a name to find one station.";
+const BROWSE = "3 broadcasts on now, 49 to 19 m first. Type a name to find one station.";
 
 const areaSelect = () => screen.getByLabelText("Aimed at") as HTMLSelectElement;
 const pickArea = (value: string) => fireEvent.change(areaSelect(), { target: { value } });
@@ -77,6 +84,12 @@ const panelOptions = () => [...document.querySelectorAll(".language-option")].ma
 function pickAreaAfterShow(value: string) {
   show();
   pickArea(value);
+}
+
+/** The time zone the browser reports, for a first visit's guess. */
+const realOptions = Intl.DateTimeFormat().resolvedOptions();
+function browserZone(timeZone: string) {
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ ...realOptions, timeZone });
 }
 
 /** The visible status line (not live; the hidden live region repeats it). */
@@ -121,7 +134,7 @@ describe("StationSearch", () => {
     expect(failed.props.onRetry).toHaveBeenCalledTimes(1);
     cleanup();
     show();
-    // An empty field lists what's on now, the broadcast bands first (#109/#110 eng D1, design 2A, 5A, 9A).
+    // An empty field lists what's on now, 49 to 19 m first and what's outside the broadcast bands last (#109/#110 eng D1, design 2A, 5A, 9A).
     expect(statusLine()).toBe(BROWSE);
     expect(rowNames().map((n) => n!.match(/^[\d,.]+ kHz( USB)?/)![0])).toEqual([
       "9,410 kHz",
@@ -210,7 +223,7 @@ describe("StationSearch", () => {
     fireEvent.click(languagesButton());
     fireEvent.click(screen.getByLabelText("English"));
     expect(statusLine()).toBe(
-      "3 broadcasts on now in English (plus non-voice), broadcast bands first. Type a name to find one station.",
+      "3 broadcasts on now in English (plus non-voice), 49 to 19 m first. Type a name to find one station.",
     );
     fireEvent.click(screen.getByLabelText("Include non-voice (time signals, Morse, data)"));
     expect(statusLine()).toMatch(/^3 broadcasts on now in English with non-voice hidden,/);
@@ -290,9 +303,9 @@ describe("StationSearch", () => {
       row.getAttribute("aria-label")!.split("on now")[1],
     ]);
     expect(rows).toEqual([
-      ["3,900", "SW 75 m", "ham", ", ham station, 75 meter band"],
       ["7,280", "SW 41 m", undefined, ", 41 meter band"],
       ["9,410", "SW 31 m", "broadcast", ", broadcaster, 31 meter band"],
+      ["3,900", "SW 75 m", "ham", ", ham station, 75 meter band"],
       ["77.5", "LW", "utility", ", utility station, long wave"],
       ["1,413", "MW", "broadcast", ", broadcaster, medium wave"],
       ["8,957", "SW", "utility", ", utility station, shortwave"],
@@ -500,20 +513,23 @@ describe("StationSearch", () => {
     pickArea("region:eu");
     expect(rowNames().length).toBe(1);
     expect(statusLine()).toBe(
-      "1 broadcast on now to Europe, broadcast bands first. Type a name to find one station. 2 more on now are hidden by your filters, and a station aimed elsewhere can still be heard.",
+      "1 broadcast on now to Europe, 49 to 19 m first. Type a name to find one station. 2 more on now are hidden by your filters, and a station aimed elsewhere can still be heard.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(statusLine()).toBe(BROWSE);
     expect(rowNames().length).toBe(3);
   });
 
-  // Value: protects=filters are saved on change and come back after mount, a corrupt or wrong-shaped value or a storage that throws falls back to no filters without breaking the section, and a saved language the schedule lacks stays picked and is shown marked; fails_when=filters reset every visit, storage is read during render (hydration mismatch), a bad value crashes the section, or a stale pick vanishes (eng D8); why_new=#109/#110 persistence, eng D8, design 4A; seam=none; no_claim=real Safari private-mode quotas
+  // Value: protects=filters are saved on change and come back after mount, a corrupt or wrong-shaped value or a storage that throws falls back to a first visit's list without breaking the section, and a saved language the schedule lacks stays picked and is shown marked; fails_when=filters reset every visit, storage is read during render (hydration mismatch), a bad value crashes the section, or a stale pick vanishes (eng D8); why_new=#109/#110 persistence, eng D8, design 4A; seam=none; no_claim=real Safari private-mode quotas
   it("remembers filters", () => {
+    browserZone("UTC");
+    /** Nothing readable saved: a first visit's list, here with no region to guess (#293). */
+    const FIRST_VISIT = /^3 broadcasts on now with non-voice hidden, 49 to 19 m first\./;
     localStorage.setItem(FILTERS_KEY, JSON.stringify({ area: "region:eu", languages: ["E", "VN"], nonVoice: false }));
     show();
     expect(areaSelect().value).toBe("region:eu");
     expect(statusLine()).toBe(
-      "1 broadcast on now in English or Vietnamese to Europe with non-voice hidden, broadcast bands first. Type a name to find one station. 2 more on now are hidden by your filters, and a station aimed elsewhere can still be heard.",
+      "1 broadcast on now in English or Vietnamese to Europe with non-voice hidden, 49 to 19 m first. Type a name to find one station. 2 more on now are hidden by your filters, and a station aimed elsewhere can still be heard.",
     );
     expect(languagesButton().textContent).toBe("English, Vietnamese");
     fireEvent.click(languagesButton());
@@ -542,7 +558,7 @@ describe("StationSearch", () => {
     ]) {
       localStorage.setItem(FILTERS_KEY, bad);
       show();
-      expect(statusLine()).toBe(BROWSE);
+      expect(statusLine()).toMatch(FIRST_VISIT);
       cleanup();
     }
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
@@ -552,9 +568,9 @@ describe("StationSearch", () => {
       throw new Error("blocked");
     });
     show();
-    expect(statusLine()).toBe(BROWSE);
+    expect(statusLine()).toMatch(FIRST_VISIT);
     pickArea("region:eu");
-    expect(statusLine()).toMatch(/^1 broadcast on now to Europe,/);
+    expect(statusLine()).toMatch(/^1 broadcast on now to Europe with non-voice hidden,/);
   });
 
   // Value: protects=with a placed receiver playing and Area on Any, the held line offers its region and one tap applies it; nothing is applied without the tap, and there's no offer without a position or once an area is set; fails_when=the region applies itself, the offer shows with no receiver, or it pushes the list (the line is always there); why_new=#109 eng D2, design 7A; seam=none; no_claim=the page passing the playing receiver (page test)
@@ -703,7 +719,7 @@ describe("StationSearch", () => {
     expect(areaSelect().value).toBe("code:SAs");
     expect(rowNames().map((n) => n!.match(/^[\d,.]+ kHz/)![0])).toEqual(["12,095 kHz"]);
     expect(statusLine()).toBe(
-      "1 broadcast on now to South Asia, broadcast bands first. Type a name to find one station. 2 more on now are hidden by your filters, and a station aimed elsewhere can still be heard.",
+      "1 broadcast on now to South Asia, 49 to 19 m first. Type a name to find one station. 2 more on now are hidden by your filters, and a station aimed elsewhere can still be heard.",
     );
     expect(JSON.parse(localStorage.getItem(FILTERS_KEY)!)).toMatchObject({ area: "code:SAs" });
     cleanup();
@@ -787,5 +803,81 @@ describe("StationSearch in the tab row (#242)", () => {
     expect(tail()).toBe("Find a station · 1 on now to Europe");
     fireEvent.change(screen.getByLabelText("Station name"), { target: { value: "  bbc " } });
     expect(tail()).toBe("Find a station · “bbc”");
+  });
+});
+
+describe("StationSearch on a first visit (#293)", () => {
+  beforeEach(() => localStorage.clear());
+
+  const nonVoice = () => screen.getByLabelText("Include non-voice (time signals, Morse, data)") as HTMLInputElement;
+  const withWwv: SearchSchedule = {
+    ...SCHEDULE,
+    broadcasts: [...SCHEDULE.broadcasts, b("WWV", 10_000, 0, 1440, { lang: "-TS", target: "Am" })],
+  };
+
+  // Value: protects=with nothing saved the on-now list opens on voice broadcasts aimed at the browser time zone's region, in any language, says so with how many it hides, and nothing is saved until a filter changes, when the whole choice is; fails_when=the guess is written to storage before a change, a zone with no region picks one anyway, a language is guessed too, or the status line leaves the guess out; why_new=first-screen review 2026-12-18; seam=StationSearch with Intl's time zone stubbed; no_claim=that the guess is where the listener is
+  it("opens on voice broadcasts aimed at the visitor's region, and saves nothing", () => {
+    browserZone("America/New_York");
+    show({ schedule: withWwv });
+    expect(areaSelect().value).toBe("region:na");
+    expect(nonVoice().checked).toBe(false);
+    expect(languagesButton().textContent).toBe("Any language");
+    expect(statusLine()).toBe(
+      "1 broadcast on now to North America with non-voice hidden, 49 to 19 m first. Type a name to find one station. 3 more on now are hidden by your filters, and a station aimed elsewhere can still be heard.",
+    );
+    expect(localStorage.getItem(FILTERS_KEY)).toBeNull();
+    fireEvent.click(nonVoice());
+    expect(JSON.parse(localStorage.getItem(FILTERS_KEY)!)).toEqual({ area: "region:na", languages: [], nonVoice: true });
+    cleanup();
+    localStorage.clear();
+    browserZone("UTC");
+    show({ schedule: withWwv });
+    expect(areaSelect().value).toBe("");
+    expect(nonVoice().checked).toBe(false);
+    expect(localStorage.getItem(FILTERS_KEY)).toBeNull();
+  });
+
+  // Value: protects=a saved choice always wins over the guess, a saved "no filters" (Clear filters) included, on later visits too; fails_when=the guess overrides what's stored, or Clear filters isn't remembered and the guess is back next visit; why_new=#293; seam=StationSearch with Intl's time zone stubbed; no_claim=none beyond protects
+  it("never overrides a saved choice", () => {
+    browserZone("America/New_York");
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(statusLine()).toBe(BROWSE);
+    cleanup();
+    show();
+    expect(areaSelect().value).toBe("");
+    expect(statusLine()).toBe(BROWSE);
+  });
+
+  // Value: protects=a name typed on a first visit is looked for everywhere, so WWV (a time signal, the dial's default) and a station aimed at another region are found, with the filters shown as off; clearing the name brings the guess back; fails_when=the guess also narrows a typed search ("WWV has 1 broadcast ... none to Africa with non-voice hidden"); why_new=#293; seam=StationSearch with Intl's time zone stubbed; no_claim=saved filters, which do narrow a typed search (tests above)
+  it("looks everywhere for a typed name", () => {
+    browserZone("Africa/Lagos");
+    const { type } = show({ schedule: withWwv });
+    expect(statusLine()).toMatch(/^Nothing to Africa with non-voice hidden is on now\./);
+    type("wwv");
+    expect(rowNames()).toHaveLength(1);
+    expect(areaSelect().value).toBe("");
+    expect(nonVoice().checked).toBe(true);
+    type("");
+    expect(areaSelect().value).toBe("region:af");
+    expect(localStorage.getItem(FILTERS_KEY)).toBeNull();
+  });
+
+  // Value: protects=the guess stays inside this list: the page isn't told it as the listener's area (which names a shared frequency's stations, #115), and the playing receiver's region is still offered unless it's the one guessed; fails_when=onAreaRegion gets the guess, the offer goes because an area looks set, or it offers the region already showing; why_new=#293; seam=StationSearch with Intl's time zone stubbed; no_claim=the page's naming (page test)
+  it("keeps the guess to the list, and still offers the receiver's area", () => {
+    browserZone("Europe/Berlin");
+    const onAreaRegion = vi.fn();
+    const boston = { lat: 42.4, lon: -71.1 };
+    show({ receiverPlace: boston, onAreaRegion });
+    expect(areaSelect().value).toBe("region:eu");
+    expect(onAreaRegion.mock.calls.every(([region]) => region === undefined)).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Aimed at North America" }));
+    expect(areaSelect().value).toBe("region:na");
+    expect(onAreaRegion).toHaveBeenLastCalledWith("na");
+    cleanup();
+    localStorage.clear();
+    browserZone("America/New_York");
+    show({ receiverPlace: boston });
+    expect(screen.queryByRole("button", { name: /^Aimed at/ })).toBeNull();
   });
 });

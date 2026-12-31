@@ -222,6 +222,16 @@ describe("station search", () => {
     expect(names).toEqual([]);
   });
 
+  // Value: protects=with no name typed, 49 m to 19 m lead, then the other broadcast bands below and above them, then the rest, each lowest frequency first, while a typed name keeps its own order (#293); fails_when=the tropical bands or 16 m lead the list again, 60 m or 16 m land under "Outside the broadcast bands", or a search is reordered; why_new=first-screen review 2026-12-18, owner's choice 2026-12-31; seam=none; no_claim=which band is audible
+  it("puts 49 m to 19 m first on the on-now list", () => {
+    const at = [2_310, 4_840, 5_900, 7_220, 9_500, 15_800, 15_820, 17_600, 700];
+    const schedule = at.map((khz) => b("Radio Test", khz, "0000", "2400"));
+    expect(find(schedule, "").found.map((f) => f.khz)).toEqual([
+      5_900, 7_220, 9_500, 15_800, 2_310, 4_840, 17_600, 700, 15_820,
+    ]);
+    expect(find(schedule, "radio test").found.map((f) => f.khz)).toEqual([...at].sort((x, y) => x - y));
+  });
+
   // Value: protects=the area, language and non-voice filters narrow rows together (AND): a broad region matches any of a row's targets (keeping its whole "to" list), a code matches only itself, a spanning code counts for each region, "F,E" counts as English, a blank language only shows under Any, non-voice follows its toggle; and the count before filtering is kept; fails_when=filters OR together, a region drops a spanning target, targets get trimmed to the matching one, or the unfiltered count is lost; why_new=#109/#110, eng D4, D6, D7; seam=none; no_claim=the region table's geography (eibi-targets.test.ts)
   it("narrows by area, language and non-voice together", () => {
     const schedule = [

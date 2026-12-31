@@ -95,7 +95,7 @@ import { useListenCount } from "@/lib/use-listen-count";
 import { useListenHistory, type ListenAt } from "@/lib/use-listen-history";
 import { historyStation, type HeldStation, type ListenDetails } from "@/lib/listen-history";
 import { forgetListenPress, noteListenPress, useListenTracking } from "@/lib/use-listen-tracking";
-import { eibiLanguageFor, firstPicks, regionForTimeZone } from "@/lib/first-picks";
+import { browserTimeZone, eibiLanguageFor, firstPicks, regionForTimeZone } from "@/lib/first-picks";
 import { signalAsk, signalGroupAsk, type BeaconPick, type GroupAnswer, type Outcome } from "@/lib/reception";
 import { useRadio, type DecodedOrigin } from "@/lib/use-radio";
 import type { LatLon } from "@/lib/great-circle";
@@ -1852,14 +1852,8 @@ export default function ListenPage() {
   // is, in their language first. Only once the page has its clock, so the server render has none.
   const picks = useMemo(() => {
     if (!searchSchedule || clock === null) return [];
-    let tz: string | undefined;
-    try {
-      tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    } catch {
-      tz = undefined;
-    }
     return firstPicks(searchSchedule.broadcasts, clock, searchSchedule.season, {
-      region: regionForTimeZone(tz),
+      region: regionForTimeZone(browserTimeZone()),
       lang: eibiLanguageFor(typeof navigator === "undefined" ? undefined : navigator.language),
     });
   }, [searchSchedule, clock]);

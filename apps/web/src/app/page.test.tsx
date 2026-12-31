@@ -340,6 +340,8 @@ function savePin(p: { host: string; port: number; fromList?: boolean; secure?: b
 
 beforeEach(() => {
   localStorage.clear();
+  // No filter on Find a station, so its list doesn't go by the machine's time zone (#293).
+  localStorage.setItem("skywave.stationFilters", JSON.stringify({ area: "", languages: [], nonVoice: true }));
   mapTuneRow.current = mapRow;
   mapTuneSite.current = null;
   mapTuneResult.current = undefined;
