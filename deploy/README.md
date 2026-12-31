@@ -13,7 +13,7 @@ copies, which the README's "One process" rule forbids).
 | `../docker-compose.prod.yml` | `radio` (no published port) + `caddy` (80/443) on a private network with fixed addresses, so `FORWARDED_ALLOW_IPS` names Caddy and only Caddy |
 | `Caddyfile` | TLS for `RADIO_DOMAIN`; proxies `/ws`, `/healthz`, `/noise` and `/held`, 404s the rest |
 | `setup-droplet.sh` | One-time box setup: updates + unattended-upgrades, Docker, log rotation, 1 GB swap, ufw, a `deploy` user |
-| `deploy.sh` | Pull, rebuild, restart, wait for healthy |
+| `deploy.sh` | Pull, rebuild, restart, wait for healthy; put the old version back if it isn't |
 | `forced-command.sh` | The only command the GitHub Actions key may run on the box |
 | `../.github/workflows/radio-stats.yml` | Posts `stats.sh` output daily to the `radio-load` issue |
 | `stats.sh` | Read-only load numbers (CPU, memory, open sockets, sessions per hour, refusals); also the only command the monitoring key may run |
@@ -123,6 +123,15 @@ hand puts it back on `main`. A commit that isn't on `main` is refused, and an
 older commit never replaces a newer one already deployed. A push that doesn't touch `apps/radio` rebuilds the same
 image from cache, so the running container and its listeners are left alone;
 one that does restarts the service, which drops current listeners.
+
+If the new version doesn't build, or doesn't report healthy within 60 s,
+`deploy.sh` puts the version that was running back (its image and its commit)
+and exits 1, so the run shows red. Listeners are dropped a second time if the
+new version had already replaced the old one. The next push to `main` deploys as
+usual. Two things it can't undo: a change to `apps/radio/.env`, which isn't in
+git, and anything the new version already wrote to the `radio_data` volume.
+`deploy.sh` is itself part of the checkout, so a change to it takes effect from
+the deploy after the one that brings it.
 
 One-time setup, on the Droplet as `deploy`:
 

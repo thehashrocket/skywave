@@ -13,7 +13,7 @@ REPO = Path(__file__).resolve().parents[3]
 FAKE_DOCKER = """#!/usr/bin/env bash
 case "$1" in
   inspect) echo healthy ;;
-  compose) [[ "$*" == *" ps -q radio" ]] && echo radioid ;;
+  compose) [[ "$*" == *" ps -a -q radio" ]] && echo radioid ;;
 esac
 exit 0
 """
@@ -114,3 +114,82 @@ def test_a_branch_still_deploys_and_the_forced_command_takes_either(box):
     for bad in (f"main {shas['c']}", "main; rm -rf /", "../x"):
         assert run("forced-command.sh", original=bad).returncode == 2
     assert git(clone, "rev-parse", "HEAD") == shas["side"]
+
+
+# A docker that remembers which image has which name and which one runs. The "image" is the
+# checkout's `file`: "b" builds but never gets healthy, "c" doesn't build.
+STATEFUL_DOCKER = """#!/usr/bin/env bash
+s="$FAKE_STATE"
+echo "$*" >> "$s/log"
+name() { echo "$s/tag-${1//[:\\/]/_}"; }
+case "$1" in
+  inspect)
+    case "$3" in
+      *Health*) [[ "$(cat "$s/running")" == img-b ]] && echo unhealthy || echo healthy ;;
+      *Config.Image*) echo skywave-radio ;;
+      *Image*) cat "$s/running" ;;
+    esac ;;
+  tag) if [[ -f "$(name "$2")" ]]; then cp "$(name "$2")" "$(name "$3")"; else echo "$2" > "$(name "$3")"; fi ;;
+  compose)
+    case "$*" in
+      *" ps "*) [[ -f "$s/running" ]] && echo radioid ;;
+      *" up "*)
+        if [[ "$*" == *" --build"* ]]; then
+          [[ "$(cat file)" == c ]] && exit 1
+          echo "img-$(cat file)" > "$(name skywave-radio)"
+        fi
+        cp "$(name skywave-radio)" "$s/running" ;;
+    esac ;;
+esac
+exit 0
+"""
+
+
+@pytest.fixture
+def live(box, tmp_path: Path, monkeypatch):
+    """The same box with a radio already running commit a's image, and no real waiting."""
+    clone, shas, _ = box
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "running").write_text("img-a\n")
+    (state / "tag-skywave-radio").write_text("img-a\n")
+    (tmp_path / "bin" / "docker").write_text(STATEFUL_DOCKER)
+    sleep = tmp_path / "bin" / "sleep"
+    sleep.write_text("#!/bin/sh\n")
+    sleep.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "FAKE_STATE": str(state)}
+
+    def deploy(ref: str):
+        (state / "log").write_text("")
+        done = subprocess.run(
+            ["bash", str(clone / "deploy" / "deploy.sh"), ref], env=env, capture_output=True, text=True, timeout=60
+        )
+        return done, (state / "log").read_text()
+
+    return clone, shas, state, deploy
+
+
+# Value: protects=a version that never gets healthy, or doesn't build, leaves the box running the image and commit that worked, with the run failed, and doesn't block the next good deploy; fails_when=the old image is pruned before the health check, the bad one is left running, the script exits 0, or HEAD stays on the bad commit; why_new=deploy.sh used to prune first and stop at the failed check; seam=a scratch origin and clone, a fake docker that tracks names and the running image; no_claim=real compose deciding to recreate the container, or the real health check
+@pytest.mark.parametrize("bad", ["b", "c"])
+def test_a_version_that_fails_is_replaced_by_the_one_that_worked(live, bad):
+    clone, shas, state, deploy = live
+    failed, log = deploy(shas[bad])
+    assert failed.returncode == 1
+    assert "is running again" in failed.stderr
+    assert (state / "running").read_text().strip() == "img-a"
+    assert git(clone, "rev-parse", "HEAD") == shas["a"]
+    assert "prune" not in log
+
+    deploy_a, log = deploy(shas["a"])  # and the box still takes a deploy
+    assert deploy_a.returncode == 0, deploy_a.stderr
+    assert log.index(" up ") < log.index("image prune")
+
+
+# Value: protects=a first deploy, or one over a radio that was already down, fails plainly instead of "restoring" something that never worked; fails_when=the script errors out on the missing container or claims a rollback; why_new=as above; seam=as above; no_claim=as above
+def test_with_nothing_healthy_before_there_is_nothing_to_put_back(live):
+    clone, shas, state, deploy = live
+    (state / "running").unlink()
+    failed, _ = deploy(shas["b"])
+    assert failed.returncode == 1
+    assert "none to put back" in failed.stderr
+    assert git(clone, "rev-parse", "HEAD") == shas["b"]
