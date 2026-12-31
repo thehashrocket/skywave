@@ -156,7 +156,7 @@ describe("globals.css", () => {
       expect(undone, `${selector} set back to --rule by another rule`).toBe(false);
     }
     // Any deep-fill well with a 1px --rule border is a missed field, except these non-field surfaces (owner scope, #174).
-    const notFields = new Set([".receiver-switch", ".chip", ".analytics-consent", ".update-notice"]);
+    const notFields = new Set([".receiver-switch", ".chip", ".update-notice"]);
     const missed = rules
       .filter((r) => /background:\s*var\(--enamel-deep\)/.test(r.body) && /border:\s*1px solid var\(--rule\)/.test(r.body))
       .flatMap((r) => r.sels)
@@ -412,20 +412,15 @@ describe("globals.css", () => {
     expect(phoneHeader).toMatch(/flex-wrap:\s*wrap\s*;/);
   });
 
-  // Value: protects=the page gets room at the bottom only for the bars that are up: none with no bar, 8rem for one, 14rem for both, and never because of the stack or its always-present status line, so no visitor gets a blank gap and the footer's Cookie settings never hides under a bar (ER-D5); fails_when=a padding rule keys on .bottom-notices or its children, the one-bar or two-bar rule goes, or the cookie bar keeps its own position: fixed inside the stack; why_new=#225 eng re-review ER-D5; seam=none; no_claim=jsdom has no layout, so real bar heights are checked locally (ER-D6)
-  it("pads the page for the bars shown, never for the stack", () => {
+  // Value: protects=the page gets room at the bottom only while the update bar is up: none with no bar, 8rem with it, and never because of the stack or its always-present status line, so no visitor gets a blank gap and the footer never hides under the bar (ER-D5); fails_when=a padding rule keys on .bottom-notices or its children, the bar's rule goes, or the bar gets its own position: fixed inside the stack; why_new=#225 eng re-review ER-D5, narrowed when the cookie bar went (#294); seam=none; no_claim=jsdom has no layout, so real bar heights are checked locally (ER-D6)
+  it("pads the page for the update bar, never for the stack", () => {
     const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
-    for (const root of ["html", "body"]) {
-      const prop = root === "html" ? "scroll-padding-bottom" : "padding-bottom";
-      for (const one of [".update-notice", ".analytics-consent"]) {
-        expect(declares(text, `${root}:has(${one})`, new RegExp(`${prop}:\\s*8rem`)), `${root} ${one} alone`).toBe(true);
-      }
-      expect(declares(text, `${root}:has(.update-notice):has(.analytics-consent)`, new RegExp(`${prop}:\\s*14rem`)), `${root} both bars`).toBe(true);
-    }
+    expect(declares(text, "html:has(.update-notice)", /scroll-padding-bottom:\s*8rem/), "html").toBe(true);
+    expect(declares(text, "body:has(.update-notice)", /padding-bottom:\s*8rem/), "body").toBe(true);
     const padded = [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , body]) => /padding-bottom/.test(body!)).map(([, sel]) => sel!);
-    expect(padded.filter((sel) => /bottom-notices|visually-hidden|> \.analytics-consent/.test(sel))).toEqual([]);
+    expect(padded.filter((sel) => /bottom-notices|visually-hidden/.test(sel))).toEqual([]);
     expect(ruleBody(".bottom-notices")).toMatch(/position:\s*fixed/);
-    expect(ruleBody(".analytics-consent,\n.update-notice")).not.toMatch(/position/);
+    expect(ruleBody(".update-notice")).not.toMatch(/position/);
   });
 
   // Value: protects=on /owners and /signals the header's lone "skywave" link keeps its text width in the grid, so blank header space doesn't link home; fails_when=.owners-wordmark loses justify-self: start and the link stretches across the ≤720px grid's wide column; why_new=the Step 9 review found the stretch at 521-720px, which no test covered; seam=none; no_claim=jsdom has no layout, so this reads the CSS and does not prove the rendered click area

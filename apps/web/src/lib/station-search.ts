@@ -148,7 +148,7 @@ function nextStart(b: Broadcast, ms: number, season: string | null): number | un
 /**
  * Broadcasts whose station name holds every word of the query: on the air at
  * `ms`, or starting in the next 24 h. With no query, every broadcast on the
- * air at `ms` (eng D1). Each listing is checked on its own before merging,
+ * air at `ms` (eng D1), 49 m to 19 m first, then the other broadcast bands (#293). Each listing is checked on its own before merging,
  * since two listings alike but for their days or dates can be on at different
  * times (eng re-check, dedupe after onAirAt); a row keeps the targets of the
  * listings on at its own time only, so a weekend target doesn't join a
@@ -239,7 +239,11 @@ export function findBroadcasts(
   const found = all.filter((f) => aimedAt(f.targets, filters.area) && speaks(f.lang, filters.language));
   found.sort(
     browsing
-      ? (a, b) => Number(inBroadcastBand(b.khz)) - Number(inBroadcastBand(a.khz)) || a.khz - b.khz || a.station.localeCompare(b.station)
+      ? (a, b) =>
+          Number(inMainBands(b.khz)) - Number(inMainBands(a.khz)) ||
+          Number(inBroadcastBand(b.khz)) - Number(inBroadcastBand(a.khz)) ||
+          a.khz - b.khz ||
+          a.station.localeCompare(b.station)
       : (a, b) =>
           Number(b.onNow) - Number(a.onNow) ||
           (a.startsAt ?? 0) - (b.startsAt ?? 0) ||
@@ -254,6 +258,10 @@ const inBand = (khz: number, bands: Range) => bands.some((b) => khz >= b.startKh
 
 /** Inside one of the shortwave broadcast bands the dial marks in brass (120 m to 11 m). */
 export const inBroadcastBand = (khz: number) => inBand(khz, BROADCAST_BANDS);
+
+/** 49 m to 19 m: the broadcast bands most likely to carry to a listener at most hours, so they lead. */
+const MAIN_BANDS = BROADCAST_BANDS.filter((b) => b.startKhz >= 5_900 && b.endKhz <= 15_800);
+export const inMainBands = (khz: number) => inBand(khz, MAIN_BANDS);
 
 /**
  * The HF aeronautical (R and OR) and maritime mobile allocations of the ITU

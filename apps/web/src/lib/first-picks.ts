@@ -2,7 +2,15 @@ import { isNonVoice, languageCodes } from "./eibi";
 import type { BroadRegion } from "./eibi-targets";
 import type { Mode } from "./radio-types";
 import { groupName } from "./station-pages";
-import { clickMode, type FoundBroadcast, findBroadcasts, inBroadcastBand, type SearchRow } from "./station-search";
+import {
+  clickMode,
+  type Filters,
+  type FoundBroadcast,
+  findBroadcasts,
+  inBroadcastBand,
+  inMainBands,
+  type SearchRow,
+} from "./station-search";
 
 /**
  * "Scheduled now" picks under Listen (analytics review 2026-12-18): a few
@@ -63,6 +71,26 @@ export function regionForTimeZone(tz: string | undefined): BroadRegion | undefin
   }
 }
 
+/** The browser's time zone name, or undefined where it won't say. Browser only: the server's is its own. */
+export function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What Find a station's on-now list opens with when no filters are saved
+ * (#293): non-voice hidden, aimed at the time zone's broad region, or at any
+ * area when the zone says nothing. Any language, on purpose: guessing it would
+ * hide stations a shortwave listener may want (owner, 2026-12-31).
+ */
+export function firstVisitFilters(tz: string | undefined): Filters {
+  const region = regionForTimeZone(tz);
+  return { area: region ? { region } : null, language: { codes: [], nonVoice: false } };
+}
+
 /** EiBi's code for a browser language ("en-US" is "E"), for the languages most listeners read. */
 const EIBI_LANGUAGE: Readonly<Record<string, string>> = {
   en: "E", es: "S", fr: "F", de: "D", pt: "P", it: "I", ru: "R", zh: "M", ja: "J", ko: "K",
@@ -73,10 +101,6 @@ export function eibiLanguageFor(locale: string | undefined): string | undefined 
   if (!locale) return undefined;
   return EIBI_LANGUAGE[locale.toLowerCase().split("-")[0]!];
 }
-
-/** 49 m to 19 m: the bands most likely to carry to a listener at most hours. */
-const MAIN_BANDS = { lowKhz: 5_900, highKhz: 15_800 };
-const inMainBands = (khz: number) => khz >= MAIN_BANDS.lowKhz && khz <= MAIN_BANDS.highKhz;
 
 /**
  * Up to `n` voice broadcasts scheduled now in the shortwave broadcast bands,

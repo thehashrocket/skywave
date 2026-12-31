@@ -28,6 +28,20 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     body: "On a phone the dial shows about a third of its range at a time. The edge that has more now fades out, so you can tell there's more. Drag the needle to that edge and the rest comes into view.",
   },
   {
+    version: "0.90.0.0",
+    date: "2026-12-31",
+    issue: 293,
+    title: "Find a station starts with stations meant for you",
+    body: "Until you set a filter, the list of what's on now opens with voice broadcasts aimed at your part of the world, going by your browser's time zone. Clear filters shows everything, and your own choice is remembered. For everyone, the 49 to 19 meter bands, the easiest to hear at most hours, now come first.",
+  },
+  {
+    version: "0.89.3.0",
+    date: "2026-12-31",
+    issue: 294,
+    title: "No more cookie bar",
+    body: "Skywave no longer uses Google Analytics, so there's nothing to accept or decline, and the bar that covered part of a phone's first screen is gone. Visits are still counted, without cookies.",
+  },
+  {
     version: "0.89.2.0",
     date: "2026-12-28",
     title: "Decode stops claiming signals it can't read",
