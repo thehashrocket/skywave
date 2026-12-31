@@ -25,6 +25,7 @@ import {
   isBroadRegion,
   regionName,
 } from "@/lib/eibi-targets";
+import { browserTimeZone, firstVisitFilters } from "@/lib/first-picks";
 import { bandLabel, type Mode } from "@/lib/radio-types";
 import { type SignalKind, signalKind } from "@/lib/signal-kind";
 import { stationPageHref } from "@/lib/station-pages";
@@ -76,7 +77,8 @@ type Props = {
   /** Where the receiver playing is, when the list gives its position: the area filter suggests its region (eng D2). */
   receiverPlace?: { lat: number; lon: number };
   /**
-   * The broad region the area filter is set to, undefined for none or one code:
+   * The broad region the listener set the area filter to, undefined for none, one
+   * code or a first visit's guess (#293), which only narrows this list:
    * with no receiver playing, the page names a shared frequency's stations aimed
    * there first (#115). Called again whenever it changes.
    */
@@ -185,7 +187,7 @@ function statusText(
   const what = described ? ` ${described}` : "";
   if (query.trim() === "") {
     if (found.length > 0) {
-      const list = `${plural(found.length, "broadcast", "broadcasts")} on now${what}, broadcast bands first. Type a name to find one station.`;
+      const list = `${plural(found.length, "broadcast", "broadcasts")} on now${what}, 49 to 19 m first. Type a name to find one station.`;
       // Browsing, `unfiltered` is everything on now: say what the filters leave out, since an
       // "aimed at" filter is about the broadcaster's target, not what reaches this receiver.
       const hidden = unfiltered - found.length;
@@ -267,9 +269,11 @@ function areaOf(value: string): AreaFilter {
  * Find a station by name (a listener's request): every broadcast of a
  * matching station on the air now or starting in the next 24 hours, one row
  * per frequency, time and language; a row tunes the dial there. With no name
- * typed, everything on the air now (#109/#110 eng D1), the shortwave
- * broadcast bands first (design 5A). Both lists narrow by where broadcasts
- * are aimed and their language, remembered between visits.
+ * typed, everything on the air now (#109/#110 eng D1), 49 m to 19 m first
+ * (#293), then the other shortwave broadcast bands (design 5A). Both lists
+ * narrow by where broadcasts are aimed and their language, remembered between
+ * visits. Until a filter is changed, the on-now list opens on a guess: voice
+ * broadcasts aimed at the browser time zone's region (#293).
  */
 export function StationSearch({
   schedule,
@@ -297,10 +301,15 @@ export function StationSearch({
   const focusRow = useRef<number | null>(null);
   const announceTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-
   const ready = schedule !== undefined && clock !== null;
   const typed = query.trim() !== "";
+
+  // What the listener set, and a first visit's guess until they set something (#293).
+  // The guess is only for browsing: a typed name looks everywhere, or "WWV" (a time
+  // signal) and a station aimed at another region would read as not found.
+  const [chosen, setChosen] = useState<Filters>(NO_FILTERS);
+  const [guess, setGuess] = useState<Filters | null>(null);
+  const filters = guess && !typed ? guess : chosen;
   const result = useMemo(
     () => (ready ? findBroadcasts(schedule.broadcasts, query, clock, schedule.season, filters) : null),
     [ready, schedule, query, clock, filters],
@@ -329,8 +338,11 @@ export function StationSearch({
   if (ready && typed) tabTail = `“${query.trim()}”`;
   else if (ready) tabTail = `${found.length.toLocaleString("en-US")} on now${described ? ` ${described}` : ""}`;
   useTabTail("find", tabTail);
-  const suggested = receiverPlace && area === null ? broadRegionAt(receiverPlace.lat, receiverPlace.lon) : undefined;
-  const areaRegion = area && "region" in area ? area.region : undefined;
+  // The receiver's region, offered while the listener hasn't set an area, unless the guess is already it.
+  const receiverRegion =
+    receiverPlace && chosen.area === null ? broadRegionAt(receiverPlace.lat, receiverPlace.lon) : undefined;
+  const suggested = area && "region" in area && area.region === receiverRegion ? undefined : receiverRegion;
+  const areaRegion = chosen.area && "region" in chosen.area ? chosen.area.region : undefined;
   useEffect(() => {
     onAreaRegion?.(areaRegion);
   }, [areaRegion, onAreaRegion]);
@@ -349,15 +361,16 @@ export function StationSearch({
     if (phase !== "loading") announceNow(statusRef.current);
   }, [phase]);
   useEffect(() => () => clearTimeout(announceTimer.current), []);
-  // Saved filters load after the first render, so the server's HTML and the
-  // page's first render agree (as page.tsx loads the receiver). The count is
+  // Saved filters, or the guess when there are none, load after the first render,
+  // so the server's HTML and the page's first render agree (as page.tsx loads the
+  // receiver). The guess is never saved: only a change is (refilter). The count is
   // read out again for them: a schedule already held was just announced
   // unfiltered, and this runs after that effect so its announcement can't
   // cancel this one.
   useEffect(() => {
     const saved = loadFilters();
-    if (!saved) return;
-    setFilters(saved);
+    if (saved) setChosen(saved);
+    else setGuess(firstVisitFilters(browserTimeZone()));
     // Before the schedule is in, the loading effect reads the filtered count out once it lands.
     if (ready) restart();
   }, []);
@@ -383,7 +396,8 @@ export function StationSearch({
     restart();
   };
   const refilter = (next: Filters) => {
-    setFilters(next);
+    setGuess(null);
+    setChosen(next);
     saveFilters(next);
     restart();
   };

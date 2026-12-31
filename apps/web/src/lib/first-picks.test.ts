@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { seasonFor } from "./eibi";
-import { eibiLanguageFor, firstPicks, regionForTimeZone } from "./first-picks";
+import { eibiLanguageFor, firstPicks, firstVisitFilters, regionForTimeZone } from "./first-picks";
 import type { SearchRow } from "./station-search";
 
 // 12:00 UTC on a Wednesday in the winter season.
@@ -23,6 +23,16 @@ describe("regionForTimeZone", () => {
     expect(regionForTimeZone("Africa/Lagos")).toBe("af");
     expect(regionForTimeZone("UTC")).toBeUndefined();
     expect(regionForTimeZone(undefined)).toBeUndefined();
+  });
+});
+
+describe("firstVisitFilters", () => {
+  // Value: protects=a first visit's list hides non-voice, is aimed at the time zone's region or at any area when the zone has none, and never guesses a language; fails_when=an unknown zone picks a region, non-voice shows, or a language is set; why_new=#293; seam=none; no_claim=that the guess is where the listener is
+  it("guesses the area only", () => {
+    const anyLanguage = { codes: [], nonVoice: false };
+    expect(firstVisitFilters("America/Chicago")).toEqual({ area: { region: "na" }, language: anyLanguage });
+    expect(firstVisitFilters("Etc/UTC")).toEqual({ area: null, language: anyLanguage });
+    expect(firstVisitFilters(undefined)).toEqual({ area: null, language: anyLanguage });
   });
 });
 
