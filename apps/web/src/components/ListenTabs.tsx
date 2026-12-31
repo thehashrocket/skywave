@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import { type ListenTabId, TAB_LABELS } from "@/lib/listen-tabs";
+import { markScrollEdges } from "@/lib/scroll-edges";
 
 /** The panel's root: where a shared link naming a signal station scrolls the page (#100). */
 export const LISTEN_TABS_ID = "listen-tabs";
@@ -203,13 +204,7 @@ function useRowFit(list: { current: HTMLDivElement | null }, tails: object) {
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
-    const edges = () => {
-      const start = el.scrollLeft > 1;
-      const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-      const more = start && end ? "both" : start ? "start" : end ? "end" : null;
-      if (more) el.dataset.more = more;
-      else delete el.dataset.more;
-    };
+    const edges = () => markScrollEdges(el);
     let width = -1;
     const fit = () => {
       width = el.clientWidth;

@@ -149,6 +149,50 @@ describe("Dial", () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
+  // Value: protects=a phone visitor can tell the dial scrolls past 11 MHz: the strip is marked at the edge(s) with more dial, which the CSS fades, on load, as it scrolls and when it's resized; fails_when=the mark shows when the glass fits, or stays at an end already reached; why_new=first-screen review 2026-12-18 (#292); seam=Dial with scrollWidth/clientWidth/scrollLeft stubbed (jsdom has no layout); no_claim=how it looks (browser check at 390 px)
+  it("marks the edge of the strip that has more dial", () => {
+    let visible = 366;
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(872);
+    const client = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => visible);
+    // jsdom has no Element.scrollTo, and a strip that overflows is scrolled to its needle.
+    Element.prototype.scrollTo = vi.fn() as typeof Element.prototype.scrollTo;
+    let resized = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const { view, dial } = setup(5_000);
+      const box = view.container.querySelector(".dial-scroll") as HTMLDivElement;
+      const scrolledTo = (left: number) => {
+        box.scrollLeft = left;
+        fireEvent.scroll(box);
+        return box.dataset.more;
+      };
+      expect(box.dataset.more).toBe("end");
+      expect(scrolledTo(200)).toBe("both");
+      expect(scrolledTo(872 - 366)).toBe("start");
+      expect(scrolledTo(0)).toBe("end");
+      // Nothing new to focus or read out: the slider is still the strip's only content.
+      expect([...box.children]).toEqual([dial]);
+      // Turned sideways, or a wider window: the whole glass fits.
+      visible = 872;
+      resized();
+      expect(box.dataset.more).toBeUndefined();
+    } finally {
+      scroll.mockRestore();
+      client.mockRestore();
+      Reflect.deleteProperty(Element.prototype, "scrollTo");
+      vi.unstubAllGlobals();
+    }
+  });
+
   // Value: protects=screen readers get the keyboard sentence and touch screens a touch one readers skip (design D16, eng review code quality); fails_when=the touch sentence is announced or the keyboard one is removed; why_new=the hint was keyboard-only; seam=none; no_claim=which sentence shows for which pointer (CSS)
   it("hints for keyboard and touch, announcing only the keyboard sentence", () => {
     setup();

@@ -2015,16 +2015,20 @@ html:has(.tuning-bar:not([hidden])) {
   display: none;
 }
 
-/* Set by ListenTabs while the row is scrolled: fade the side that has more tabs. */
-.listen-tablist[data-more="end"] {
+/* Set by ListenTabs and the dial (lib/scroll-edges.ts) where the row or the strip
+   scrolls sideways: fade the edge that has more. */
+.listen-tablist[data-more="end"],
+.dial-scroll[data-more="end"] {
   mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
 }
 
-.listen-tablist[data-more="start"] {
+.listen-tablist[data-more="start"],
+.dial-scroll[data-more="start"] {
   mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
 }
 
-.listen-tablist[data-more="both"] {
+.listen-tablist[data-more="both"],
+.dial-scroll[data-more="both"] {
   mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
 }
 
