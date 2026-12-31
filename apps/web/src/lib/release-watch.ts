@@ -111,7 +111,7 @@ export function setAudioHold(busy: boolean) {
 
 /**
  * Dev only: `?update-bar=features` or `?update-bar=updated` shows the bar
- * without a second deploy, to check its layout beside the cookie bar.
+ * without a second deploy, to check its layout.
  * Ignored in production builds.
  */
 export function forceUpdateBar(search: string, env: string | undefined = process.env.NODE_ENV): boolean {

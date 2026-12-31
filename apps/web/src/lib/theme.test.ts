@@ -85,7 +85,7 @@ describe("theme", () => {
     expect(currentTheme()).toBe("light");
     otherTab(null, null);
     expect(currentTheme()).toBe("auto");
-    otherTab("dark", "skywave.analyticsConsent");
+    otherTab("dark", "skywave.stationFilters");
     expect(currentTheme()).toBe("auto");
     expect(onChange).toHaveBeenCalledTimes(2);
 
