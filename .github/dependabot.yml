@@ -17,6 +17,14 @@ updates:
         applies-to: version-updates
         dependency-type: "development"
         update-types: ["minor", "patch"]
+    # Prisma 8 has a new client, query API and migrations, so moving to it is a
+    # rewrite of the database code, not a bump (#315). Prisma 7 gets bug and
+    # security fixes until 22 June 2028; drop this rule when planning the move.
+    ignore:
+      - dependency-name: "prisma"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/*"
+        update-types: ["version-update:semver-major"]
 
   # The workflows pin actions to commits, so this is what keeps them current.
   - package-ecosystem: "github-actions"
