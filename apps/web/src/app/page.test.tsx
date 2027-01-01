@@ -6586,7 +6586,8 @@ describe("ListenPage", () => {
       // Next Friday 01:00:03 UTC: the same net is on the air again.
       act(() => vi.advanceTimersByTime(604_800_000 - 7_260_000));
       expect(statusText()).not.toMatch(ended);
-    });
+      // A week of the page's timers takes 2 to 4 s on CI, past the 5 s default on a slow runner.
+    }, 20_000);
 
     // Value: protects=tuning away from every one of the net's frequencies ends the pick, so no ended line follows the listener to another station (owner D11); fails_when=the pick outlives a move off the net; why_new=pick lifetime changed to follow the net; seam=MapPanel/picker/radio mocked, fake timers; no_claim=none beyond protects
     it("drops the GhostNet pick when the dial leaves the net", () => {
