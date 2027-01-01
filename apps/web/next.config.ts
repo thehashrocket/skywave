@@ -108,7 +108,6 @@ const config: NextConfig = {
   outputFileTracingIncludes: {
     "/vendor/maplibre/**": [
       "./node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs",
-      "./node_modules/maplibre-gl/dist/maplibre-gl-shared.mjs",
       "./node_modules/maplibre-gl/package.json",
     ],
   },

@@ -4,12 +4,12 @@ import path from "node:path";
 /**
  * MapLibre's web worker, served from the installed package. maplibre-gl 6
  * looks for it next to its own module, which the bundler doesn't copy, so the
- * map points it here (setWorkerUrl in ReceiverMap). The worker imports the
- * shared chunk by a relative path, so both are served side by side, under
- * the installed version: an upgrade changes the URL, so a cached worker can
- * never pair with a newer page.
+ * map points it here (setWorkerUrl in ReceiverMap), under the installed
+ * version: an upgrade changes the URL, so a cached worker can never pair with
+ * a newer page. The worker is one self-contained file. Older releases split
+ * part of it into maplibre-gl-shared.mjs, which 6.23.1 ships empty.
  */
-const FILES = new Set(["maplibre-gl-worker.mjs", "maplibre-gl-shared.mjs"]);
+const FILES = new Set(["maplibre-gl-worker.mjs"]);
 const DIST = path.join(process.cwd(), "node_modules/maplibre-gl/dist");
 
 // Read once per server process; the installed package doesn't change under it.
